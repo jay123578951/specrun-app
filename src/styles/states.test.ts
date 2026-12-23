@@ -474,6 +474,11 @@ describe('詳情的 Parked 與流程檔', () => {
 
     expect(solid.map(button => button.getAttribute('aria-label'))).toEqual(['Update p'])
     expect(style(solid[0]!).color).toEqual(token('primary-ink'))
+
+    settings.tab = 'connection'
+    await nextTick()
+    const connection = await look()
+    expect([...document.querySelectorAll('[role="dialog"] button')].filter(button => background(connection(button)).includes('--sr-primary'))).toEqual([])
   })
 
   it('拆分表：卡著是 attention、✅ 是完成色、接下來是 accent', async () => {
@@ -678,6 +683,7 @@ describe('settings 開啟檔案位置的按鈕', () => {
   it('靜止時就有灰底與淡邊、圓形；不能按時移上去與按下維持原樣', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
+    settings.tab = 'connection'
     settings.diagnostics = { configPath: '/c.json', projectPath: null, watching: true, appVersion: '1', canReveal: true }
     await mounted(SettingsModal)
     const style = await look()
@@ -702,16 +708,26 @@ describe('settings 開啟檔案位置的按鈕', () => {
 
 describe('settings 的線條與單選鈕', () => {
   it('區段之間、標題列下方與 CLI 狀態都沒有線；只有外框；單選鈕是灰色', async () => {
-    useSettingsStore().isOpen = true
+    const settings = useSettingsStore()
+    settings.isOpen = true
     await mounted(SettingsModal)
     const dialog = document.querySelector('[role="dialog"]')!
+    const updates = await look()
+    const updatesSections = dialog.querySelectorAll('section')
+    expect(updatesSections).toHaveLength(3)
+    for (const section of updatesSections)
+      expect(borders(updates(section))).toEqual([])
+
+    settings.tab = 'connection'
+    await nextTick()
     const style = await look()
     const sections = dialog.querySelectorAll('section')
     const radios = dialog.querySelectorAll('input[type="radio"]')
 
-    expect(sections).toHaveLength(4)
+    expect(sections).toHaveLength(2)
     for (const section of sections)
       expect(borders(style(section))).toEqual([])
+    expect(borders(style(dialog.querySelector('[role="tablist"]')!))).toEqual([])
     expect(borders(style(dialog))).toEqual([])
     expect(style(dialog)['--un-shadow']).toContain('0 0 0 1px var(--un-shadow-color, var(--sr-line),')
     expect(borders(style(dialog.querySelector('header')!))).toEqual([])
@@ -723,9 +739,10 @@ describe('settings 的線條與單選鈕', () => {
 })
 
 describe('settings 的尺寸', () => {
-  async function opened() {
+  async function opened(tab: 'updates' | 'connection' = 'updates') {
     const settings = useSettingsStore()
     settings.isOpen = true
+    settings.tab = tab
     settings.diagnostics = { configPath: '/c.json', projectPath: '/p', watching: true, appVersion: '1', canReveal: true }
     settings.workflowFiles = [
       { path: '/p', version: '1.0.0', status: 'behind' },
@@ -757,29 +774,42 @@ describe('settings 的尺寸', () => {
   })
 
   it('每個區段標題 13／600；每一列最小高 42', async () => {
-    const { dialog, css, style } = await opened()
-    const headings = [...dialog.querySelectorAll('section > h3')]
-    expect(headings).toHaveLength(4)
-    for (const heading of headings) {
-      expect(style(heading)['font-size']).toContain('--text-ui-sm-fontSize')
-      expect(style(heading)['font-weight']).toContain('semibold')
+    const { settings, dialog, css, style } = await opened()
+    function expectHeadings(look: typeof style, count: number): void {
+      const headings = [...dialog.querySelectorAll('section > h3')]
+      expect(headings).toHaveLength(count)
+      for (const heading of headings) {
+        expect(look(heading)['font-size']).toContain('--text-ui-sm-fontSize')
+        expect(look(heading)['font-weight']).toContain('semibold')
+      }
     }
-    expect(css).toMatch(/--text-ui-sm-fontSize:\s*13px/)
+    function expectRows(look: typeof style, rows: Element[], count: number): void {
+      expect(rows).toHaveLength(count)
+      for (const row of rows)
+        expect(look(row)['min-height']).toBe('42px')
+    }
 
-    const rows = [
-      ...dialog.querySelectorAll('dl > div'),
-      ...[...dialog.querySelector('[data-testid="app-update"]')!.children].slice(1),
+    expectHeadings(style, 1)
+    expect(css).toMatch(/--text-ui-sm-fontSize:\s*13px/)
+    expectRows(style, [
+      dialog.querySelector('[data-testid="app-update"]')!.firstElementChild!,
+      dialog.querySelector('[data-testid="openspec"]')!.firstElementChild!,
       ...[...dialog.querySelectorAll('[data-testid="workflow-row"]')].map(row => row.firstElementChild!),
+    ], 4)
+
+    settings.tab = 'connection'
+    await nextTick()
+    const connection = await look()
+    expectHeadings(connection, 2)
+    expectRows(connection, [
+      ...dialog.querySelectorAll('dl > div'),
       dialog.querySelector('[data-testid="cli-status"]')!,
       dialog.querySelector('input[type="radio"]')!.closest('label')!.parentElement!,
-    ]
-    expect(rows).toHaveLength(9)
-    for (const row of rows)
-      expect(style(row)['min-height']).toBe('42px')
+    ], 5)
   })
 
   it('開啟位置的兩顆都是 26px，點擊範圍 42px', async () => {
-    const { dialog, css, style } = await opened()
+    const { dialog, css, style } = await opened('connection')
     const buttons = [...dialog.querySelectorAll('dl button')]
 
     expect(buttons).toHaveLength(2)
@@ -790,18 +820,24 @@ describe('settings 的尺寸', () => {
   })
 
   it('文字按鈕高 32、左右 14、字 13／500、圖示與字相距 7', async () => {
-    const { dialog, css, style } = await opened()
-    const buttons = [...dialog.querySelectorAll('button.btn')]
-
-    expect(buttons.map(b => b.textContent!.trim())).toEqual(['Detect again', 'Update'])
-    for (const button of buttons) {
-      const own = style(button)
-      expect(own.height).toBe('32px')
-      expect(own['padding-inline']).toBe('14px')
-      expect(own.gap).toBe('7px')
-      expect(own['font-size']).toContain('--text-ui-sm-fontSize')
-      expect(own['font-weight']).toContain('medium')
+    const { settings, dialog, css, style } = await opened()
+    function expectTextButtons(look: typeof style, labels: string[]): void {
+      const buttons = [...dialog.querySelectorAll('button.btn')]
+      expect(buttons.map(b => b.textContent!.trim())).toEqual(labels)
+      for (const button of buttons) {
+        const own = look(button)
+        expect(own.height).toBe('32px')
+        expect(own['padding-inline']).toBe('14px')
+        expect(own.gap).toBe('7px')
+        expect(own['font-size']).toContain('--text-ui-sm-fontSize')
+        expect(own['font-weight']).toContain('medium')
+      }
     }
+
+    expectTextButtons(style, ['Update'])
+    settings.tab = 'connection'
+    await nextTick()
+    expectTextButtons(await look(), ['Detect again'])
     expect(css).toMatch(/--fontWeight-medium:\s*500/)
   })
 
@@ -811,6 +847,7 @@ describe('settings 的尺寸', () => {
   ] as const)('%s 模式忙碌中：%s 停用，移上去維持停用靜止的樣子', async (mode, label) => {
     const settings = useSettingsStore()
     settings.isOpen = true
+    settings.tab = 'connection'
     settings.mode = mode
     settings.detecting = true
     await mounted(SettingsModal)

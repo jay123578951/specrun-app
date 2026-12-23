@@ -42,13 +42,13 @@ xattr -d com.apple.quarantine /Applications/specrun.app
 1. 有新版時，側欄的 Settings 上方會出現 `Update to x.x.x`。按下去開始下載，下載時 App 照常能用
 2. 下載完會變成 `Restart to update`。按下去，App 會關閉並以新版重新打開。不想馬上重開也可以，下次打開就是新版
 
-想先看這版改了什麼，打開 Settings，按最上面 specrun 區塊的 `What's new`。
+想先看這版改了什麼，打開 Settings，在 `Updates` 分頁最上面的 specrun 那一行按 `What's new`。
 
 更新後不用再執行 `xattr`，那一行只有手動下載 dmg 安裝時才需要。你的設定與已加入的專案不受影響。
 
 **每次更新後，macOS 會再問一次資料夾權限。** App 第一次讀取「桌面」「文件」這類資料夾時會跳出詢問，按「允許」就好。
 
-更新失敗時，側欄會顯示 `Update failed` 與 `Retry`，原本的版本照常能用。按 `Retry` 會重新檢查並下載。一直失敗的話，打開 Settings，在 specrun 區塊按 `Download manually`，再照下面的步驟手動更新。
+更新失敗時，側欄會顯示 `Update failed` 與 `Retry`，原本的版本照常能用。按 `Retry` 會重新檢查並下載。一直失敗的話，打開 Settings，在 `Updates` 分頁最上面的 specrun 那一行按 `Download manually`，再照下面的步驟手動更新。
 
 ### 手動更新
 

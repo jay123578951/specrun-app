@@ -137,7 +137,7 @@ function onDragEnd(payload: { x: number, y: number } | null): void {
         >
           {{ store.blockingError.detail }}
         </p>
-        <button type="button" class="btn-sm mt-3" @click="settings.open()">
+        <button type="button" class="btn-sm mt-3" @click="settings.open('connection')">
           <span class="i-lucide-settings h-4 w-4" aria-hidden="true" />
           Open settings
         </button>

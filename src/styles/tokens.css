@@ -8,7 +8,7 @@
  * 前綴 --sr-：避開 UnoCSS Wind4 自己產生的 --colors-* / --font-* / --text-* / --radius-* 變數空間。
  *
  * Elevation 規範：層次靠底色階做，清單列與面板不用 box-shadow。
- * 例外只有兩種：浮層（toast、拖曳中的那一筆用 --sr-shadow-overlay，Settings 用 --sr-shadow-modal），
+ * 例外只有兩種：浮層（toast、拖曳中的那一筆、升級指令的提示框用 --sr-shadow-overlay，Settings 用 --sr-shadow-modal），
  * 與按鈕的淡邊、輕陰影 --sr-shadow-control。
  * modal 是唯一帶遮罩的浮層（--sr-overlay）。
  */

@@ -22,7 +22,7 @@ Settings SHALL 以覆蓋層（modal）呈現，MUST NOT 成為主區的一個頁
 
 ### Requirement: Settings 的開啟入口
 
-側欄的 Settings 項 SHALL 為 Settings 的主要開啟入口。此外，任何頁面因 CLI 不可用而顯示的常駐提示 SHALL 提供前往 Settings 的入口，且該提示的文案 MUST NOT 指示使用者只能透過 PATH 安裝來解決——可設定路徑後該指引即為錯誤。
+側欄的 Settings 項 SHALL 為 Settings 的主要開啟入口。此外，任何頁面因 CLI 不可用而顯示的常駐提示 SHALL 提供前往 Settings 的入口，且該提示的文案 MUST NOT 指示使用者只能透過 PATH 安裝來解決——可設定路徑後該指引即為錯誤。openspec 無法執行的提示，其入口 SHALL 停在 `Connection`；openspec 版本低於 1.14 的提示，其入口 SHALL 停在 `Updates`，因為需要的版本寫在那裡。
 
 #### Scenario: 側欄開啟
 
@@ -32,7 +32,12 @@ Settings SHALL 以覆蓋層（modal）呈現，MUST NOT 成為主區的一個頁
 #### Scenario: 自 CLI 不可用提示進入
 
 - **WHEN** Changes 或 Specs 頁顯示 CLI 不可用的常駐提示，使用者點擊其中的前往設定入口
-- **THEN** Settings 開啟且停在 CLI 路徑設定處
+- **THEN** Settings 開啟且停在 `Connection`，看得到 CLI 路徑設定
+
+#### Scenario: 自版本太舊的提示進入
+
+- **WHEN** Archived 頁說明需要 openspec 1.14 以上，使用者點擊其中的 `Open settings`
+- **THEN** Settings 開啟且停在 `Updates`，openspec 那一行寫著需要 1.14 以上
 
 ### Requirement: Settings 的關閉與焦點行為
 
@@ -55,11 +60,11 @@ Settings 開啟期間 SHALL 攔截 Esc：Esc 關閉 Settings 本身，MUST NOT �
 
 ### Requirement: CLI 路徑的兩種模式
 
-Settings SHALL 提供「自動偵測」與「手動指定」兩種互斥模式，並 SHALL 標示目前生效的模式。自動偵測模式下 SHALL 顯示實際解析到的執行檔絕對路徑（解析成功時），並提供重新偵測的動作。手動指定模式 SHALL 提供可編輯的路徑輸入欄，並 SHALL 提示使用者取得路徑的方法。系統 MUST NOT 要求使用者透過檔案選擇對話框指定路徑——openspec 常見安裝位置為隱藏目錄，對話框預設不可見。
+Settings 的 `Connection` SHALL 提供「自動偵測」與「手動指定」兩種互斥模式，並 SHALL 標示目前生效的模式。自動偵測模式下 SHALL 顯示實際解析到的執行檔絕對路徑（解析成功時），並提供重新偵測的動作。手動指定模式 SHALL 提供可編輯的路徑輸入欄，並 SHALL 提示使用者取得路徑的方法。系統 MUST NOT 要求使用者透過檔案選擇對話框指定路徑——openspec 常見安裝位置為隱藏目錄，對話框預設不可見。
 
 #### Scenario: 自動偵測成功
 
-- **WHEN** 使用者開啟 Settings 且系統已自動解析到 openspec 執行檔
+- **WHEN** 使用者打開 `Connection`，且系統已自動解析到 openspec 執行檔
 - **THEN** 模式顯示為自動偵測，並顯示解析到的絕對路徑與其版本
 
 #### Scenario: 重新偵測
@@ -179,18 +184,18 @@ CLI 執行檔變更並套用成功後，系統 SHALL 重載受該執行檔影響
 
 ### Requirement: 唯讀診斷資訊
 
-Settings SHALL 呈現一組唯讀診斷資訊，涵蓋：應用程式設定檔位置、目前專案路徑、檔案變動通知（即時刷新）是否已接上。此區 MUST NOT 提供任何修改這些值的操作——它回答「App 連到什麼」，不是設定項。App 版本 SHALL 呈現於「specrun 區塊」，MUST NOT 在此區重複列出。
+Settings 的 `Connection` SHALL 呈現一組唯讀診斷資訊，涵蓋：應用程式設定檔位置、目前專案路徑、檔案變動通知（即時刷新）是否已接上。此區 MUST NOT 提供任何修改這些值的操作——它回答「App 連到什麼」，不是設定項。App 版本 SHALL 呈現於「specrun 區塊」，MUST NOT 在此區重複列出。
 
-即時刷新一項 SHALL 在任何執行形態都呈現明確的已接上或未接上，MUST NOT 呈現為未知或佔位符——每個形態都問得到自己的監看有沒有建立起來。
+即時刷新一項 SHALL 在任何執行形態都呈現明確的已接上或未接上，MUST NOT 呈現為未知或佔位符——每個形態都問得到自己的監看有沒有建立起來。有目前專案而即時刷新未接上時，該項 SHALL 附上警示圖示。
 
 #### Scenario: 診斷資訊呈現
 
-- **WHEN** 使用者開啟 Settings
+- **WHEN** 使用者打開 `Connection`
 - **THEN** 診斷區列出設定檔位置、目前專案路徑與即時刷新是否已接上，不列 App 版本
 
 #### Scenario: 即時刷新不呈現未知
 
-- **WHEN** 使用者以桌面形態開啟 Settings，且診斷結果已取得
+- **WHEN** 使用者以桌面形態打開 `Connection`，且診斷結果已取得
 - **THEN** 即時刷新一項呈現為已接上或未接上，MUST NOT 呈現為佔位符
 
 #### Scenario: 無目前專案
@@ -270,17 +275,17 @@ Settings SHALL 呈現一組唯讀診斷資訊，涵蓋：應用程式設定檔�
 
 ### Requirement: 開啟 Settings 時檢查 openspec 新版
 
-每次開啟 Settings，且目前有可用的 openspec 執行檔時，系統 SHALL 以該執行檔檢查有沒有新版（見 openspec-gateway「CLI 更新檢查通道」）。套用新的執行檔成功後 SHALL 針對新執行檔重新檢查。檢查期間 SHALL 在 openspec CLI 區塊就地顯示檢查中，MUST NOT 擋住 Settings 其他操作。系統 MUST NOT 在 Settings 以外的位置提示 openspec 有新版。
+每次開啟 Settings，且目前有可用的 openspec 執行檔時，系統 SHALL 以該執行檔檢查有沒有新版（見 openspec-gateway「CLI 更新檢查通道」）。套用新的執行檔成功後 SHALL 針對新執行檔重新檢查。檢查期間 SHALL 在 `Updates` 的 openspec 那一行就地顯示檢查中，MUST NOT 擋住 Settings 其他操作。系統 MUST NOT 在 Settings 以外的位置提示 openspec 有新版。
 
 #### Scenario: 開啟即檢查
 
 - **WHEN** 使用者開啟 Settings，目前生效的 openspec 為 1.14.1
-- **THEN** openspec CLI 區塊先顯示檢查中，取得結果後換成檢查結果
+- **THEN** `Updates` 的 openspec 那一行先顯示 `Checking for updates…`，取得結果後換成檢查結果
 
 #### Scenario: CLI 不可用時不檢查
 
 - **WHEN** 使用者開啟 Settings，目前沒有可用的 openspec 執行檔
-- **THEN** 系統不進行更新檢查，區塊只呈現既有的失敗狀態
+- **THEN** 系統不進行更新檢查，openspec 那一行只呈現跑不動的狀態
 
 #### Scenario: 換執行檔後重新檢查
 
@@ -295,7 +300,7 @@ Settings SHALL 呈現一組唯讀診斷資訊，涵蓋：應用程式設定檔�
 #### Scenario: 套用失敗時保留原結果
 
 - **WHEN** 使用者在 Settings 開啟期間套用另一個執行檔但失敗
-- **THEN** 系統不重新檢查，區塊保留原本生效執行檔的檢查結果
+- **THEN** 系統不重新檢查，openspec 那一行保留原本生效執行檔的檢查結果
 
 #### Scenario: Settings 外不提示
 
@@ -304,41 +309,51 @@ Settings SHALL 呈現一組唯讀診斷資訊，涵蓋：應用程式設定檔�
 
 ### Requirement: 更新檢查結果的呈現
 
-檢查結果 SHALL 就地呈現在 openspec CLI 區塊，MUST NOT 以自動消失的 toast 呈現，並 SHALL 區分四種：有新版、已是最新版、無法檢查、版本低於 1.14。有新版 SHALL 顯示新版號；CLI 提供升級指令時 SHALL 一併顯示該指令與複製鈕，未提供時只顯示新版號。系統 MUST NOT 代使用者執行升級指令。
+檢查結果 SHALL 就地呈現在 `Updates` 的 openspec 那一行，接在目前生效的版本後面，MUST NOT 以自動消失的 toast 呈現，並 SHALL 區分四種：有新版、已是最新版、無法檢查、版本低於 1.14。有新版 SHALL 顯示新版號；CLI 提供升級指令時 SHALL 附上 `Copy command` 按鈕，滑鼠停留或鍵盤移到按鈕上時 SHALL 顯示完整指令，滑鼠離開按鈕與完整指令、且鍵盤焦點不在按鈕上時收起；未提供時只顯示新版號。完整指令顯示時按 Esc SHALL 關閉整個 Settings。剪貼簿寫入失敗時，按鈕 MUST NOT 顯示已複製。系統 MUST NOT 代使用者執行升級指令。
 
 #### Scenario: 有新版且附指令
 
 - **WHEN** 檢查回報有新版 1.15.0，並提供升級指令
-- **THEN** 區塊顯示新版號 1.15.0、該升級指令與複製鈕，App 不執行該指令
+- **THEN** 該行顯示 `1.15.0 available` 與 `Copy command`，按下後剪貼簿的內容為該升級指令，按鈕短暫顯示已複製；App 不執行該指令
+
+#### Scenario: 看完整的升級指令
+
+- **WHEN** 使用者把滑鼠停在 `Copy command` 上，或用鍵盤移到它上面
+- **THEN** 畫面顯示完整的升級指令，沒有被截斷；輔助工具也讀得到該指令
+
+#### Scenario: 剪貼簿寫入失敗
+
+- **WHEN** 使用者按下 `Copy command`，但系統拒絕寫入剪貼簿
+- **THEN** 按鈕維持原樣，不顯示已複製，也不另外提示失敗
 
 #### Scenario: 有新版但無指令
 
 - **WHEN** 檢查回報有新版 1.15.0，但沒有提供升級指令
-- **THEN** 區塊只顯示新版號 1.15.0，不顯示指令與複製鈕
+- **THEN** 該行只顯示 `1.15.0 available`，沒有 `Copy command`
 
 #### Scenario: 已是最新版
 
 - **WHEN** 檢查回報目前版本已是最新
-- **THEN** 區塊顯示已是最新版
+- **THEN** 該行顯示 `Up to date`
 
 #### Scenario: 無法檢查
 
 - **WHEN** 檢查因離線、registry 被停用、逾時或輸出無法解析而沒有結果
-- **THEN** 區塊顯示目前無法檢查更新，Settings 其他功能照常
+- **THEN** 該行顯示 `Can't check for updates right now.`，Settings 其他功能照常
 
 #### Scenario: 版本低於 1.14
 
 - **WHEN** 目前生效的 openspec 為 1.13.2
-- **THEN** 區塊說明 Archived 頁與檢查更新需要 openspec 1.14 以上，不顯示升級指令
+- **THEN** 該行說明 Archived 頁與檢查更新需要 openspec 1.14 以上，不顯示升級指令
 
 #### Scenario: 手動路徑尚未驗證
 
-- **WHEN** 使用者在手動模式輸入新路徑但還沒驗證套用
-- **THEN** 區塊仍顯示目前生效執行檔的檢查結果，不因尚未驗證的路徑而隱藏
+- **WHEN** 使用者在手動模式輸入新路徑但還沒驗證套用，接著換到 `Updates`
+- **THEN** 該行仍顯示目前生效執行檔的檢查結果，不因尚未驗證的路徑而隱藏
 
 ### Requirement: 各專案流程檔版本一覽
 
-Settings SHALL 有一區「Project workflow files」，每次開啟 Settings 時讀取 App 專案清單中每個專案的流程檔版本，並 SHALL 與目前生效的 openspec 執行檔版本比較。此區 SHALL 在最上方單獨呈現目前專案那一列；其餘專案 SHALL 收在一行「Other projects」之下，該行顯示其餘專案的數量與其中落後的數量，預設收起，使用者點開才列出各列；每次開啟 Settings 時 SHALL 重新收起。目前專案不在專案清單中、或沒有目前專案時，最上方 SHALL 以一句說明取代該列，「Other projects」列出清單中的全部專案。每列 SHALL 呈現五種狀態之一：落後、已是最新、比 CLI 新、未設定、資料夾不存在。狀態 SHALL 以有顏色的文字接在專案名稱後面，版本號接在狀態後面。目前沒有可用的執行檔時，此區 SHALL 只列專案與版本，MUST NOT 呈現比較結果與 Update 按鈕。此區 MUST NOT 呈現 git 分支或未提交改動等資訊。UI 文案 SHALL 一律使用英文。
+Settings 的 `Updates` SHALL 有一區「Project workflow files」，每次開啟 Settings 時讀取 App 專案清單中每個專案的流程檔版本，並 SHALL 與目前生效的 openspec 執行檔版本比較。此區 SHALL 在最上方單獨呈現目前專案那一列；其餘專案 SHALL 收在一行「Other projects」之下，該行顯示其餘專案的數量與其中落後的數量，預設收起，使用者點開才列出各列；每次開啟 Settings 時 SHALL 重新收起。目前專案不在專案清單中、或沒有目前專案時，最上方 SHALL 以一句說明取代該列，「Other projects」列出清單中的全部專案。每列 SHALL 呈現五種狀態之一：落後、已是最新、比 CLI 新、未設定、資料夾不存在。狀態 SHALL 以有顏色的文字接在專案名稱後面，版本號接在狀態後面，沒有版本號時 SHALL 不顯示任何東西。目前沒有可用的執行檔時，此區 SHALL 只列專案與版本，MUST NOT 呈現比較結果與 Update 按鈕。此區 MUST NOT 呈現 git 分支或未提交改動等資訊。UI 文案 SHALL 一律使用英文。
 
 #### Scenario: 列出各專案版本
 
@@ -382,7 +397,7 @@ Settings SHALL 有一區「Project workflow files」，每次開啟 Settings 時
 
 #### Scenario: 換了 CLI 後重讀
 
-- **WHEN** 使用者在 Settings 的 openspec CLI 區改用其他執行檔或切回自動偵測
+- **WHEN** 使用者在 `Connection` 改用其他執行檔或切回自動偵測
 - **THEN** 此區重新讀取並以新的 CLI 版本比較
 
 #### Scenario: 讀取中、讀取失敗與沒有專案
@@ -393,7 +408,7 @@ Settings SHALL 有一區「Project workflow files」，每次開啟 Settings 時
 #### Scenario: 專案名稱
 
 - **WHEN** 此區列出一個專案
-- **THEN** 專案名稱取路徑最後一段，滑鼠停在名稱上可看到完整路徑；沒有版本時版本欄顯示 `-`
+- **THEN** 專案名稱取路徑最後一段，滑鼠停在名稱上可看到完整路徑；沒有版本時名稱與狀態後面不顯示任何東西
 
 ### Requirement: 逐一更新專案流程檔
 
@@ -441,26 +456,26 @@ Settings SHALL 有一區「Project workflow files」，每次開啟 Settings 時
 
 ### Requirement: 沒有版本號的流程檔的呈現
 
-「Project workflow files」區中，流程檔沒有版本號的專案（openspec 2.0 起），版本欄 SHALL 顯示 `-`，狀態 SHALL 取自 openspec-gateway「流程檔沒有版本號時向 CLI 詢問」的回報：落後或已是最新。落後時 SHALL 照常有 Update 按鈕。通道回報無比較結果時，該列 SHALL 只顯示專案名稱與 `-`，MUST NOT 呈現狀態與 Update 按鈕。
+「Project workflow files」區中，流程檔沒有版本號的專案（openspec 2.0 起），SHALL 不顯示版本，狀態 SHALL 取自 openspec-gateway「流程檔沒有版本號時向 CLI 詢問」的回報：落後或已是最新。落後時 SHALL 照常有 Update 按鈕。通道回報無比較結果時，該列 SHALL 只顯示專案名稱，MUST NOT 呈現狀態與 Update 按鈕。
 
 #### Scenario: 已是最新與落後
 
 - **WHEN** CLI 為 2.1.1，某專案的流程檔沒有版本號，通道回報它已是最新；另一個同樣沒有版本號的專案，通道回報落後
-- **THEN** 兩列的版本欄都顯示 `-`；前者標示已是最新、沒有 Update 按鈕，後者標示落後、有 Update 按鈕
+- **THEN** 兩列都不顯示版本；前者標示已是最新、沒有 Update 按鈕，後者標示落後、有 Update 按鈕
 
 #### Scenario: 判斷不出狀態
 
 - **WHEN** 某專案的流程檔沒有版本號，而目前的 CLI 答不出它是否落後
-- **THEN** 該列只顯示專案名稱與 `-`，不顯示狀態，也不顯示 Update 按鈕
+- **THEN** 該列只顯示專案名稱，不顯示狀態，也不顯示 Update 按鈕
 
 #### Scenario: 更新後流程檔沒有版本號
 
 - **WHEN** 使用者按下某個 1.14.1 專案的 Update，CLI 為 2.1.1，更新後的流程檔不再寫版本號
-- **THEN** 更新完成後該列改為已是最新、版本欄顯示 `-`，按鈕消失
+- **THEN** 更新完成後該列改為已是最新、不顯示版本，按鈕消失
 
 ### Requirement: specrun 區塊
 
-Settings SHALL 在最上方呈現 `specrun` 區塊，列出執行中的 App 版本與更新狀態（見 app-update）。App 版本 SHALL 與該次發佈產物對外標示的版本相同。更新狀態 SHALL 就地呈現，MUST NOT 以自動消失的 toast 呈現，且 SHALL 與側欄更新列同步。不檢查新版的執行形態 SHALL 只列版本。版本 SHALL 寫成 `Version 0.7.1` 的形式，還沒取得時以 `—` 代替版本號。下載中 SHALL 寫成 `Downloading 0.8.0…`，後面接已下載的大小，知道總大小時再加百分比；大小以 MB 表示到小數一位，1 MB 為 1,000,000 bytes。
+Settings 的 `Updates` SHALL 在最上方呈現 `specrun` 區塊，以一行寫出名稱、執行中的 App 版本與更新狀態（見 app-update）；更新失敗時的原因與按鈕 SHALL 接在這一行下面。App 版本 SHALL 與該次發佈產物對外標示的版本相同。更新狀態 SHALL 就地呈現，MUST NOT 以自動消失的 toast 呈現，且 SHALL 與側欄更新列同步。不檢查新版的執行形態 SHALL 只列版本。版本 SHALL 接在名稱後面，寫成 `specrun 0.7.1`，還沒取得時以 `—` 代替版本號。下載中 SHALL 寫成 `Downloading 0.8.0…`，後面接已下載的大小，知道總大小時再加百分比；大小以 MB 表示到小數一位，1 MB 為 1,000,000 bytes。
 
 #### Scenario: 版本與下載到的產物一致
 
@@ -470,12 +485,12 @@ Settings SHALL 在最上方呈現 `specrun` 區塊，列出執行中的 App 版�
 #### Scenario: 檢查中與已是最新版
 
 - **WHEN** 使用者開啟 Settings，目前已是最新版
-- **THEN** 區塊先顯示 `Checking for updates…`，取得結果後顯示 `specrun is up to date`
+- **THEN** 區塊先顯示 `Checking for updates…`，取得結果後顯示 `Up to date`
 
 #### Scenario: 有新版
 
 - **WHEN** 查到新版 0.8.0
-- **THEN** 區塊顯示 `specrun 0.8.0 is available`、`What's new` 與 `Update`
+- **THEN** 區塊顯示 `0.8.0 available`、`What's new` 與 `Update`
 
 #### Scenario: 已知有新版時再次檢查
 
@@ -515,3 +530,113 @@ Settings SHALL 在最上方呈現 `specrun` 區塊，列出執行中的 App 版�
 
 - **WHEN** 由 0.7.1 更新失敗，使用者開啟 Settings 並按下 `Download manually`
 - **THEN** 區塊寫出失敗原因與目前仍是 0.7.1，瀏覽器開啟最新版的發佈頁面
+
+### Requirement: Settings 的兩個分頁
+
+Settings SHALL 分成 `Updates` 與 `Connection` 兩個分頁，一次只顯示一頁的內容。`Updates` SHALL 依序呈現 specrun、openspec 與各專案流程檔的版本和更新狀態。`Connection` SHALL 依序呈現 openspec 的路徑設定與驗證結果、唯讀診斷資訊。`Updates` MUST NOT 呈現執行檔路徑、偵測模式與診斷資訊。
+
+#### Scenario: 第一眼的內容
+
+- **WHEN** openspec 2.2.0 可用且有新版 2.4.2，流程檔已是最新的 ds 為目前專案，另有 7 個專案其中 3 個落後，使用者從側欄打開 Settings
+- **THEN** 畫面由上到下為 `specrun` 一行、`openspec` 一行、`Project workflow files` 標題、`ds` 一行、`Other projects (7) · 3 behind`；看不到執行檔路徑、Auto-detect、Live refresh 與設定檔位置
+
+#### Scenario: Connection 的內容
+
+- **WHEN** 使用者換到 `Connection`
+- **THEN** 畫面有 openspec 的偵測模式、路徑、驗證結果，以及 Live refresh、目前專案路徑、設定檔位置；沒有版本更新與流程檔
+
+### Requirement: 打開 Settings 時停在哪一頁
+
+使用者從側欄打開 Settings 時 SHALL 停在 `Updates`，MUST NOT 沿用上次停留的分頁。打開當下已知 openspec 無法執行時 SHALL 改停在 `Connection`。「已知」SHALL 包含兩種來源：Changes、Specs、Archived 任一份清單回報 openspec 無法執行，或 Settings 最近一次取得的結果（打開時、重新偵測或套用路徑成功後取得的）為無法執行。打開之後，系統 MUST NOT 自行切換分頁。
+
+#### Scenario: 不記住上次的分頁
+
+- **WHEN** 使用者換到 `Connection` 後關閉 Settings，再從側欄打開
+- **THEN** 停在 `Updates`
+
+#### Scenario: 已知 openspec 跑不動
+
+- **WHEN** Changes 頁正顯示 openspec 無法執行的提示，使用者從側欄打開 Settings
+- **THEN** 停在 `Connection`，看得到失敗原因與路徑設定
+
+#### Scenario: 上次打開時已得知跑不動
+
+- **WHEN** 三份清單都沒有回報 openspec 無法執行，使用者打開 Settings 後才得知無法執行，關閉後再從側欄打開
+- **THEN** 停在 `Connection`
+
+#### Scenario: 打開之後才發現跑不動
+
+- **WHEN** 使用者打開 Settings 並停在 `Updates`，隨後取得的結果為 openspec 無法執行
+- **THEN** 畫面仍停在 `Updates`，openspec 那一行改為 `Not working`，`Connection` 分頁按鈕出現警示圖示
+
+### Requirement: 切換 Settings 的分頁
+
+分頁 SHALL 沿用詳情分頁的外觀與鍵盤操作：兩端半圓的按鈕，目前的那一個最亮，左右方向鍵可以切換，已在最左或最右的分頁時再往外按 SHALL 停在原處。切換分頁時 Settings 視窗的大小與分頁按鈕的位置 SHALL 不變，內容放不下時只有內容區捲動，並從頂端開始顯示。切換分頁 MUST NOT 清掉還沒套用的路徑，也 MUST NOT 中斷進行中的檢查、偵測或更新。
+
+#### Scenario: 視窗不跳動
+
+- **WHEN** 使用者在 `Updates` 與 `Connection` 之間來回切換，兩頁內容的高度不同
+- **THEN** 視窗大小與兩個分頁按鈕的位置都不變
+
+#### Scenario: 用鍵盤切換
+
+- **WHEN** 焦點在 `Updates` 分頁按鈕上，使用者按右方向鍵
+- **THEN** 換到 `Connection`，焦點在 `Connection` 分頁按鈕上
+
+#### Scenario: 已在最邊緣的分頁
+
+- **WHEN** 焦點在 `Connection` 分頁按鈕上，使用者按右方向鍵
+- **THEN** 仍停在 `Connection`，不會繞回 `Updates`
+
+#### Scenario: 還沒套用的路徑
+
+- **WHEN** 使用者在 `Connection` 手動輸入一段路徑但還沒套用，換到 `Updates` 再換回來
+- **THEN** 輸入的路徑仍在
+
+#### Scenario: 更新流程檔途中切換
+
+- **WHEN** 使用者按下某專案的 Update，更新途中換到 `Connection` 再換回來
+- **THEN** 該列仍顯示更新中，或已完成的結果
+
+#### Scenario: 焦點留在 Settings 內
+
+- **WHEN** 使用者在任一分頁連續按 Tab
+- **THEN** 焦點一直留在 Settings 內，不會移到背後的畫面
+
+### Requirement: Connection 分頁的警示圖示
+
+目前生效的 openspec 無法執行，或有目前專案但即時刷新沒接上時，`Connection` 分頁按鈕 SHALL 顯示錯誤色的警示圖示，輔助工具 SHALL 讀得出這一頁需要處理。結果尚未取得時 MUST NOT 顯示。使用者輸入的路徑驗證失敗，但原本生效的 openspec 仍可用時，MUST NOT 顯示。
+
+#### Scenario: 即時刷新沒接上
+
+- **WHEN** 有目前專案，openspec 可用，但即時刷新沒接上
+- **THEN** `Connection` 分頁按鈕有警示圖示；換過去後 Live refresh 那一項寫著 `Not connected` 並附警示圖示
+
+#### Scenario: 沒有目前專案
+
+- **WHEN** 沒有選定專案，openspec 可用
+- **THEN** `Connection` 分頁按鈕沒有警示圖示
+
+#### Scenario: 修好之後消失
+
+- **WHEN** 因 openspec 無法執行而有警示圖示，使用者套用一個可用的路徑
+- **THEN** 警示圖示消失，畫面仍停在 `Connection`
+
+#### Scenario: 輸入的路徑驗證失敗
+
+- **WHEN** openspec 可用，使用者手動輸入一個無法執行的路徑並驗證
+- **THEN** `Connection` 內就地顯示失敗原因，分頁按鈕沒有警示圖示
+
+### Requirement: openspec 跑不動時 Updates 的呈現
+
+目前生效的 openspec 無法執行時，`Updates` 的 openspec 那一行 SHALL 顯示 `Not working` 與 `Fix connection` 按鈕，版本顯示 `—`，按下 SHALL 換到 `Connection`。完整的失敗原因 SHALL 只呈現在 `Connection`。openspec 可用時 MUST NOT 顯示這顆按鈕。
+
+#### Scenario: 前往修正
+
+- **WHEN** `Updates` 的 openspec 那一行為 `Not working`，使用者按下 `Fix connection`
+- **THEN** 換到 `Connection`，看得到失敗原因與路徑設定，焦點在 `Connection` 分頁按鈕上
+
+#### Scenario: 尚未取得結果
+
+- **WHEN** 剛打開 Settings，還不知道 openspec 能不能執行
+- **THEN** openspec 那一行的版本顯示 `—`，不顯示 `Not working` 與 `Fix connection`

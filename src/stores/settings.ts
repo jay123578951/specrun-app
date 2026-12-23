@@ -24,6 +24,8 @@ export type CliStatus
     | { kind: 'ok', bin: string, version: string }
     | { kind: 'failed', message: string }
 
+export type SettingsTab = 'updates' | 'connection'
+
 export type WorkflowRowOp
   = { kind: 'updating' }
     | { kind: 'done', warning: string | null }
@@ -31,6 +33,7 @@ export type WorkflowRowOp
 
 export const useSettingsStore = defineStore('settings', () => {
   const isOpen = ref(false)
+  const tab = ref<SettingsTab>('updates')
   /** 目前生效的解析結果；null＝尚未取得（modal 首次開啟前） */
   const settings = ref<CliSettings | null>(null)
   /** UI 上選中的模式：切到手動時先於伺服端狀態改變（套用前伺服端仍是自動） */
@@ -80,13 +83,21 @@ export const useSettingsStore = defineStore('settings', () => {
     return { kind: 'failed', message: current.message ?? 'The openspec CLI is not available.' }
   })
 
+  const cliBroken = computed(() => settings.value !== null && !(settings.value.bin && settings.value.version))
+  const liveRefreshMissing = computed(() =>
+    diagnostics.value !== null && diagnostics.value.projectPath !== null && !diagnostics.value.watching,
+  )
+  const connectionAlert = computed(() => cliBroken.value || liveRefreshMissing.value)
+
   /**
    * 載入序號：每個會寫回狀態的動作各拿一號，只有最後發出的那次能寫回
    * （沿用 changes／detail 的 seq 防護——換 CLI 期間晚到的舊回應不得覆蓋新狀態）。
    */
   let seq = 0
 
-  async function open(): Promise<void> {
+  async function open(target?: SettingsTab): Promise<void> {
+    const listsBroken = useChangesStore().cliUnavailable || useSpecsStore().cliUnavailable || useArchivedStore().cliUnavailable
+    tab.value = target ?? (cliBroken.value || listsBroken ? 'connection' : 'updates')
     isOpen.value = true
     workflowOthersOpen.value = false
     void useAppUpdateStore().check()
@@ -303,6 +314,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   return {
     isOpen,
+    tab,
     settings,
     mode,
     draft,
@@ -312,6 +324,9 @@ export const useSettingsStore = defineStore('settings', () => {
     busy,
     canReveal,
     status,
+    cliBroken,
+    liveRefreshMissing,
+    connectionAlert,
     updateCheck,
     checkingUpdate,
     workflowFiles,

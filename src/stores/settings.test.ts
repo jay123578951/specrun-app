@@ -447,6 +447,25 @@ describe('settings store', () => {
       })
     })
 
+    it('換了執行檔（套用成功、切回自動偵測）就重讀一覽；套用失敗不重讀', async () => {
+      const store = useSettingsStore()
+      gateway.listWorkflowFiles.mockClear()
+
+      gateway.applyCliPath.mockResolvedValueOnce({ ok: false, message: 'nope' })
+      store.setDraft('/nope')
+      await store.apply()
+      expect(gateway.listWorkflowFiles).not.toHaveBeenCalled()
+
+      gateway.applyCliPath.mockResolvedValueOnce({ ok: true, settings: { mode: 'override', bin: '/b/openspec', version: '1.14.1', message: null } })
+      store.setDraft('/b/openspec')
+      await store.apply()
+      expect(gateway.listWorkflowFiles).toHaveBeenCalledTimes(1)
+
+      gateway.redetectCli.mockResolvedValueOnce({ mode: 'auto', bin: 'openspec', version: '2.1.1', message: null })
+      await store.useAuto()
+      expect(gateway.listWorkflowFiles).toHaveBeenCalledTimes(2)
+    })
+
     it('開啟 Settings 時讀取一覽', async () => {
       const store = await openedWith()
       expect(gateway.listWorkflowFiles).toHaveBeenCalledTimes(1)
@@ -596,6 +615,212 @@ describe('settings store', () => {
 
       expect(store.workflowFiles![0]).toEqual({ path: '/a', version: '1.15.0', status: 'ahead' })
       expect(store.workflowOps['/a']).toBeUndefined()
+    })
+  })
+
+  describe('打開時停在哪一頁與警示', () => {
+    const BROKEN: CliSettings = { mode: 'auto', bin: null, version: null, message: 'x' }
+    const UNAVAILABLE = { kind: 'cli-unavailable' as const, message: 'x' }
+
+    function diagnosed(projectPath: string | null, watching: boolean) {
+      gateway.getDiagnostics.mockResolvedValue({ configPath: '/config.json', projectPath, watching, appVersion: '0.0.0', canReveal: true })
+    }
+
+    it('不傳時停在 updates；上次停在 connection 再打開仍是 updates', async () => {
+      const store = await opened()
+      expect(store.tab).toBe('updates')
+
+      store.tab = 'connection'
+      store.close()
+      await store.open()
+
+      expect(store.tab).toBe('updates')
+    })
+
+    it.each([
+      ['changes', () => { useChangesStore().blockingError = UNAVAILABLE }],
+      ['specs', () => { useSpecsStore().listError = UNAVAILABLE }],
+      ['archived', () => { useArchivedStore().listError = UNAVAILABLE }],
+    ])('%s 清單回報 CLI 不可用時停在 connection', async (_name, breakList) => {
+      breakList()
+      const store = await opened()
+
+      expect(store.tab).toBe('connection')
+    })
+
+    it('有指定時照指定', async () => {
+      useChangesStore().blockingError = UNAVAILABLE
+      const store = useSettingsStore()
+      gateway.getCliSettings.mockResolvedValue(AUTO_OK)
+
+      await store.open('updates')
+      expect(store.tab).toBe('updates')
+
+      useChangesStore().blockingError = null
+      await store.open('connection')
+      expect(store.tab).toBe('connection')
+    })
+
+    it('打開後才得知跑不動時 tab 不變', async () => {
+      gateway.getCliSettings.mockResolvedValue(BROKEN)
+      const store = useSettingsStore()
+      await store.open()
+
+      expect(store.cliBroken).toBe(true)
+      expect(store.connectionAlert).toBe(true)
+      expect(store.tab).toBe('updates')
+    })
+
+    async function openedThenClosedAsBroken() {
+      gateway.getCliSettings.mockResolvedValue(BROKEN)
+      const store = useSettingsStore()
+      await store.open()
+      expect(store.cliBroken).toBe(true)
+      expect(store.tab).toBe('updates')
+      store.close()
+
+      expect(useChangesStore().cliUnavailable).toBe(false)
+      expect(useSpecsStore().cliUnavailable).toBe(false)
+      expect(useArchivedStore().cliUnavailable).toBe(false)
+      return store
+    }
+
+    it('只有 Settings 自己知道跑不動：再次打開停在 connection', async () => {
+      const store = await openedThenClosedAsBroken()
+
+      gateway.getCliSettings.mockReturnValue(new Promise(() => {}))
+      void store.open()
+
+      expect(store.tab).toBe('connection')
+    })
+
+    it('只有 Settings 自己知道跑不動：有指定分頁仍照指定', async () => {
+      const store = await openedThenClosedAsBroken()
+
+      await store.open('updates')
+
+      expect(store.tab).toBe('updates')
+    })
+
+    it('恢復可用的結果取回後關閉，再打開回到 updates', async () => {
+      const store = await openedThenClosedAsBroken()
+
+      gateway.getCliSettings.mockResolvedValue(AUTO_OK)
+      await store.open()
+      expect(store.cliBroken).toBe(false)
+      expect(store.tab).toBe('connection')
+      store.close()
+      await store.open()
+
+      expect(store.tab).toBe('updates')
+    })
+
+    it('輸入的路徑驗證失敗但原本的可用：不警示', async () => {
+      const store = await opened()
+      gateway.applyCliPath.mockResolvedValue({ ok: false, message: 'nope' })
+      store.useManual()
+      store.setDraft('/gone')
+      await store.apply()
+
+      expect(store.status.kind).toBe('failed')
+      expect(store.cliBroken).toBe(false)
+      expect(store.connectionAlert).toBe(false)
+    })
+
+    it('有目前專案而即時刷新沒接上：警示', async () => {
+      diagnosed('/p', false)
+      const store = await opened()
+
+      expect(store.connectionAlert).toBe(true)
+    })
+
+    it('沒有目前專案且沒接上：不警示', async () => {
+      diagnosed(null, false)
+      const store = await opened()
+
+      expect(store.connectionAlert).toBe(false)
+    })
+
+    it('結果還沒取得：不警示', () => {
+      const store = useSettingsStore()
+      gateway.getCliSettings.mockReturnValue(new Promise(() => {}))
+      void store.open()
+
+      expect(store.cliBroken).toBe(false)
+      expect(store.connectionAlert).toBe(false)
+    })
+
+    it('分頁在結果回來之前就定好，不先顯示一頁再跳', () => {
+      useChangesStore().blockingError = UNAVAILABLE
+      gateway.getCliSettings.mockReturnValue(new Promise(() => {}))
+      const store = useSettingsStore()
+      void store.open()
+
+      expect(store.isOpen).toBe(true)
+      expect(store.tab).toBe('connection')
+    })
+
+    it.each([
+      ['沒有執行檔', { bin: null, version: '1.8.2' }],
+      ['問不到版本', { bin: '/usr/local/bin/openspec', version: null }],
+    ])('%s 就算跑不動', async (_name, part) => {
+      gateway.getCliSettings.mockResolvedValue({ mode: 'override', message: 'x', ...part })
+      const store = useSettingsStore()
+      await store.open()
+
+      expect(store.cliBroken).toBe(true)
+      expect(store.connectionAlert).toBe(true)
+    })
+
+    it('版本太舊不算跑不動：停在 updates、不警示', async () => {
+      useArchivedStore().listError = { kind: 'cli-outdated', message: 'x' }
+      gateway.getCliSettings.mockResolvedValue({ ...AUTO_OK, version: '1.13.2' })
+      const store = useSettingsStore()
+      await store.open()
+
+      expect(store.tab).toBe('updates')
+      expect(store.cliBroken).toBe(false)
+      expect(store.connectionAlert).toBe(false)
+    })
+
+    it('有目前專案且已接上：不警示', async () => {
+      const store = await opened()
+
+      expect(store.connectionAlert).toBe(false)
+    })
+
+    it('打開期間重新偵測才發現跑不動：出現警示但不換頁', async () => {
+      const store = await opened()
+      gateway.redetectCli.mockResolvedValue(BROKEN)
+      gateway.listChanges.mockResolvedValue({ ok: false, targetPath: '/p', error: UNAVAILABLE })
+      await store.useAuto()
+
+      expect(useChangesStore().cliUnavailable).toBe(true)
+      expect(store.connectionAlert).toBe(true)
+      expect(store.tab).toBe('updates')
+    })
+
+    it('套用可用的路徑後警示消失、仍停在 connection，下次打開回到 updates', async () => {
+      useChangesStore().blockingError = UNAVAILABLE
+      gateway.getCliSettings.mockResolvedValue(BROKEN)
+      const store = useSettingsStore()
+      await store.open()
+      expect(store.tab).toBe('connection')
+      expect(store.connectionAlert).toBe(true)
+
+      gateway.applyCliPath.mockResolvedValue({ ok: true, settings: OVERRIDE_OK })
+      store.useManual()
+      store.setDraft(OVERRIDE_OK.bin!)
+      await store.apply()
+
+      expect(store.connectionAlert).toBe(false)
+      expect(store.tab).toBe('connection')
+
+      store.close()
+      gateway.getCliSettings.mockResolvedValue(OVERRIDE_OK)
+      await store.open()
+
+      expect(store.tab).toBe('updates')
     })
   })
 })

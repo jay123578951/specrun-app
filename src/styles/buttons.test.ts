@@ -417,6 +417,7 @@ describe('按鈕底色疊在實際底色上的結果（design D1）', () => {
   it('settings 裡的圓形與文字按鈕跟面板上的接近同值', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
+    settings.tab = 'connection'
     settings.diagnostics = { configPath: '/c.json', projectPath: '/p', watching: true, appVersion: '1', canReveal: true }
     mount(SettingsModal, { attachTo: document.body })
     await flushPromises()

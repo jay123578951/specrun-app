@@ -91,6 +91,7 @@ export default defineConfig<Theme>({
     'icon-btn-row': '[--sr-control:var(--sr-control-row)] [--sr-control-hover:var(--sr-control-row-hover)] [--sr-control-active:var(--sr-control-row-active)] h-[26px] w-[26px] before:-inset-x-[2px] before:-inset-y-[9px]',
 
     // 具名層級，template 不出現裸 z 值。toast 疊在 modal 之上——Settings 內觸發的失敗提示必須看得見
+    'z-popover': 'z-10',
     'z-modal': 'z-50',
     'z-toast': 'z-100',
   },

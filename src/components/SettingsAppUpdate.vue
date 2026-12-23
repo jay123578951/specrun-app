@@ -46,86 +46,88 @@ async function openReleasePage(path: string): Promise<void> {
 </script>
 
 <template>
-  <section data-testid="app-update">
-    <h3 class="mb-[6px] mt-[20px] text-ui-sm text-text-2 font-semibold leading-[1.5]">
-      specrun
-    </h3>
-    <p class="min-h-[42px] flex items-center gap-[6px] text-ui-sm text-text-2">
-      Version <span class="font-mono">{{ appVersion }}</span>
-    </p>
-
+  <section class="mt-[14px]" data-testid="app-update">
     <div
-      v-if="appUpdate.state.kind !== 'unsupported'"
-      class="min-h-[42px] flex gap-[8px] text-ui-sm"
+      class="min-h-[42px] flex gap-[12px]"
       :class="appUpdate.state.kind === 'failed' ? 'items-start py-[10px]' : 'items-center'"
-      data-testid="app-update-status"
     >
-      <span
-        v-if="appStatusIcon"
-        class="h-[16px] w-[16px] shrink-0"
-        :class="[appStatusIcon, { 'mt-[2px]': appUpdate.state.kind === 'failed' }]"
-        aria-hidden="true"
-      />
-      <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-baseline gap-x-[8px]">
-          <div class="min-w-0" role="status">
-            <p v-if="checkingApp" class="text-text-2">
-              Checking for updates…
-            </p>
-            <p v-else-if="appUpdate.state.kind === 'current'" class="text-text-2">
-              specrun is up to date
-            </p>
-            <p v-else-if="appUpdate.state.kind === 'unavailable'" class="text-text-2">
-              Can't check for updates right now.
-            </p>
-            <p v-else-if="appUpdate.state.kind === 'available'" class="text-text">
-              specrun <span class="font-mono">{{ appUpdate.state.version }}</span> is available
-            </p>
-            <p v-else-if="appUpdate.state.kind === 'downloading'" class="text-text">
-              Downloading <span class="font-mono">{{ appUpdate.state.version }}</span>…
-            </p>
-            <p v-else-if="appUpdate.state.kind === 'ready'" class="text-text">
-              <span class="font-mono">{{ appUpdate.state.version }}</span> is ready. Restart to finish.
-            </p>
-            <template v-else-if="appUpdate.state.kind === 'failed'">
-              <p class="text-text">
-                Update failed
+      <p class="shrink-0 text-ui-count text-text">
+        specrun <span class="text-ui-sm text-text-2 font-mono">{{ appVersion }}</span>
+      </p>
+
+      <div
+        v-if="appUpdate.state.kind !== 'unsupported'"
+        class="min-w-0 flex flex-1 gap-[8px] text-ui-sm"
+        :class="appUpdate.state.kind === 'failed' ? 'items-start' : 'items-center'"
+        data-testid="app-update-status"
+      >
+        <span
+          v-if="appStatusIcon"
+          class="h-[16px] w-[16px] shrink-0"
+          :class="[appStatusIcon, { 'mt-[2px]': appUpdate.state.kind === 'failed' }]"
+          aria-hidden="true"
+        />
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-baseline gap-x-[8px]">
+            <div class="min-w-0" role="status">
+              <p v-if="checkingApp" class="text-text-2">
+                Checking for updates…
               </p>
-              <p class="mt-0.5 break-words text-text-3 font-mono">
-                {{ appUpdate.state.message }}
+              <p v-else-if="appUpdate.state.kind === 'current'" class="text-text-2">
+                Up to date
               </p>
-              <p class="mt-0.5 text-text-2">
-                You're still on <span class="font-mono">{{ appVersion }}</span>.
+              <p v-else-if="appUpdate.state.kind === 'unavailable'" class="text-text-2">
+                Can't check for updates right now.
               </p>
-            </template>
+              <p v-else-if="appUpdate.state.kind === 'available'" class="text-text">
+                <span class="font-mono">{{ appUpdate.state.version }}</span> available
+              </p>
+              <p v-else-if="appUpdate.state.kind === 'downloading'" class="text-text">
+                Downloading <span class="font-mono">{{ appUpdate.state.version }}</span>…
+              </p>
+              <p v-else-if="appUpdate.state.kind === 'ready'" class="text-text">
+                <span class="font-mono">{{ appUpdate.state.version }}</span> is ready. Restart to finish.
+              </p>
+              <template v-else-if="appUpdate.state.kind === 'failed'">
+                <p class="text-text">
+                  Update failed
+                </p>
+                <p class="mt-0.5 break-words text-text-3 font-mono">
+                  {{ appUpdate.state.message }}
+                </p>
+                <p class="mt-0.5 text-text-2">
+                  You're still on <span class="font-mono">{{ appVersion }}</span>.
+                </p>
+              </template>
+            </div>
+            <p v-if="appUpdate.state.kind === 'downloading'" class="text-text-2 tabular-nums">
+              <template v-if="appUpdate.downloadPercent !== null">
+                {{ appUpdate.downloadPercent }}% ·
+              </template>
+              {{ downloadedSize }}
+            </p>
           </div>
-          <p v-if="appUpdate.state.kind === 'downloading'" class="text-text-2 tabular-nums">
-            <template v-if="appUpdate.downloadPercent !== null">
-              {{ appUpdate.downloadPercent }}% ·
-            </template>
-            {{ downloadedSize }}
-          </p>
+          <div v-if="appUpdate.state.kind === 'failed'" class="mt-[8px] flex flex-wrap gap-[8px]">
+            <button type="button" class="btn text-text" @click="appUpdate.retry()">
+              Retry
+            </button>
+            <button type="button" class="btn text-text" @click="openReleasePage('latest')">
+              Download manually
+            </button>
+          </div>
         </div>
-        <div v-if="appUpdate.state.kind === 'failed'" class="mt-[8px] flex flex-wrap gap-[8px]">
-          <button type="button" class="btn text-text" @click="appUpdate.retry()">
-            Retry
+        <template v-if="appUpdate.state.kind === 'available'">
+          <button type="button" class="btn shrink-0 text-text" @click="openReleasePage(`tag/v${appUpdate.state.version}`)">
+            What's new
           </button>
-          <button type="button" class="btn text-text" @click="openReleasePage('latest')">
-            Download manually
+          <button type="button" class="btn shrink-0 text-text" @click="appUpdate.update()">
+            Update
           </button>
-        </div>
+        </template>
+        <button v-else-if="appUpdate.state.kind === 'ready'" type="button" class="btn shrink-0 text-text" @click="appUpdate.restart()">
+          Restart
+        </button>
       </div>
-      <template v-if="appUpdate.state.kind === 'available'">
-        <button type="button" class="btn shrink-0 text-text" @click="openReleasePage(`tag/v${appUpdate.state.version}`)">
-          What's new
-        </button>
-        <button type="button" class="btn shrink-0 text-text" @click="appUpdate.update()">
-          Update
-        </button>
-      </template>
-      <button v-else-if="appUpdate.state.kind === 'ready'" type="button" class="btn shrink-0 text-text" @click="appUpdate.restart()">
-        Restart
-      </button>
     </div>
   </section>
 </template>

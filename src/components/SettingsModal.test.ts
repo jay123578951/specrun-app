@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { VueWrapper } from '@vue/test-utils'
 import type { CliUpdateCheck, EnvironmentDiagnostics, WorkflowFilesEntry } from '../api'
+import type { SettingsTab } from '../stores/settings'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,7 @@ import { useAppUpdateStore } from '../stores/app-update'
 import { useChangesStore } from '../stores/changes'
 import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
+import { classesIn, generate, resolve } from '../styles/uno-styles'
 import AppUpdateRow from './AppUpdateRow.vue'
 import SettingsModal from './SettingsModal.vue'
 
@@ -18,6 +20,7 @@ const gateway = vi.hoisted(() => ({
   checkCliUpdate: vi.fn(),
   listWorkflowFiles: vi.fn(),
   updateWorkflowFiles: vi.fn(),
+  applyCliPath: vi.fn(),
   openUrl: vi.fn(),
   checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
   installAppUpdate: vi.fn(),
@@ -46,11 +49,12 @@ const READY: EnvironmentDiagnostics = {
 // unmount——否則下個案例的節點會疊在 document.body 裡，選到的變成前一個案例的舊節點。
 const mounted: VueWrapper[] = []
 
-function openModal(diagnostics: EnvironmentDiagnostics | null) {
+function openModal(diagnostics: EnvironmentDiagnostics | null, tab: SettingsTab = 'updates') {
   setActivePinia(createPinia())
   const store = useSettingsStore()
   store.isOpen = true
   store.diagnostics = diagnostics
+  store.tab = tab
   const wrapper = mount(SettingsModal)
   mounted.push(wrapper)
   return { store, wrapper }
@@ -74,7 +78,7 @@ describe('settingsModal', () => {
   })
 
   it('診斷還沒回來：兩個動作皆禁用，說明表明還在確認', () => {
-    openModal(null)
+    openModal(null, 'connection')
 
     const config = hint(CONFIG_LABEL)
     const project = hint(PROJECT_LABEL)
@@ -85,7 +89,7 @@ describe('settingsModal', () => {
   })
 
   it('這個平台辦不到：動作禁用，說明表明平台不支援', () => {
-    openModal({ ...READY, canReveal: false })
+    openModal({ ...READY, canReveal: false }, 'connection')
 
     const config = hint(CONFIG_LABEL)
     expect(config.disabled).toBe('true')
@@ -93,7 +97,7 @@ describe('settingsModal', () => {
   })
 
   it('能力可用但該項沒有路徑：動作禁用，說明表明這一項沒有可開的路徑', () => {
-    openModal({ ...READY, projectPath: null })
+    openModal({ ...READY, projectPath: null }, 'connection')
 
     const project = hint(PROJECT_LABEL)
     expect(project.disabled).toBe('true')
@@ -101,7 +105,7 @@ describe('settingsModal', () => {
   })
 
   it('桌面視窗形態下可用：兩個動作皆不呈現為禁用', () => {
-    openModal(READY)
+    openModal(READY, 'connection')
 
     const config = hint(CONFIG_LABEL)
     const project = hint(PROJECT_LABEL)
@@ -112,7 +116,7 @@ describe('settingsModal', () => {
   })
 
   it('兩列的動作說明分得出來：title 與 aria-label 兩者皆彼此不同（design D6）', () => {
-    openModal(READY)
+    openModal(READY, 'connection')
 
     const config = document.querySelector<HTMLElement>(`[aria-label="${CONFIG_LABEL}"]`)!
     const project = document.querySelector<HTMLElement>(`[aria-label="${PROJECT_LABEL}"]`)!
@@ -124,7 +128,7 @@ describe('settingsModal', () => {
   })
 
   it('按下設定檔那一列呼叫 reveal 帶入設定檔路徑，不是專案路徑——目標與型別標示不能對錯行', async () => {
-    const { store } = openModal(READY)
+    const { store } = openModal(READY, 'connection')
     const revealSpy = vi.spyOn(store, 'reveal').mockResolvedValue()
 
     document.querySelector<HTMLButtonElement>(`[aria-label="${CONFIG_LABEL}"]`)!.click()
@@ -134,7 +138,7 @@ describe('settingsModal', () => {
   })
 
   it('按下目前專案那一列呼叫 reveal 帶入專案路徑，不是設定檔路徑——目標與型別標示不能對錯行', async () => {
-    const { store } = openModal(READY)
+    const { store } = openModal(READY, 'connection')
     const revealSpy = vi.spyOn(store, 'reveal').mockResolvedValue()
 
     document.querySelector<HTMLButtonElement>(`[aria-label="${PROJECT_LABEL}"]`)!.click()
@@ -144,7 +148,7 @@ describe('settingsModal', () => {
   })
 
   it('禁用的開啟位置動作仍可被鍵盤聚焦——不是原生 disabled，MUST NOT 被踢出 tab 序列', () => {
-    openModal(null)
+    openModal(null, 'connection')
 
     const button = document.querySelector<HTMLButtonElement>(`[aria-label="${CONFIG_LABEL}"]`)
     expect(button).not.toBeNull()
@@ -155,7 +159,7 @@ describe('settingsModal', () => {
   })
 
   it('禁用原因同時掛在 aria-describedby 指向的說明上，不只在 title——輔助技術讀得到，不只指標停留能看到', () => {
-    openModal(null)
+    openModal(null, 'connection')
 
     const button = document.querySelector<HTMLButtonElement>(`[aria-label="${CONFIG_LABEL}"]`)!
     const describedById = button.getAttribute('aria-describedby')
@@ -168,14 +172,14 @@ describe('settingsModal', () => {
   })
 
   it('可用時不掛 aria-describedby——沒有禁用原因可講，不留一個指向空說明的殘留關聯', () => {
-    openModal(READY)
+    openModal(READY, 'connection')
 
     const button = document.querySelector<HTMLButtonElement>(`[aria-label="${CONFIG_LABEL}"]`)!
     expect(button.hasAttribute('aria-describedby')).toBe(false)
   })
 
   it('開啟位置的禁用說明不佔用診斷區的條列，仍是三行', () => {
-    openModal(READY)
+    openModal(READY, 'connection')
 
     const rows = document.querySelectorAll('dl > div')
     expect(rows).toHaveLength(3)
@@ -184,15 +188,15 @@ describe('settingsModal', () => {
   it('三種禁用成因的說明彼此不同，且不再有第四種措辭', () => {
     // 三種成因逐一掛載、讀完立刻 unmount 再換下一個——否則三個 modal 疊在
     // document.body 裡，querySelector 只會挑到最早那個的節點
-    openModal(null)
+    openModal(null, 'connection')
     const checking = hint(CONFIG_LABEL).title
     mounted.pop()!.unmount()
 
-    openModal({ ...READY, canReveal: false })
+    openModal({ ...READY, canReveal: false }, 'connection')
     const unsupported = hint(CONFIG_LABEL).title
     mounted.pop()!.unmount()
 
-    openModal({ ...READY, projectPath: null })
+    openModal({ ...READY, projectPath: null }, 'connection')
     const noPath = hint(PROJECT_LABEL).title
     mounted.pop()!.unmount()
 
@@ -208,15 +212,38 @@ describe('settingsModal', () => {
     }
   })
   describe('更新檢查區塊', () => {
+    const COMMAND = 'pnpm add -g @fission-ai/openspec@latest'
+    const copyButton = (el: Element) => [...el.querySelectorAll('button')].find(button => button.textContent!.trim() === 'Copy command')
+    const openspecRow = () => document.querySelector('[data-testid="openspec"]')!.textContent!.replace(/\s+/g, ' ').trim()
+
     function withCheck(patch: { checking?: boolean, check?: CliUpdateCheck | null }) {
       const { store } = openModal(READY)
+      store.settings = { mode: 'auto', bin: 'openspec', version: '1.14.1', message: null }
       store.checkingUpdate = patch.checking ?? false
       store.updateCheck = patch.check ?? null
       return nextTick().then(() => document.querySelector<HTMLElement>('[data-testid="update-check"]'))
     }
 
-    it('沒有結果也不在檢查：整塊不出現', async () => {
+    it('沒有結果也不在檢查：只有名稱與版本', async () => {
       expect(await withCheck({})).toBeNull()
+      expect(openspecRow()).toBe('openspec 1.14.1')
+    })
+
+    it('還沒取得 openspec 的狀態：版本顯示 —，沒有 Not working 與 Fix connection', () => {
+      openModal(READY)
+      expect(openspecRow()).toBe('openspec —')
+    })
+
+    it('跑不動：Not working 與 Fix connection，按下換到 Connection 且焦點在該分頁按鈕', async () => {
+      const { store } = openModal(READY)
+      store.settings = { mode: 'auto', bin: null, version: null, message: 'not found' }
+      await nextTick()
+      expect(openspecRow()).toBe('openspec — Not working Fix connection')
+
+      document.querySelector<HTMLButtonElement>('[data-testid="openspec"] button')!.click()
+      await flushPromises()
+      expect(store.tab).toBe('connection')
+      expect(document.activeElement?.id).toBe('settings-tab-connection')
     })
 
     it('檢查中', async () => {
@@ -224,23 +251,23 @@ describe('settingsModal', () => {
       expect(el?.textContent).toContain('Checking for updates')
     })
 
-    it('有新版且附指令：顯示版號、指令與複製鈕', async () => {
-      const el = await withCheck({ check: { status: 'available', latest: '1.15.0', command: 'pnpm add -g @fission-ai/openspec@latest' } })
-      expect(el?.textContent).toContain('openspec 1.15.0 is available')
-      expect(el?.textContent).toContain('pnpm add -g @fission-ai/openspec@latest')
-      expect(el?.querySelector('[aria-label="Copy upgrade command"]')).not.toBeNull()
+    it('有新版且附指令：顯示版號與 Copy command，按鈕指向完整指令', async () => {
+      const el = (await withCheck({ check: { status: 'available', latest: '1.15.0', command: COMMAND } }))!
+      expect(el.textContent).toContain('1.15.0 available')
+      const describedBy = copyButton(el)!.getAttribute('aria-describedby')!
+      expect(document.getElementById(describedBy)!.textContent!.trim()).toBe(COMMAND)
     })
 
     it('有新版但沒有指令：只有版號，沒有複製鈕', async () => {
       const el = await withCheck({ check: { status: 'available', latest: '1.15.0' } })
-      expect(el?.textContent).toContain('openspec 1.15.0 is available')
+      expect(el?.textContent).toContain('1.15.0 available')
       expect(el?.querySelector('button')).toBeNull()
-      expect(el?.querySelector('code')).toBeNull()
+      expect(el?.querySelector('[role="tooltip"]')).toBeNull()
     })
 
     it('已是最新版', async () => {
       const el = await withCheck({ check: { status: 'current' } })
-      expect(el?.textContent).toContain('up to date')
+      expect(el?.textContent).toContain('Up to date')
     })
 
     it('無法檢查', async () => {
@@ -248,24 +275,24 @@ describe('settingsModal', () => {
       expect(el?.textContent).toContain('Can\'t check for updates right now')
     })
 
-    it('複製鈕複製的是升級指令本身，成功後換成 Copied、逾時復原', async () => {
+    it('複製鈕複製的是完整指令，成功後換成打勾、逾時復原', async () => {
       vi.useFakeTimers()
       try {
         const writeText = vi.fn().mockResolvedValue(undefined)
         Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-        const el = await withCheck({ check: { status: 'available', latest: '1.15.0', command: 'pnpm add -g @fission-ai/openspec@latest' } })
-        const button = el!.querySelector<HTMLButtonElement>('[aria-label="Copy upgrade command"]')!
-        expect(button.getAttribute('title')).toBe('Copy upgrade command')
+        const el = (await withCheck({ check: { status: 'available', latest: '1.15.0', command: COMMAND } }))!
+        const button = copyButton(el)!
+        const copied = () => button.querySelector('.i-lucide-check') !== null
 
         button.click()
         await vi.advanceTimersByTimeAsync(0)
         await nextTick()
 
-        expect(writeText).toHaveBeenCalledWith('pnpm add -g @fission-ai/openspec@latest')
-        expect(button.getAttribute('title')).toBe('Copied')
+        expect(writeText).toHaveBeenCalledWith(COMMAND)
+        expect(copied()).toBe(true)
 
         await vi.advanceTimersByTimeAsync(2500)
-        expect(button.getAttribute('title')).toBe('Copy upgrade command')
+        expect(copied()).toBe(false)
       }
       finally {
         vi.useRealTimers()
@@ -328,14 +355,8 @@ describe('settingsModal', () => {
       expect(text[1]).toContain('Up to date')
       expect(text[2]).toContain('Newer than CLI')
       expect(text[3]).toContain('Not set up')
-      // 沒有版本（未設定、資料夾不存在）顯示 "-"，不留空也不顯示 null
-      for (const index of [3, 4]) {
-        const cells = [...rows()[index]!.querySelectorAll('span')].map(span => span.textContent!.trim())
-        expect(cells).toContain('-')
-        expect(text[index]).not.toMatch(/null|undefined/)
-      }
-      // 有版本的列不顯示 "-"
-      expect([...rows()[0]!.querySelectorAll('span')].map(span => span.textContent!.trim())).not.toContain('-')
+      expect(text[3]).toBe('deltaNot set up')
+      expect(text[4]).toBe('epsilonFolder not found')
       expect(text[4]).toContain('Folder not found')
       expect(text[5]).toContain('1.8.0')
       expect(text[5]).not.toMatch(/Behind|Up to date|Newer|Not set up|not found/)
@@ -404,13 +425,16 @@ describe('settingsModal', () => {
       expect(document.querySelector('[data-testid*="toast"], [role="alert"]')).toBeNull()
     })
 
-    it('區塊位置在 openspec CLI 區塊之後、Environment 之前', async () => {
-      await withEntries()
+    it('區塊位置在 openspec 更新檢查之後，Environment 不在這一頁', async () => {
+      const { store } = await withEntries()
+      store.settings = { mode: 'auto', bin: 'openspec', version: '1.14.1', message: null }
+      store.updateCheck = { status: 'current' }
+      await nextTick()
       const sections = [...document.querySelectorAll('section')]
       const idx = sections.findIndex(s => s.getAttribute('data-testid') === 'workflow-files')
       expect(idx).toBeGreaterThan(0)
-      expect(sections[idx - 1]!.textContent).toMatch(/openspec/i)
-      expect(sections[idx + 1]!.textContent).toContain('Environment')
+      expect(sections[idx - 1]!.querySelector('[data-testid="update-check"]')).not.toBeNull()
+      expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain('Environment')
     })
 
     it('4 列落後就只有 4 個各自的 Update 按鈕', async () => {
@@ -608,7 +632,7 @@ describe('settingsModal', () => {
     }
     const focusables = () => [...document.querySelectorAll<HTMLElement>(
       'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
-    )].filter(el => el !== document.body && !!el.closest('[role="dialog"], [aria-modal="true"]'))
+    )].filter(el => el.getAttribute('tabindex') !== '-1' && !!el.closest('[role="dialog"], [aria-modal="true"]'))
 
     it('焦點在 modal 外時：Tab 拉回第一項、Shift+Tab 拉回最後一項', async () => {
       const { outside } = await openedWithOutsideButton()
@@ -632,6 +656,299 @@ describe('settingsModal', () => {
   })
 })
 
+describe('settings 的分頁', () => {
+  afterEach(() => {
+    for (const wrapper of mounted.splice(0))
+      wrapper.unmount()
+  })
+
+  const WORKING = { mode: 'auto', bin: 'openspec', version: '1.14.1', message: null } as const
+  const BROKEN = { mode: 'auto', bin: null, version: null, message: 'not found' } as const
+
+  const tabButton = (id: SettingsTab) => document.querySelector<HTMLButtonElement>(`#settings-tab-${id}`)!
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!
+  const tabAlert = () => tabButton('connection').querySelector('.i-lucide-triangle-alert')
+  const press = (target: EventTarget, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+
+  it('左右方向鍵切換分頁，焦點跟著走', async () => {
+    const { store } = openModal(READY)
+    tabButton('updates').focus()
+
+    press(tabButton('updates'), 'ArrowRight')
+    await flushPromises()
+    expect(store.tab).toBe('connection')
+    expect(document.activeElement).toBe(tabButton('connection'))
+    expect(tabButton('connection').getAttribute('aria-selected')).toBe('true')
+    expect(tabButton('updates').getAttribute('tabindex')).toBe('-1')
+
+    press(tabButton('connection'), 'ArrowLeft')
+    await flushPromises()
+    expect(store.tab).toBe('updates')
+    expect(document.activeElement).toBe(tabButton('updates'))
+  })
+
+  it('updates 沒有路徑、偵測模式與診斷資訊', () => {
+    const { store } = openModal(READY)
+    store.settings = { ...WORKING }
+    expect(document.querySelector('input')).toBeNull()
+    expect(document.querySelector('dl')).toBeNull()
+    expect(dialog().textContent).not.toMatch(/Auto-detect|Detect again|Live refresh|Config file/)
+  })
+
+  it('換頁再回來，輸入中的路徑仍在', async () => {
+    const { store } = openModal(READY, 'connection')
+    store.useManual()
+    await nextTick()
+    const input = () => document.querySelector<HTMLInputElement>('input[type="text"]')
+    input()!.value = '/opt/openspec'
+    input()!.dispatchEvent(new Event('input'))
+
+    tabButton('updates').click()
+    await nextTick()
+    expect(input()).toBeNull()
+    tabButton('connection').click()
+    await nextTick()
+    expect(input()!.value).toBe('/opt/openspec')
+  })
+
+  it('沒有任何動作按鈕時 Tab 仍留在視窗內', async () => {
+    const { store } = openModal(READY)
+    store.isOpen = false
+    await nextTick()
+    store.isOpen = true
+    await flushPromises()
+
+    tabButton('updates').focus()
+    press(tabButton('updates'), 'Tab')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Close settings')
+  })
+
+  it('分頁列沒有 data-tauri-drag-region', () => {
+    openModal(READY)
+    expect(dialog().querySelector('[data-tauri-drag-region]')).toBeNull()
+  })
+
+  it('connection 依序是路徑設定與診斷資訊，沒有版本更新與流程檔', () => {
+    const { store } = openModal(READY, 'connection')
+    store.settings = { ...WORKING }
+    store.updateCheck = { status: 'current' }
+    store.workflowFiles = []
+
+    const headings = [...dialog().querySelectorAll('h3')].map(node => node.textContent!.trim())
+    expect(headings).toEqual(['openspec CLI', 'Environment'])
+    expect(dialog().querySelector('[data-testid="cli-status"]')).not.toBeNull()
+    expect(dialog().querySelector('[data-testid="update-check"]')).toBeNull()
+    expect(dialog().querySelector('[data-testid="workflow-files"]')).toBeNull()
+    expect(dialog().textContent).not.toContain('specrun')
+  })
+
+  it('updates 由上到下是 specrun、openspec、流程檔', async () => {
+    const { store } = openModal({ ...READY, appVersion: '0.7.1' })
+    store.settings = { mode: 'auto', bin: 'openspec', version: '1.14.1', message: null }
+    store.updateCheck = { status: 'current' }
+    await nextTick()
+
+    const sections = [...dialog().querySelectorAll('section')]
+    expect(sections).toHaveLength(3)
+    expect(sections[0]!.textContent).toContain('specrun')
+    expect(sections[1]!.querySelector('[data-testid="update-check"]')).not.toBeNull()
+    expect(sections[2]!.getAttribute('data-testid')).toBe('workflow-files')
+  })
+
+  it('只有目前分頁是最亮的那一顆，aria 指向同一個內容區', async () => {
+    openModal(READY)
+    const state = () => (['updates', 'connection'] as const).map(id => [
+      tabButton(id).getAttribute('aria-selected'),
+      tabButton(id).classList.contains('tab-current'),
+      tabButton(id).getAttribute('tabindex'),
+    ])
+    expect(state()).toEqual([['true', true, '0'], ['false', false, '-1']])
+
+    tabButton('connection').click()
+    await nextTick()
+    expect(state()).toEqual([['false', false, '-1'], ['true', true, '0']])
+    const panel = dialog().querySelector('[role="tabpanel"]')!
+    expect(tabButton('connection').getAttribute('aria-controls')).toBe(panel.id)
+    expect(panel.getAttribute('aria-labelledby')).toBe(tabButton('connection').id)
+  })
+
+  it('兩端再往外按方向鍵不動，帶修飾鍵的方向鍵不切換', async () => {
+    const { store } = openModal(READY)
+    press(tabButton('updates'), 'ArrowLeft')
+    await flushPromises()
+    expect(store.tab).toBe('updates')
+
+    tabButton('updates').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', metaKey: true, bubbles: true }))
+    await flushPromises()
+    expect(store.tab).toBe('updates')
+
+    press(tabButton('updates'), 'ArrowRight')
+    await flushPromises()
+    press(tabButton('connection'), 'ArrowRight')
+    await flushPromises()
+    expect(store.tab).toBe('connection')
+  })
+
+  it('換分頁後內容區從頂端開始', async () => {
+    openModal(READY)
+    const panel = dialog().querySelector<HTMLElement>('[role="tabpanel"]')!
+    for (const id of ['connection', 'updates'] as const) {
+      panel.scrollTop = 120
+      tabButton(id).click()
+      await nextTick()
+      expect(panel.scrollTop).toBe(0)
+    }
+  })
+
+  it('更新流程檔途中換頁再回來，仍顯示更新中，完成後換頁回來仍是結果', async () => {
+    const entry = { path: '/repos/ds', status: 'behind', version: '1.13.1' } as WorkflowFilesEntry
+    let finish!: (value: unknown) => void
+    gateway.updateWorkflowFiles.mockReturnValue(new Promise(resolve => finish = resolve))
+    gateway.listWorkflowFiles.mockResolvedValue({ ok: true, entries: [{ ...entry, status: 'current', version: '1.14.1' }] })
+    const { store } = openModal(READY)
+    store.settings = { ...WORKING }
+    store.workflowFiles = [entry]
+    store.workflowOthersOpen = true
+    await nextTick()
+
+    const list = () => dialog().querySelector<HTMLElement>('[data-testid="workflow-files"]')!
+    const busy = () => list().querySelector('[aria-busy="true"]')
+    const leaveAndReturn = async () => {
+      tabButton('connection').click()
+      await nextTick()
+      expect(dialog().querySelector('[data-testid="workflow-files"]')).toBeNull()
+      tabButton('updates').click()
+      await nextTick()
+    }
+
+    const update = [...list().querySelectorAll('button')].find(button => button.textContent!.trim() === 'Update')!
+    update.click()
+    await nextTick()
+    await leaveAndReturn()
+    expect(busy()).not.toBeNull()
+
+    tabButton('connection').click()
+    await nextTick()
+    finish({ ok: true })
+    await flushPromises()
+    tabButton('updates').click()
+    await nextTick()
+    expect(busy()).toBeNull()
+    expect(list().textContent).toContain('1.14.1')
+    expect(list().textContent).not.toContain('1.13.1')
+  })
+
+  it('手動路徑還沒套用就換到 Updates，仍顯示生效中執行檔的檢查結果', async () => {
+    const { store } = openModal(READY, 'connection')
+    store.settings = { ...WORKING }
+    store.updateCheck = { status: 'available', latest: '1.15.0' }
+    store.useManual()
+    store.setDraft('/opt/openspec')
+
+    tabButton('updates').click()
+    await nextTick()
+    expect(dialog().querySelector('[data-testid="update-check"]')!.textContent).toContain('1.15.0')
+  })
+
+  it.each(['updates', 'connection'] as const)('%s 分頁：Tab 從最後一項回到第一項，Shift+Tab 反向，含分頁列之後的內容', async (tab) => {
+    const { store } = openModal(READY, tab)
+    store.isOpen = false
+    await nextTick()
+    store.isOpen = true
+    await flushPromises()
+
+    const close = document.querySelector<HTMLElement>('[aria-label="Close settings"]')!
+    const last = tab === 'connection'
+      ? document.querySelector<HTMLElement>(`[aria-label="${CONFIG_LABEL}"]`)!
+      : tabButton('updates')
+
+    last.focus()
+    press(last, 'Tab')
+    expect(document.activeElement).toBe(close)
+
+    close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(last)
+  })
+
+  it('打開後才得知跑不動：仍停在 Updates，Connection 分頁按鈕出現警示', async () => {
+    const { store } = openModal(READY)
+    expect(tabAlert()).toBeNull()
+
+    store.settings = { ...BROKEN }
+    await nextTick()
+    expect(store.tab).toBe('updates')
+    expect(tabButton('updates').getAttribute('aria-selected')).toBe('true')
+    expect(dialog().querySelector('[data-testid="workflow-files"]')).not.toBeNull()
+    expect(tabAlert()).not.toBeNull()
+  })
+
+  it('結果還沒取得：分頁按鈕與 Live refresh 都沒有警示圖示', () => {
+    openModal(null, 'connection')
+    expect(tabAlert()).toBeNull()
+    expect(document.querySelector('dl > div .i-lucide-triangle-alert')).toBeNull()
+  })
+
+  it('有專案且已接上：沒有任何警示圖示', () => {
+    const { store } = openModal(READY, 'connection')
+    store.settings = { ...WORKING }
+    expect(tabAlert()).toBeNull()
+    expect(document.querySelector('dl > div .i-lucide-triangle-alert')).toBeNull()
+  })
+
+  it('輸入的路徑驗證失敗而原本的仍可用：就地顯示原因，分頁按鈕沒有警示圖示', async () => {
+    gateway.applyCliPath.mockResolvedValue({ ok: false, message: 'spawn /nope ENOENT' })
+    const { store } = openModal(READY, 'connection')
+    store.settings = { ...WORKING }
+    store.useManual()
+    store.setDraft('/nope')
+
+    await store.apply()
+    await nextTick()
+    expect(dialog().querySelector('[data-testid="cli-status"]')!.textContent).toContain('spawn /nope ENOENT')
+    expect(tabAlert()).toBeNull()
+  })
+
+  it('跑不動：Connection 分頁按鈕有警示圖示與輔助文字', async () => {
+    const { store } = openModal(READY)
+    store.settings = { ...BROKEN }
+    await nextTick()
+    expect(tabAlert()).not.toBeNull()
+    expect(tabButton('connection').textContent).toContain('needs attention')
+  })
+
+  it('有專案但沒接上：分頁按鈕與 Live refresh 都有警示圖示', async () => {
+    const { store } = openModal({ ...READY, watching: false })
+    store.settings = { ...WORKING }
+    await nextTick()
+    expect(tabAlert()).not.toBeNull()
+
+    tabButton('connection').click()
+    await nextTick()
+    const row = document.querySelector('dl > div')!
+    expect(row.textContent).toContain('Not connected')
+    expect(row.querySelector('.i-lucide-triangle-alert')).not.toBeNull()
+  })
+
+  it('沒有專案：沒接上也沒有警示圖示', () => {
+    openModal({ ...READY, projectPath: null, watching: false }, 'connection')
+    expect(tabAlert()).toBeNull()
+    expect(tabButton('connection').textContent).not.toContain('needs attention')
+    expect(document.querySelector('dl > div .i-lucide-triangle-alert')).toBeNull()
+  })
+
+  it('修好後警示圖示消失，仍停在 Connection', async () => {
+    const { store } = openModal(READY, 'connection')
+    store.settings = { ...BROKEN }
+    await nextTick()
+    expect(tabAlert()).not.toBeNull()
+
+    store.settings = { ...WORKING }
+    await nextTick()
+    expect(tabAlert()).toBeNull()
+    expect(store.tab).toBe('connection')
+  })
+})
+
 describe('settings 的 specrun 區塊', () => {
   afterEach(() => {
     for (const wrapper of mounted.splice(0))
@@ -644,6 +961,11 @@ describe('settings 的 specrun 區塊', () => {
   const buttons = () => [...section().querySelectorAll('button')].map(button => button.textContent!.trim())
   const press = (label: string) => [...section().querySelectorAll('button')].find(button => button.textContent!.trim() === label)!.click()
 
+  async function toConnection() {
+    useSettingsStore().tab = 'connection'
+    await nextTick()
+  }
+
   async function opened(state: ReturnType<typeof useAppUpdateStore>['state']) {
     openModal({ ...READY, appVersion: '0.7.1' })
     const store = useAppUpdateStore()
@@ -655,7 +977,8 @@ describe('settings 的 specrun 區塊', () => {
   it('在最上方列出版本；診斷區不再列', async () => {
     await opened({ kind: 'current' })
     expect(document.querySelector('[role="dialog"] section')).toBe(section())
-    expect(text()).toBe('specrun Version 0.7.1 specrun is up to date')
+    expect(text()).toBe('specrun 0.7.1 Up to date')
+    await toConnection()
     expect(document.querySelector('dl')!.textContent).not.toMatch(/App version|0\.7\.1/)
   })
 
@@ -668,14 +991,14 @@ describe('settings 的 specrun 區塊', () => {
     expect(text()).toContain('Checking for updates…')
     await checked
     await nextTick()
-    expect(text()).toContain('specrun is up to date')
+    expect(text()).toContain('Up to date')
   })
 
   it('已知有新版時再查：維持版本與 Update', async () => {
     const store = await opened({ kind: 'available', version: '0.8.0' })
     store.checking = true
     await nextTick()
-    expect(text()).toContain('specrun 0.8.0 is available')
+    expect(text()).toContain('0.8.0 available')
     expect(text()).not.toContain('Checking')
     expect(buttons()).toEqual(['What\'s new', 'Update'])
   })
@@ -690,10 +1013,10 @@ describe('settings 的 specrun 區塊', () => {
     const store = await opened({ kind: 'unchecked' })
     store.checking = true
     await nextTick()
-    expect(text()).toBe('specrun Version 0.7.1')
+    expect(text()).toBe('specrun 0.7.1')
     store.state = { kind: 'unsupported' }
     await nextTick()
-    expect(text()).toBe('specrun Version 0.7.1')
+    expect(text()).toBe('specrun 0.7.1')
     expect(buttons()).toEqual([])
   })
 
@@ -710,7 +1033,7 @@ describe('settings 的 specrun 區塊', () => {
   it('等待重新開啟：版本仍是舊版，Restart 呼叫 store', async () => {
     const store = await opened({ kind: 'ready', version: '0.8.0' })
     const restart = vi.spyOn(store, 'restart').mockResolvedValue()
-    expect(text()).toContain('Version 0.7.1')
+    expect(text()).toContain('specrun 0.7.1')
     expect(text()).toContain('0.8.0 is ready. Restart to finish.')
     press('Restart')
     expect(restart).toHaveBeenCalledOnce()
@@ -768,7 +1091,7 @@ describe('settings 的 specrun 區塊', () => {
       expect(text()).toContain('Checking for updates…')
       answer({ status: 'current' })
       await flushPromises()
-      expect(text()).toContain('specrun is up to date')
+      expect(text()).toContain('Up to date')
       expect(text()).not.toContain('Checking')
     })
 
@@ -778,7 +1101,7 @@ describe('settings 的 specrun 區塊', () => {
       void useSettingsStore().open()
       await flushPromises()
       expect(gateway.checkAppUpdate).toHaveBeenCalledOnce()
-      expect(text()).toContain('specrun 0.8.0 is available')
+      expect(text()).toContain('0.8.0 available')
       expect(text()).not.toContain('Checking')
       expect(buttons()).toEqual(['What\'s new', 'Update'])
     })
@@ -790,6 +1113,7 @@ describe('settings 的 specrun 區塊', () => {
       await flushPromises()
       expect(text()).toContain('Can\'t check for updates right now.')
       expect(useChangesStore().toasts).toEqual([])
+      await toConnection()
       expect(document.querySelector('[data-testid="cli-status"]')).not.toBeNull()
       expect(document.querySelector('dl')!.textContent).toContain('/config.json')
     })
@@ -849,5 +1173,215 @@ describe('settings 的 specrun 區塊', () => {
       await flushPromises()
       expect(useChangesStore().toasts.map(toast => toast.message)).toEqual(['Could not open this link.'])
     })
+  })
+})
+
+describe('settings 的 Updates 分頁內容', () => {
+  const COMMAND = 'pnpm add -g @fission-ai/openspec@latest'
+  const WORKING = { mode: 'auto', bin: 'openspec', version: '1.14.1', message: null } as const
+
+  const squash = (el: Element) => el.textContent!.replace(/\s+/g, ' ').trim()
+  const find = (selector: string) => document.querySelector<HTMLElement>(selector)!
+  const panel = () => find('[role="tabpanel"]')
+  const workflow = () => find('[data-testid="workflow-files"]')
+  const rows = () => [...document.querySelectorAll<HTMLElement>('[data-testid="workflow-row"]')]
+  const copyButton = () => [...document.querySelectorAll('button')].find(button => button.textContent!.trim() === 'Copy command')!
+
+  function useProjects(paths: string[], currentPath: string | null) {
+    const projects = useProjectsStore()
+    projects.currentPath = currentPath
+    projects.projects = paths.map(path => ({ path, name: path, current: path === currentPath, temporary: false, badge: null }))
+  }
+
+  async function withWorkflow(entries: WorkflowFilesEntry[], currentPath: string | null) {
+    const ctx = openModal(READY)
+    ctx.store.settings = { ...WORKING }
+    ctx.store.workflowFiles = entries
+    useProjects(entries.map(entry => entry.path), currentPath)
+    await nextTick()
+    return ctx
+  }
+
+  async function withUpgrade(writeText: (text: string) => Promise<void>) {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const ctx = openModal(READY)
+    ctx.store.settings = { ...WORKING }
+    ctx.store.updateCheck = { status: 'available', latest: '1.15.0', command: COMMAND }
+    await nextTick()
+    return ctx
+  }
+
+  afterEach(() => {
+    for (const wrapper of mounted.splice(0))
+      wrapper.unmount()
+    vi.useRealTimers()
+  })
+
+  it('從打開起的第一眼：specrun、openspec、流程檔標題、目前專案、其他專案依序出現，沒有 Connection 的內容', async () => {
+    const entries: WorkflowFilesEntry[] = [
+      { path: '/w/ds', version: '2.2.0', status: 'current' },
+      ...['a', 'b', 'c'].map(name => ({ path: `/w/${name}`, version: '1.13.1', status: 'behind' as const })),
+      ...['d', 'e', 'f', 'g'].map(name => ({ path: `/w/${name}`, version: '2.2.0', status: 'current' as const })),
+    ]
+    gateway.getCliSettings.mockResolvedValue({ mode: 'auto', bin: '/opt/bin/openspec', version: '2.2.0', message: null })
+    gateway.getDiagnostics.mockResolvedValue({ ...READY, projectPath: '/w/ds', appVersion: '0.8.0' })
+    gateway.listWorkflowFiles.mockResolvedValue({ ok: true, entries })
+    let answer!: (result: CliUpdateCheck) => void
+    gateway.checkCliUpdate.mockReturnValue(new Promise<CliUpdateCheck>(resolve => answer = resolve))
+    setActivePinia(createPinia())
+    useProjects(entries.map(entry => entry.path), '/w/ds')
+    mounted.push(mount(SettingsModal))
+
+    await useSettingsStore().open()
+    await flushPromises()
+    expect(squash(find('[data-testid="openspec"]'))).toBe('openspec 2.2.0 Checking for updates…')
+
+    answer({ status: 'available', latest: '2.4.2', command: COMMAND })
+    await flushPromises()
+    const text = squash(panel())
+    const positions = ['specrun 0.8.0', 'openspec 2.2.0', '2.4.2 available', 'Project workflow files', 'ds', 'Other projects (7) · 3 behind']
+      .map((line, index) => text.indexOf(line, index === 4 ? text.indexOf('Project workflow files') + 1 : 0))
+    expect(positions.every(position => position >= 0)).toBe(true)
+    expect(positions).toEqual([...positions].sort((a, b) => a - b))
+    expect(rows()).toHaveLength(1)
+    expect(text).not.toMatch(/\/opt\/bin|\/config\.json|Auto-detect|Live refresh|Config file/)
+  })
+
+  it.each([
+    ['檢查中', { kind: 'current' }, true, 'specrun 0.7.1 Checking for updates…'],
+    ['最新', { kind: 'current' }, false, 'specrun 0.7.1 Up to date'],
+    ['有新版', { kind: 'available', version: '0.8.0' }, false, 'specrun 0.7.1 0.8.0 available What\'s new Update'],
+    ['下載中', { kind: 'downloading', version: '0.8.0', downloadedBytes: 1_000_000, totalBytes: 4_000_000 }, false, 'specrun 0.7.1 Downloading 0.8.0… 25% · 1.0 MB'],
+    ['等待重新開啟', { kind: 'ready', version: '0.8.0' }, false, 'specrun 0.7.1 0.8.0 is ready. Restart to finish. Restart'],
+    ['失敗', { kind: 'failed', version: '0.8.0', message: 'boom' }, false, 'specrun 0.7.1 Update failed boom You\'re still on 0.7.1. Retry Download manually'],
+    ['無法檢查', { kind: 'unavailable' }, false, 'specrun 0.7.1 Can\'t check for updates right now.'],
+    ['瀏覽器形態', { kind: 'unsupported' }, false, 'specrun 0.7.1'],
+  ] as const)('specrun 一行（%s）：名稱、版本、狀態與按鈕在同一個區塊，依序出現', async (_, state, checking, expected) => {
+    openModal({ ...READY, appVersion: '0.7.1' })
+    const appUpdate = useAppUpdateStore()
+    appUpdate.state = { ...state }
+    appUpdate.checking = checking
+    await nextTick()
+    const section = find('[data-testid="app-update"]')
+    expect(section.children).toHaveLength(1)
+    const words = [...section.querySelectorAll('p, button')].map(squash).join(' ').replace(/\s+/g, ' ')
+    expect(words).toBe(expected)
+  })
+
+  it('specrun 版本還沒取得：以 — 代替版本號', async () => {
+    openModal(null)
+    useAppUpdateStore().state = { kind: 'current' }
+    await nextTick()
+    expect(squash(find('[data-testid="app-update"]'))).toBe('specrun — Up to date')
+  })
+
+  it('跑不動的完整原因只在 Connection：按 Fix connection 才看得到原因與路徑設定', async () => {
+    const { store } = openModal(READY)
+    store.settings = { mode: 'auto', bin: null, version: null, message: 'spawn openspec ENOENT' }
+    await nextTick()
+    expect(squash(panel())).not.toContain('ENOENT')
+
+    find('[data-testid="openspec"] button').click()
+    await flushPromises()
+    expect(squash(find('[data-testid="cli-status"]'))).toContain('spawn openspec ENOENT')
+    expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(2)
+  })
+
+  it('版本低於 1.14：版本與需求寫在同一個區塊，提到 Archived 頁', async () => {
+    const { store } = openModal(READY)
+    store.settings = { ...WORKING, version: '1.13.2' }
+    store.updateCheck = { status: 'too-old' }
+    await nextTick()
+    expect(squash(find('[data-testid="openspec"]'))).toBe('openspec 1.13.2 The Archived page and update checks need openspec 1.14 or later.')
+  })
+
+  it('複製成功讓輔助工具讀到 Copied，再按一次從最後一次起算復原時間', async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    await withUpgrade(writeText)
+    const announced = () => [...find('[data-testid="update-check"]').querySelectorAll('[role="status"]')].map(squash)
+    expect(announced()).not.toContain('Copied')
+
+    copyButton().click()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(announced()).toContain('Copied')
+    copyButton().click()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(announced()).toContain('Copied')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(announced()).not.toContain('Copied')
+    expect(writeText).toHaveBeenCalledTimes(2)
+  })
+
+  it('剪貼簿被拒：不顯示成功', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    await withUpgrade(writeText)
+    copyButton().click()
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith(COMMAND)
+    expect(copyButton().querySelector('.i-lucide-check')).toBeNull()
+    expect(squash(find('[data-testid="update-check"]'))).not.toContain('Copied')
+  })
+
+  it('完整指令平常藏著，滑鼠停在按鈕上才顯示；不截斷，太長就換行', async () => {
+    await withUpgrade(vi.fn())
+    const css = await generate(classesIn(document.body))
+    const tooltip = find('[role="tooltip"]')
+    const holder = tooltip.parentElement!
+    expect(resolve(css, holder).visibility).toBe('hidden')
+    expect(resolve(css, holder, ['hover']).visibility).toBe('visible')
+
+    const own = resolve(css, tooltip)
+    expect(own['text-overflow']).toBeUndefined()
+    expect(own['white-space']).toBeUndefined()
+    expect(own['overflow-wrap']).toBe('break-word')
+    expect(tooltip.textContent!.trim()).toBe(COMMAND)
+  })
+
+  it('沒有版本號的流程檔：名稱與狀態後面什麼都沒有', async () => {
+    const { store } = await withWorkflow([
+      { path: '/w/now', version: null, status: 'current' },
+      { path: '/w/late', version: null, status: 'behind' },
+      { path: '/w/dunno', version: null, status: null },
+    ], '/w/now')
+    store.workflowOthersOpen = true
+    await nextTick()
+    expect(rows().map(squash)).toEqual(['nowUp to date', 'lateBehind CLI Update', 'dunno'])
+  })
+
+  it('更新後流程檔不再寫版本號：改為已是最新、沒有版本與按鈕', async () => {
+    const entry: WorkflowFilesEntry = { path: '/w/ds', version: '1.14.1', status: 'behind' }
+    await withWorkflow([entry], '/w/ds')
+    gateway.updateWorkflowFiles.mockResolvedValue({ ok: true })
+    gateway.listWorkflowFiles.mockResolvedValue({ ok: true, entries: [{ ...entry, version: null, status: 'current' }] })
+    rows()[0]!.querySelector('button')!.click()
+    await flushPromises()
+    expect(rows().map(squash)).toEqual(['dsUp to date'])
+  })
+
+  it('專案名稱取路徑最後一段，每一列停在名稱上看得到完整路徑', async () => {
+    const { store } = await withWorkflow([
+      { path: '/home/u/work/ds', version: '1.14.1', status: 'current' },
+      { path: 'C:\\code\\api\\', version: '1.14.1', status: 'current' },
+    ], '/home/u/work/ds')
+    store.workflowOthersOpen = true
+    await nextTick()
+    expect(rows().map(row => row.querySelector('span[title]')!).map(name => [squash(name), name.getAttribute('title')]))
+      .toEqual([['ds', '/home/u/work/ds'], ['api', 'C:\\code\\api\\']])
+  })
+
+  it('流程檔區只有標題與各列：沒有說明文字；清單只有目前專案時沒有 Other projects', async () => {
+    await withWorkflow([{ path: '/w/ds', version: '1.14.1', status: 'current' }], '/w/ds')
+    expect(squash(workflow()).replace(/ /g, '')).toBe('ProjectworkflowfilesdsUptodate1.14.1')
+    expect(document.querySelector('[data-testid="workflow-others-toggle"]')).toBeNull()
+  })
+
+  it('目前專案不在清單與整份讀取失敗的句子照規格逐字', async () => {
+    const { store } = await withWorkflow([{ path: '/w/a', version: '1.14.1', status: 'current' }], null)
+    expect(squash(find('[data-testid="workflow-no-current"]'))).toBe('The current project isn\'t in your project list.')
+    store.workflowFiles = null
+    store.workflowFilesError = 'EACCES'
+    await nextTick()
+    expect(squash(workflow())).toBe('Project workflow files Can\'t read project workflow files: EACCES')
   })
 })

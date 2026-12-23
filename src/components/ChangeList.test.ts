@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useChangesStore } from '../stores/changes'
 import { useProjectsStore } from '../stores/projects'
+import { useSettingsStore } from '../stores/settings'
 import { classesIn, generate, resolve } from '../styles/uno-styles'
 import ChangeList from './ChangeList.vue'
 import ChangeRow from './ChangeRow.vue'
@@ -113,6 +114,18 @@ describe('changeList 的狀態', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Could not load changes')
     expect(headings(wrapper)).toEqual([])
+  })
+
+  it('openspec 跑不動：Open settings 指定停在 Connection', async () => {
+    useProject()
+    gateway.listChanges.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind: 'cli-unavailable', message: 'x' } })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    await useChangesStore().load()
+    const open = vi.spyOn(useSettingsStore(), 'open').mockResolvedValue()
+    const wrapper = mount(ChangeList)
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'Open settings')!.trigger('click')
+    expect(open).toHaveBeenCalledExactlyOnceWith('connection')
   })
 })
 

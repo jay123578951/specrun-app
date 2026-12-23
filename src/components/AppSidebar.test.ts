@@ -117,6 +117,16 @@ describe('側欄：四頁列在目前專案底下', () => {
     expect(words(item('side').get('button').text())).toBe('side3')
   })
 
+  it('openspec 有新版時，Settings 關著的側欄不提示', async () => {
+    const { wrapper } = await sidebar(project('demo', true))
+    const settings = useSettingsStore()
+    settings.settings = { mode: 'auto', bin: 'openspec', version: '1.14.1', message: null }
+    const before = wrapper.html()
+    settings.updateCheck = { status: 'available', latest: '9.9.9', command: 'pnpm add -g openspec' }
+    await flushPromises()
+    expect(wrapper.html()).toBe(before)
+  })
+
   it('沒有專案時不列出四頁，仍可加入專案與打開 Settings', async () => {
     const { wrapper } = await sidebar()
     expect(wrapper.find('[aria-label="Pages"]').exists()).toBe(false)
@@ -125,7 +135,7 @@ describe('側欄：四頁列在目前專案底下', () => {
     expect(buttons.map(button => button.text())).toEqual(['Add project', 'Settings'])
     vi.spyOn(useSettingsStore(), 'open').mockResolvedValue()
     await buttons[1]!.trigger('click')
-    expect(useSettingsStore().open).toHaveBeenCalled()
+    expect(useSettingsStore().open).toHaveBeenCalledExactlyOnceWith()
   })
 })
 

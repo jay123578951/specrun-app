@@ -227,12 +227,15 @@ describe('要照抄的文字維持等寬字體', () => {
   it('settings 的執行檔路徑、更新指令與設定檔路徑', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
-    settings.settings = { bin: '/usr/local/bin/openspec' } as never
+    settings.settings = { bin: '/usr/local/bin/openspec', version: '1.6.0' } as never
     settings.updateCheck = { status: 'available', latest: '9.9.9', command: 'npm i -g openspec' } as never
     settings.diagnostics = { configPath: '/Users/x/config.json', projectPath: '/Users/x/repo', appVersion: '0.7.1', watching: true, canReveal: true } as never
     await mounted(SettingsModal)
 
-    await expectMono('/usr/local/bin/openspec', 'npm i -g openspec', '/Users/x/config.json', '/Users/x/repo', '0.7.1')
+    await expectMono('npm i -g openspec', '0.7.1')
+    settings.tab = 'connection'
+    await nextTick()
+    await expectMono('/usr/local/bin/openspec', '/Users/x/config.json', '/Users/x/repo')
   })
 
   it('流程檔的版本號與更新失敗訊息；專案名稱不是等寬', async () => {
@@ -253,15 +256,24 @@ describe('要照抄的文字維持等寬字體', () => {
     settings.workflowFilesError = 'EACCES: permission denied'
     await mounted(SettingsModal)
 
-    await expectMono('1.6.0', '9.9.9', 'EACCES: permission denied')
-    const type = await typography()
-    for (const sentence of ['Working — openspec 1.6.0', 'openspec 9.9.9 is available', 'Can\'t read project workflow files: EACCES: permission denied'])
-      expect(type.mono(holding(sentence)), sentence).toBe(false)
+    async function expectSentences(...sentences: string[]): Promise<void> {
+      const type = await typography()
+      for (const sentence of sentences)
+        expect(type.mono(holding(sentence)), sentence).toBe(false)
+    }
+
+    await expectMono('9.9.9', 'EACCES: permission denied')
+    await expectSentences('9.9.9 available', 'Can\'t read project workflow files: EACCES: permission denied')
+    settings.tab = 'connection'
+    await nextTick()
+    await expectMono('1.6.0')
+    await expectSentences('Working — openspec 1.6.0')
   })
 
   it('settings 自動模式沒偵測到執行檔時的字不是等寬，偵測到的路徑是', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
+    settings.tab = 'connection'
     settings.settings = { bin: null, version: null } as never
     await mounted(SettingsModal)
 

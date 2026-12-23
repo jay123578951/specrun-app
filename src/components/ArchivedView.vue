@@ -84,7 +84,7 @@ function progressTitle(completed: number, total: number): string {
       body="specrun could not run the openspec command. Point it at the executable in settings, or install openspec if it is missing."
       :detail="archived.listError?.detail"
     >
-      <button type="button" class="btn" @click="settings.open()">
+      <button type="button" class="btn" @click="settings.open('connection')">
         <span class="i-lucide-settings h-4 w-4" aria-hidden="true" />
         Open settings
       </button>
@@ -98,7 +98,7 @@ function progressTitle(completed: number, total: number): string {
       body="The Archived page needs openspec 1.14 or later. Upgrade openspec, or point specrun at a newer executable in settings."
       :detail="archived.listError?.detail"
     >
-      <button type="button" class="btn" @click="settings.open()">
+      <button type="button" class="btn" @click="settings.open('updates')">
         <span class="i-lucide-settings h-4 w-4" aria-hidden="true" />
         Open settings
       </button>
