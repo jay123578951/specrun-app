@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useSettingsStore } from '../stores/settings'
 import { isMacDesktopApp } from '../utils/is-tauri'
+import AppUpdateRow from './AppUpdateRow.vue'
 import BrandMark from './BrandMark.vue'
 import ProjectSwitcher from './ProjectSwitcher.vue'
 
@@ -20,6 +21,9 @@ const hasWindowButtons = isMacDesktopApp()
     <ProjectSwitcher />
 
     <div class="shrink-0 px-[10px] pb-[12px] pt-[2px]">
+      <div role="status">
+        <AppUpdateRow />
+      </div>
       <!-- 覆蓋層而非頁：MUST NOT 掛當前頁高亮，開啟它也不改變主區當前頁 -->
       <button type="button" class="side-action" @click="settings.open()">
         <span class="i-lucide-settings h-[16px] w-[16px] shrink-0" aria-hidden="true" />

@@ -44,6 +44,7 @@ const gateway = vi.hoisted(() => ({
   getArchivedDetail: vi.fn(),
   parkChange: vi.fn(),
   unparkChange: vi.fn(),
+  checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
 }))
 
 vi.mock('./api', () => ({ gateway }))
@@ -725,5 +726,40 @@ describe('app.vue：拖動視窗的範圍', () => {
       expect(draggable(body)).toBe(false)
       expect(body.querySelector('[data-tauri-drag-region]')).toBeNull()
     }
+  })
+})
+
+describe('app.vue：App 新版檢查', () => {
+  const HOUR = 60 * 60_000
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    gateway.listProjects.mockResolvedValue({ ok: true, snapshot: { projects: [], currentPath: null, badgesIncluded: true } })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '', changes: [] })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    useViewStore().currentView = 'changes'
+  })
+
+  afterEach(() => vi.useRealTimers())
+
+  it('啟動時查一次，查詢沒回來也照常載入清單', async () => {
+    gateway.checkAppUpdate.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = mount(App)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(gateway.checkAppUpdate).toHaveBeenCalledTimes(1)
+    expect(gateway.listChanges).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('卸載後不再定時查', async () => {
+    const wrapper = mount(App)
+    await vi.advanceTimersByTimeAsync(0)
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(24 * HOUR)
+
+    expect(gateway.checkAppUpdate).toHaveBeenCalledTimes(1)
   })
 })

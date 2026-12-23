@@ -1,4 +1,5 @@
 import type { OpenSpecGateway } from './types'
+import { checkAppUpdate, installAppUpdate, restartApp } from './desktop/app-update'
 import { getArchivedDetail, listArchived } from './desktop/archived'
 import { applyOverride, checkCliUpdate, cliSettings, redetect } from './desktop/cli'
 import { diagnostics } from './desktop/diagnostics'
@@ -62,4 +63,8 @@ export const desktopGateway: OpenSpecGateway = {
 
   listWorkflowFiles,
   updateWorkflowFiles,
+
+  checkAppUpdate,
+  installAppUpdate,
+  restartApp,
 }

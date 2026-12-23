@@ -2,6 +2,7 @@ import type { CliMode, CliSettings, CliUpdateCheck, EnvironmentDiagnostics, Work
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { gateway } from '../api'
+import { useAppUpdateStore } from './app-update'
 import { useArchivedStore } from './archived'
 import { useChangesStore } from './changes'
 import { useProjectsStore } from './projects'
@@ -88,6 +89,7 @@ export const useSettingsStore = defineStore('settings', () => {
   async function open(): Promise<void> {
     isOpen.value = true
     workflowOthersOpen.value = false
+    void useAppUpdateStore().check()
     await refresh()
     void checkUpdate()
     void loadWorkflowFiles()

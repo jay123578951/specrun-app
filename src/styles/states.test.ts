@@ -34,6 +34,7 @@ import { useViewStore } from '../stores/view'
 import { classesIn, generate, resolve, tokensCss } from './uno-styles'
 
 const gateway = vi.hoisted(() => ({
+  checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
   listChanges: vi.fn(),
   listParked: vi.fn(),
   listRoadmap: vi.fn(),
@@ -708,7 +709,7 @@ describe('settings 的線條與單選鈕', () => {
     const sections = dialog.querySelectorAll('section')
     const radios = dialog.querySelectorAll('input[type="radio"]')
 
-    expect(sections).toHaveLength(3)
+    expect(sections).toHaveLength(4)
     for (const section of sections)
       expect(borders(style(section))).toEqual([])
     expect(borders(style(dialog))).toEqual([])
@@ -758,7 +759,7 @@ describe('settings 的尺寸', () => {
   it('每個區段標題 13／600；每一列最小高 42', async () => {
     const { dialog, css, style } = await opened()
     const headings = [...dialog.querySelectorAll('section > h3')]
-    expect(headings).toHaveLength(3)
+    expect(headings).toHaveLength(4)
     for (const heading of headings) {
       expect(style(heading)['font-size']).toContain('--text-ui-sm-fontSize')
       expect(style(heading)['font-weight']).toContain('semibold')
@@ -767,11 +768,12 @@ describe('settings 的尺寸', () => {
 
     const rows = [
       ...dialog.querySelectorAll('dl > div'),
+      ...[...dialog.querySelector('[data-testid="app-update"]')!.children].slice(1),
       ...[...dialog.querySelectorAll('[data-testid="workflow-row"]')].map(row => row.firstElementChild!),
       dialog.querySelector('[data-testid="cli-status"]')!,
       dialog.querySelector('input[type="radio"]')!.closest('label')!.parentElement!,
     ]
-    expect(rows).toHaveLength(8)
+    expect(rows).toHaveLength(9)
     for (const row of rows)
       expect(style(row)['min-height']).toBe('42px')
   })

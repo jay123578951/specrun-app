@@ -12,6 +12,7 @@ import SettingsModal from './components/SettingsModal.vue'
 import SpecPanel from './components/SpecPanel.vue'
 import SpecsView from './components/SpecsView.vue'
 import ToastStack from './components/ToastStack.vue'
+import { useAppUpdateStore } from './stores/app-update'
 import { useArchivedStore } from './stores/archived'
 import { useChangesStore } from './stores/changes'
 import { useDetailStore } from './stores/detail'
@@ -29,6 +30,7 @@ const archived = useArchivedStore()
 const roadmap = useRoadmapStore()
 const view = useViewStore()
 const settings = useSettingsStore()
+const appUpdate = useAppUpdateStore()
 
 const DETAIL_MOTION = {
   'enter-active-class': 'detail-enter sr-motion',
@@ -63,6 +65,8 @@ onMounted(async () => {
 
   window.addEventListener('keydown', onKeydown)
 
+  appUpdate.start()
+
   // 專案清單先到位：主區才知道現在是「無目標專案」還是「這個專案讀不到」
   await projects.load()
   await store.load()
@@ -74,6 +78,7 @@ onUnmounted(() => {
   unsubscribe?.()
   unsubscribe = null
   window.removeEventListener('keydown', onKeydown)
+  appUpdate.stop()
 })
 
 /**

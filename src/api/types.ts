@@ -346,7 +346,26 @@ export interface OpenSpecGateway {
 
   listWorkflowFiles: () => Promise<WorkflowFilesListResult>
   updateWorkflowFiles: (path: string) => Promise<WorkflowFilesUpdateResult>
+
+  checkAppUpdate: () => Promise<AppUpdateCheck>
+  installAppUpdate: (onProgress: (progress: AppUpdateProgress) => void) => Promise<AppUpdateInstallResult>
+  restartApp: () => Promise<void>
 }
+
+export type AppUpdateCheck
+  = { status: 'available', version: string }
+    | { status: 'current' }
+    | { status: 'unavailable' }
+    | { status: 'unsupported' }
+
+export interface AppUpdateProgress {
+  downloadedBytes: number
+  totalBytes: number | null
+}
+
+export type AppUpdateInstallResult
+  = { ok: true }
+    | { ok: false, message: string }
 
 export type WorkflowFilesComparison = 'behind' | 'current' | 'ahead'
 

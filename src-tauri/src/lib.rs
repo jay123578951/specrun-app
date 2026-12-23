@@ -162,6 +162,11 @@ fn allow_dir_listing<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) 
     .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn restart_app<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+  app.restart();
+}
+
 /// 平台由外殼回答：webview 那一側沒有行程環境可問。回的是 Rust
 /// `std::env::consts::OS`，即編譯目標的名稱（"macos"／"windows"／"linux"…）。
 #[tauri::command]
@@ -332,6 +337,7 @@ pub fn run() {
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
+    .plugin(tauri_plugin_updater::Builder::new().build())
     .invoke_handler(tauri::generate_handler![
       spawn_bin,
       allow_path,
@@ -339,7 +345,8 @@ pub fn run() {
       host_platform,
       canonical_path,
       pick_folder,
-      open_in_file_manager
+      open_in_file_manager,
+      restart_app
     ])
     .setup(|app| {
       if cfg!(debug_assertions) {
@@ -911,6 +918,71 @@ mod tests {
       ["macos", "windows", "linux"].contains(&reported),
       "unexpected platform string: {reported}"
     );
+  }
+
+  /// `generate_context!` 讀的是實際出貨的 `tauri.conf.json` 與 `capabilities/`；
+  /// `test = true` 讓它不嵌入 Info.plist，才能與 `run()` 那一次並存。
+  fn shipped_app() -> tauri::App<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+      .plugin(tauri_plugin_updater::Builder::new().build())
+      .build(tauri::generate_context!(test = true))
+      .expect("the updater plugin must accept the shipped config")
+  }
+
+  #[test]
+  fn shipped_config_points_the_updater_at_the_public_release_and_leaves_artifacts_off() {
+    let app = shipped_app();
+    let config: tauri_plugin_updater::Config =
+      serde_json::from_value(app.config().plugins.0["updater"].clone()).unwrap();
+
+    let endpoints: Vec<&str> = config.endpoints.iter().map(|url| url.as_str()).collect();
+    assert_eq!(
+      endpoints,
+      ["https://github.com/jay123578951/specrun-app/releases/latest/download/latest.json"]
+    );
+    assert!(!config.pubkey.is_empty());
+    assert!(config.require_signed_version);
+    // generate_context! 嵌入的設定不帶打包欄位，問它永遠是預設值，只能解析檔案
+    let written: tauri::utils::config::Config =
+      serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    assert!(matches!(
+      written.bundle.create_updater_artifacts,
+      tauri::utils::config::Updater::Bool(false)
+    ));
+  }
+
+  #[test]
+  fn main_window_may_check_and_download_and_install_but_not_run_the_two_steps_apart() {
+    let app = shipped_app();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+      .build()
+      .unwrap();
+    let refusal = |command: &str| {
+      tauri::test::get_ipc_response(
+        &window,
+        tauri::webview::InvokeRequest {
+          cmd: format!("plugin:updater|{command}"),
+          callback: tauri::ipc::CallbackFn(0),
+          error: tauri::ipc::CallbackFn(1),
+          url: app.config().build.dev_url.clone().unwrap(),
+          body: tauri::ipc::InvokeBody::Json(serde_json::json!({ "timeout": "not a number" })),
+          headers: Default::default(),
+          invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        },
+      )
+      .map(|_| ())
+      .expect_err("none of these calls carries usable arguments")
+      .to_string()
+    };
+
+    for command in ["check", "download_and_install"] {
+      let message = refusal(command);
+      assert!(message.contains("invalid args"), "{command}: {message}");
+    }
+    for command in ["download", "install"] {
+      let message = refusal(command);
+      assert!(message.contains("not allowed"), "{command}: {message}");
+    }
   }
 }
 

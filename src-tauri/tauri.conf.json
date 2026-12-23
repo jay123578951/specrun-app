@@ -26,6 +26,13 @@
       "csp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERBM0U2MkFFNzc4N0JGOTIKUldTU3Y0ZDNybUkrMmo3ZkpTU3JLeUJwbURQbGJYanRzaitrVEcwek5zaUI2Q2ZqQkVITks5R0IK",
+      "endpoints": ["https://github.com/jay123578951/specrun-app/releases/latest/download/latest.json"],
+      "requireSignedVersion": true
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

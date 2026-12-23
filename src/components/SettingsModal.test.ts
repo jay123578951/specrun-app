@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import type { VueWrapper } from '@vue/test-utils'
 import type { CliUpdateCheck, EnvironmentDiagnostics, WorkflowFilesEntry } from '../api'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { useAppUpdateStore } from '../stores/app-update'
+import { useChangesStore } from '../stores/changes'
 import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
+import AppUpdateRow from './AppUpdateRow.vue'
 import SettingsModal from './SettingsModal.vue'
 
 const gateway = vi.hoisted(() => ({
@@ -15,6 +18,9 @@ const gateway = vi.hoisted(() => ({
   checkCliUpdate: vi.fn(),
   listWorkflowFiles: vi.fn(),
   updateWorkflowFiles: vi.fn(),
+  openUrl: vi.fn(),
+  checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
+  installAppUpdate: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -168,11 +174,11 @@ describe('settingsModal', () => {
     expect(button.hasAttribute('aria-describedby')).toBe(false)
   })
 
-  it('開啟位置的禁用說明不佔用診斷區的條列，仍是四行', () => {
+  it('開啟位置的禁用說明不佔用診斷區的條列，仍是三行', () => {
     openModal(READY)
 
     const rows = document.querySelectorAll('dl > div')
-    expect(rows).toHaveLength(4)
+    expect(rows).toHaveLength(3)
   })
 
   it('三種禁用成因的說明彼此不同，且不再有第四種措辭', () => {
@@ -622,6 +628,226 @@ describe('settingsModal', () => {
       expect(backward.defaultPrevented).toBe(true)
       expect(document.activeElement).toBe(items.at(-1))
       outside.remove()
+    })
+  })
+})
+
+describe('settings 的 specrun 區塊', () => {
+  afterEach(() => {
+    for (const wrapper of mounted.splice(0))
+      wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  const section = () => document.querySelector('[data-testid="app-update"]')!
+  const text = () => section().textContent!.replace(/\s+/g, ' ').trim()
+  const buttons = () => [...section().querySelectorAll('button')].map(button => button.textContent!.trim())
+  const press = (label: string) => [...section().querySelectorAll('button')].find(button => button.textContent!.trim() === label)!.click()
+
+  async function opened(state: ReturnType<typeof useAppUpdateStore>['state']) {
+    openModal({ ...READY, appVersion: '0.7.1' })
+    const store = useAppUpdateStore()
+    store.state = state
+    await nextTick()
+    return store
+  }
+
+  it('在最上方列出版本；診斷區不再列', async () => {
+    await opened({ kind: 'current' })
+    expect(document.querySelector('[role="dialog"] section')).toBe(section())
+    expect(text()).toBe('specrun Version 0.7.1 specrun is up to date')
+    expect(document.querySelector('dl')!.textContent).not.toMatch(/App version|0\.7\.1/)
+  })
+
+  it('檢查中換成已是最新版', async () => {
+    vi.stubGlobal('__TAURI_INTERNALS__', {})
+    const store = await opened({ kind: 'unchecked' })
+    gateway.checkAppUpdate.mockClear()
+    const checked = store.check()
+    await nextTick()
+    expect(text()).toContain('Checking for updates…')
+    await checked
+    await nextTick()
+    expect(text()).toContain('specrun is up to date')
+  })
+
+  it('已知有新版時再查：維持版本與 Update', async () => {
+    const store = await opened({ kind: 'available', version: '0.8.0' })
+    store.checking = true
+    await nextTick()
+    expect(text()).toContain('specrun 0.8.0 is available')
+    expect(text()).not.toContain('Checking')
+    expect(buttons()).toEqual(['What\'s new', 'Update'])
+  })
+
+  it('無法檢查', async () => {
+    await opened({ kind: 'unavailable' })
+    expect(text()).toContain('Can\'t check for updates right now.')
+    expect(buttons()).toEqual([])
+  })
+
+  it('瀏覽器形態：只列版本，查詢回覆前也不顯示檢查中', async () => {
+    const store = await opened({ kind: 'unchecked' })
+    store.checking = true
+    await nextTick()
+    expect(text()).toBe('specrun Version 0.7.1')
+    store.state = { kind: 'unsupported' }
+    await nextTick()
+    expect(text()).toBe('specrun Version 0.7.1')
+    expect(buttons()).toEqual([])
+  })
+
+  it('下載中：進度與已下載大小，與 store 同步，沒有另外的按鈕', async () => {
+    const store = await opened({ kind: 'downloading', version: '0.8.0', downloadedBytes: 7_200_000, totalBytes: 18_000_000 })
+    expect(text()).toContain('Downloading 0.8.0… 40% · 7.2 MB')
+    expect(buttons()).toEqual([])
+    store.state = { kind: 'downloading', version: '0.8.0', downloadedBytes: 9_000_000, totalBytes: null }
+    await nextTick()
+    expect(text()).toContain('Downloading 0.8.0… 9.0 MB')
+    expect(text()).not.toContain('%')
+  })
+
+  it('等待重新開啟：版本仍是舊版，Restart 呼叫 store', async () => {
+    const store = await opened({ kind: 'ready', version: '0.8.0' })
+    const restart = vi.spyOn(store, 'restart').mockResolvedValue()
+    expect(text()).toContain('Version 0.7.1')
+    expect(text()).toContain('0.8.0 is ready. Restart to finish.')
+    press('Restart')
+    expect(restart).toHaveBeenCalledOnce()
+  })
+
+  it('按 What\'s new 開該版本的發佈頁面，不開始下載', async () => {
+    const store = await opened({ kind: 'available', version: '0.8.0' })
+    const update = vi.spyOn(store, 'update').mockResolvedValue()
+    gateway.openUrl.mockResolvedValue({ status: 'opened' })
+    press('What\'s new')
+    expect(gateway.openUrl).toHaveBeenLastCalledWith('https://github.com/jay123578951/specrun-app/releases/tag/v0.8.0')
+    expect(update).not.toHaveBeenCalled()
+    press('Update')
+    expect(update).toHaveBeenCalledOnce()
+  })
+
+  it('失敗：原因、目前版本、Retry 與手動下載；打不開時出提示', async () => {
+    const store = await opened({ kind: 'failed', version: '0.8.0', message: 'signature mismatch' })
+    const retry = vi.spyOn(store, 'retry').mockResolvedValue()
+    expect(text()).toContain('Update failed signature mismatch You\'re still on 0.7.1.')
+    expect(buttons()).toEqual(['Retry', 'Download manually'])
+    press('Retry')
+    expect(retry).toHaveBeenCalledOnce()
+
+    gateway.openUrl.mockResolvedValue({ status: 'failed' })
+    press('Download manually')
+    await flushPromises()
+    expect(gateway.openUrl).toHaveBeenLastCalledWith('https://github.com/jay123578951/specrun-app/releases/latest')
+    expect(useChangesStore().toasts.map(toast => toast.message)).toEqual(['Could not open this link.'])
+  })
+
+  describe('經由開啟 Settings 走完整流程', () => {
+    function deferredCheck() {
+      let answer!: (result: unknown) => void
+      gateway.checkAppUpdate.mockReset().mockImplementation(() => new Promise<any>(resolve => (answer = resolve)))
+      return (result: unknown) => answer(result)
+    }
+
+    beforeEach(() => {
+      gateway.getCliSettings.mockResolvedValue({ mode: 'auto', bin: null, version: null, message: null })
+      gateway.getDiagnostics.mockResolvedValue({ ...READY, appVersion: '0.7.1' })
+      gateway.listWorkflowFiles.mockResolvedValue({ ok: true, entries: [] })
+    })
+
+    afterEach(() => {
+      gateway.checkAppUpdate.mockReset().mockResolvedValue({ status: 'current' })
+      gateway.installAppUpdate.mockReset()
+    })
+
+    it.each(['current', 'unavailable'] as const)('先前查到 %s：開啟後先顯示檢查中，回覆後換成結果', async (before) => {
+      await opened({ kind: before })
+      const answer = deferredCheck()
+      void useSettingsStore().open()
+      await nextTick()
+      expect(text()).toContain('Checking for updates…')
+      answer({ status: 'current' })
+      await flushPromises()
+      expect(text()).toContain('specrun is up to date')
+      expect(text()).not.toContain('Checking')
+    })
+
+    it('已知有新版時開啟：查詢途中仍是那一版與 Update', async () => {
+      await opened({ kind: 'available', version: '0.8.0' })
+      deferredCheck()
+      void useSettingsStore().open()
+      await flushPromises()
+      expect(gateway.checkAppUpdate).toHaveBeenCalledOnce()
+      expect(text()).toContain('specrun 0.8.0 is available')
+      expect(text()).not.toContain('Checking')
+      expect(buttons()).toEqual(['What\'s new', 'Update'])
+    })
+
+    it('查不成：就地寫出，不出 toast，其他區塊照常', async () => {
+      await opened({ kind: 'current' })
+      gateway.checkAppUpdate.mockReset().mockResolvedValue({ status: 'unavailable' })
+      await useSettingsStore().open()
+      await flushPromises()
+      expect(text()).toContain('Can\'t check for updates right now.')
+      expect(useChangesStore().toasts).toEqual([])
+      expect(document.querySelector('[data-testid="cli-status"]')).not.toBeNull()
+      expect(document.querySelector('dl')!.textContent).toContain('/config.json')
+    })
+
+    it('更新失敗後開啟：原因與目前版本留著，不換成檢查中', async () => {
+      await opened({ kind: 'failed', version: '0.8.0', message: 'connection reset' })
+      deferredCheck()
+      void useSettingsStore().open()
+      await flushPromises()
+      expect(text()).toContain('Update failed connection reset You\'re still on 0.7.1.')
+      expect(buttons()).toEqual(['Retry', 'Download manually'])
+    })
+
+    it('側欄按下更新後開啟：同一次下載的進度與大小，不另外開始', async () => {
+      await opened({ kind: 'available', version: '0.8.0' })
+      let progress!: (value: { downloadedBytes: number, totalBytes: number | null }) => void
+      gateway.installAppUpdate.mockImplementation((onProgress) => {
+        progress = onProgress
+        return new Promise(() => {})
+      })
+      gateway.checkAppUpdate.mockClear()
+
+      const row = mount(AppUpdateRow)
+      mounted.push(row)
+      await row.get('button').trigger('click')
+      progress({ downloadedBytes: 7_200_000, totalBytes: 18_000_000 })
+      await useSettingsStore().open()
+      await flushPromises()
+      expect(text()).toContain('Downloading 0.8.0… 40% · 7.2 MB')
+      progress({ downloadedBytes: 9_000_000, totalBytes: 18_000_000 })
+      await nextTick()
+      expect(text()).toContain('Downloading 0.8.0… 50% · 9.0 MB')
+      expect(row.text()).toContain('50%')
+      expect(gateway.installAppUpdate).toHaveBeenCalledOnce()
+      expect(gateway.checkAppUpdate).not.toHaveBeenCalled()
+    })
+
+    it('按下 Update 後按鈕消失，焦點仍在 Settings 內', async () => {
+      await opened({ kind: 'available', version: '0.8.0' })
+      gateway.installAppUpdate.mockReturnValue(new Promise(() => {}))
+      const update = [...section().querySelectorAll('button')].find(button => button.textContent!.trim() === 'Update')!
+      update.focus()
+      update.click()
+      await flushPromises()
+      expect(buttons()).toEqual([])
+      expect(document.querySelector('[role="dialog"]')!.contains(document.activeElement)).toBe(true)
+    })
+
+    it('發佈頁面打得開時不出提示，打不開時出提示', async () => {
+      await opened({ kind: 'available', version: '0.8.0' })
+      gateway.openUrl.mockResolvedValue({ status: 'opened' })
+      press('What\'s new')
+      await flushPromises()
+      expect(useChangesStore().toasts).toEqual([])
+      gateway.openUrl.mockResolvedValue({ status: 'failed' })
+      press('What\'s new')
+      await flushPromises()
+      expect(useChangesStore().toasts.map(toast => toast.message)).toEqual(['Could not open this link.'])
     })
   })
 })

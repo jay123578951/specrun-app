@@ -218,6 +218,49 @@ export async function openUrl(url: string): Promise<OpenUrlShellOutcome> {
   }
 }
 
+export type CheckUpdateShellOutcome
+  = { ok: true, metadata: unknown }
+    | { ok: false, message: string }
+
+export async function checkUpdate(timeoutMs: number): Promise<CheckUpdateShellOutcome> {
+  try {
+    const metadata = await invoke('plugin:updater|check', { timeout: timeoutMs })
+    return { ok: true, metadata }
+  }
+  catch (error) {
+    return { ok: false, message: describe(error) }
+  }
+}
+
+export type UpdateDownloadEvent
+  = { event: 'Started', data: { contentLength: number | null } }
+    | { event: 'Progress', data: { chunkLength: number } }
+    | { event: 'Finished' }
+
+export type InstallUpdateShellOutcome
+  = { ok: true }
+    | { ok: false, message: string }
+
+export async function downloadAndInstallUpdate(
+  rid: number,
+  timeoutMs: number,
+  onEvent: (event: UpdateDownloadEvent) => void,
+): Promise<InstallUpdateShellOutcome> {
+  const channel = new Channel<UpdateDownloadEvent>()
+  channel.onmessage = onEvent
+  try {
+    await invoke('plugin:updater|download_and_install', { rid, timeout: timeoutMs, onEvent: channel })
+    return { ok: true }
+  }
+  catch (error) {
+    return { ok: false, message: describe(error) }
+  }
+}
+
+export function restartApp(): Promise<void> {
+  return invoke('restart_app')
+}
+
 export interface WatchOptions {
   recursive: boolean
   delayMs: number

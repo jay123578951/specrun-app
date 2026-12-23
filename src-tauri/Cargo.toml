@@ -7,7 +7,7 @@ authors = ["jay123578951"]
 license = "MIT"
 repository = "https://github.com/jay123578951/specrun-app"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.94"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -16,18 +16,19 @@ name = "specrun_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.6.3", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
-tauri = { version = "2.11.3", features = [] }
+tauri = { version = "2.13.1", features = [] }
 tauri-plugin-log = "2"
 # watch 是 Cargo feature，預設不含（2026-08-19 spike 定案）
 tauri-plugin-fs = { version = "2", features = ["watch"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-updater = "2.14.1"
 # tauri 已間接帶進 tokio，但這幾項 feature 不在它啟用的範圍內：
 # process／time 供行程通道與逾時，io-util 供逐段讀 pipe（AsyncReadExt），
 # macros 供 tokio::join! 同時讀 stdout 與 stderr。
@@ -36,4 +37,4 @@ tokio = { version = "1", features = ["process", "time", "io-util", "macros"] }
 [dev-dependencies]
 # 測試自己要一個 runtime 跑 async command；production 端由 tauri 提供，不需要 rt。
 tokio = { version = "1", features = ["rt", "macros"] }
-tauri = { version = "2.11.3", features = ["test"] }
+tauri = { version = "2.13.1", features = ["test"] }

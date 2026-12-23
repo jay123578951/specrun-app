@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { useAppUpdateStore } from '../stores/app-update'
 import { useSettingsStore } from '../stores/settings'
 import CopyNameButton from './CopyNameButton.vue'
+import SettingsAppUpdate from './SettingsAppUpdate.vue'
 import WorkflowFileRow from './WorkflowFileRow.vue'
 
 /**
@@ -10,6 +12,7 @@ import WorkflowFileRow from './WorkflowFileRow.vue'
  */
 
 const settings = useSettingsStore()
+const appUpdate = useAppUpdateStore()
 
 /** 進出場的時值與曲線住在 interactions.css 的 .settings-*（後代選擇器與個別屬性 utility 組不出） */
 const MODAL_MOTION = {
@@ -45,18 +48,10 @@ interface StaticRow {
   target: null
 }
 
-/** 診斷區四行：值取不到就是佔位，不編一份看起來像真的假資料 */
+/** 診斷區三行：值取不到就是佔位，不編一份看起來像真的假資料 */
 const rows = computed<(RevealableRow | StaticRow)[]>(() => {
   const env = settings.diagnostics
   return [
-    {
-      key: 'version',
-      label: 'App version',
-      value: env?.appVersion ?? '—',
-      mono: true,
-      revealable: false,
-      target: null,
-    },
     {
       key: 'watch',
       label: 'Live refresh',
@@ -96,6 +91,14 @@ function watchValue(watching: boolean | undefined): string {
   return watching ? 'Connected' : 'Not connected'
 }
 
+watch(() => appUpdate.state.kind, async () => {
+  if (!settings.isOpen)
+    return
+  await nextTick()
+  if (!panel.value?.contains(document.activeElement))
+    panel.value?.focus()
+})
+
 /**
  * 禁用的原因要三條路徑都讀得到：`title` 只給指標，`aria-describedby` 指向的
  * sr-only 說明給輔助技術，`aria-disabled` 讓按鈕仍可聚焦——原生 `disabled`
@@ -114,7 +117,7 @@ function onReveal(target: string | null): void {
 /** 禁用有三個成因，措辭要各自對得上——說明會被輔助技術當成「為什麼不能按」唸出來 */
 function revealHint(target: string | null, kind: 'file' | 'folder'): string {
   // 診斷還沒回來時按鈕已經是禁用態，這一瞬給的理由得是「還在問」——診斷區的
-  // 四行以「—」表達同一件事，不能在這裡改口說成「這個平台辦不到」
+  // 三行以「—」表達同一件事，不能在這裡改口說成「這個平台辦不到」
   if (!settings.diagnostics)
     return 'Checking whether this app can show a file in its folder.'
   // 每個執行形態都持有自己的開啟通道、答得出可不可用，禁用只剩這一種平台成因
@@ -216,6 +219,8 @@ function focusable(): HTMLElement[] {
           </header>
 
           <div class="overflow-y-auto px-[24px] pb-[24px] [mask-image:linear-gradient(transparent,#000_18px)] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]">
+            <SettingsAppUpdate />
+
             <section>
               <h3 class="mb-[6px] mt-[20px] text-ui-sm text-text-2 font-semibold leading-[1.5]">
                 openspec CLI

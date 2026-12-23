@@ -1,4 +1,6 @@
 import type {
+  AppUpdateCheck,
+  AppUpdateInstallResult,
   ArchivedDetailProbe,
   ArchivedListProbe,
   ArchivedListResult,
@@ -421,6 +423,18 @@ export const webGateway: OpenSpecGateway = {
     catch (error) {
       return { ok: false, message: `Could not update the workflow files: ${describe(error)}` }
     }
+  },
+
+  checkAppUpdate(): Promise<AppUpdateCheck> {
+    return Promise.resolve({ status: 'unsupported' })
+  },
+
+  installAppUpdate(): Promise<AppUpdateInstallResult> {
+    return Promise.resolve({ ok: false, message: 'Updating is not available in the browser.' })
+  },
+
+  restartApp(): Promise<void> {
+    return Promise.resolve()
   },
 }
 

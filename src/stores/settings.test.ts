@@ -22,6 +22,7 @@ const gateway = vi.hoisted(() => ({
   checkCliUpdate: vi.fn(),
   listWorkflowFiles: vi.fn(),
   updateWorkflowFiles: vi.fn(),
+  checkAppUpdate: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -35,6 +36,7 @@ const OVERRIDE_OK: CliSettings = {
 }
 
 function serverIsQuiet(): void {
+  gateway.checkAppUpdate.mockResolvedValue({ status: 'current' })
   gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [] })
   gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
   gateway.listProjects.mockResolvedValue({
@@ -67,6 +69,21 @@ describe('settings store', () => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
     serverIsQuiet()
+  })
+
+  it('每次打開 Settings 各查一次 App 新版', async () => {
+    await opened()
+    await opened()
+
+    expect(gateway.checkAppUpdate).toHaveBeenCalledTimes(2)
+  })
+
+  it('新版查詢沒回來，Settings 照常打開並載入內容', async () => {
+    gateway.checkAppUpdate.mockReturnValue(new Promise(() => {}))
+    const store = await opened()
+
+    expect(store.isOpen).toBe(true)
+    expect(gateway.checkCliUpdate).toHaveBeenCalledTimes(1)
   })
 
   it('驗證失敗不寫入、不重載，且目前生效的解析結果不變', async () => {
