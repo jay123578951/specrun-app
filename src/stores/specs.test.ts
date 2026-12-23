@@ -1,6 +1,7 @@
 import type { SpecSummary } from '../api'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { watch } from 'vue'
 import { useChangesStore } from './changes'
 import { useSpecsStore } from './specs'
 import { useViewStore } from './view'
@@ -84,5 +85,84 @@ describe('specs store：enter() 消化 Roadmap 跳轉來的 pendingOpen', () => 
     // b 確實存在於正確落地的清單中，理應被開啟、不該出現「找不到」的 toast
     expect(store.openId).toBe('b')
     expect(changes.toasts).toHaveLength(0)
+  })
+})
+
+describe('specs store：refresh() 一起更新清單與開啟中的詳情', () => {
+  const list = (...ids: string[]) => ({ ok: true, targetPath: '/p', specs: ids.map(spec) })
+  const failed = { ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+  })
+
+  async function opened() {
+    gateway.listSpecs.mockResolvedValue(list('a', 'b'))
+    gateway.getSpecContent.mockResolvedValue({ ok: true, id: 'a', content: 'old' })
+    const store = useSpecsStore()
+    await store.load()
+    await store.open('a')
+    return store
+  }
+
+  it('過程中舊內容還在、沒有載入狀態，只有 busy；完成後換成新內容', async () => {
+    const store = await opened()
+    let answer!: (value: unknown) => void
+    gateway.getSpecContent.mockReturnValue(new Promise(resolve => answer = resolve))
+    const running = store.refresh()
+    await vi.waitFor(() => expect(store.contentRefreshing).toBe(true))
+    expect([store.content, store.loading, store.busy]).toEqual(['old', false, true])
+
+    answer({ ok: true, id: 'a', content: 'new' })
+    await running
+    expect([store.content, store.busy, store.staleWarning]).toEqual(['new', false, false])
+  })
+
+  it('內容沒有差異時不觸發更新', async () => {
+    const store = await opened()
+    const changed = vi.fn()
+    watch(() => store.content, changed, { flush: 'sync' })
+    await store.refresh()
+    expect(changed).not.toHaveBeenCalled()
+  })
+
+  it('項目已不在清單時收合，不再讀內容、不留錯誤', async () => {
+    const store = await opened()
+    gateway.listSpecs.mockResolvedValue(list('b'))
+    gateway.getSpecContent.mockClear()
+    await store.refresh()
+    expect([store.isOpen, store.contentError]).toEqual([false, null])
+    expect(gateway.getSpecContent).not.toHaveBeenCalled()
+  })
+
+  it('內容讀取失敗時舊內容留著並標示沒有更新，下一次成功就清掉', async () => {
+    const store = await opened()
+    gateway.getSpecContent.mockResolvedValueOnce({ ok: false, error: { kind: 'call-failed', message: 'x' } })
+    await store.refresh()
+    expect([store.content, store.contentError, store.staleWarning]).toEqual(['old', null, true])
+    await store.refresh()
+    expect(store.staleWarning).toBe(false)
+  })
+
+  it('清單讀取失敗時詳情留著', async () => {
+    const store = await opened()
+    gateway.listSpecs.mockResolvedValue(failed)
+    await store.refresh()
+    expect(store.listError?.kind).toBe('call-failed')
+    expect([store.openId, store.content, store.openItem?.id]).toEqual(['a', 'old', 'a'])
+  })
+
+  it('沒有開啟詳情時只重載清單', async () => {
+    gateway.listSpecs.mockResolvedValue(list('a'))
+    await useSpecsStore().refresh()
+    expect(gateway.getSpecContent).not.toHaveBeenCalled()
+  })
+
+  it('切換到另一筆時不留前一筆的內容', async () => {
+    const store = await opened()
+    gateway.getSpecContent.mockReturnValue(new Promise(() => {}))
+    void store.open('b')
+    expect([store.content, store.loading]).toEqual([null, true])
   })
 })

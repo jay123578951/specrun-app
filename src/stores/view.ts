@@ -29,19 +29,6 @@ export const useViewStore = defineStore('view', () => {
   const currentView = ref<AppView>('changes')
 
   /**
-   * 頁切換下拉是否展開。狀態放這裡而不是元件內：App.vue 的全域鍵盤要據此整段讓位——
-   * 下拉展開期間，清單與面板的 ↑↓、Esc 不得同時作用，否則一個 Esc 會連下拉帶詳情一起關掉。
-   * 與 Settings 的 isOpen 是同一種形狀。
-   */
-  const menuOpen = ref(false)
-
-  /**
-   * 自下拉切頁後，把焦點交棒給新頁的觸發項（選定後 focus 交回觸發項）。
-   * 麵包屑隨頁面元件重建，切頁那一刻舊的觸發項已不存在，接力點只能在新元件的掛載處。
-   */
-  const focusPageMenu = ref(false)
-
-  /**
    * Roadmap 引用連結跳轉的待開目標（Requirement 引用連結的跳轉、design D5）。
    * `openOn()` 設定後交由目標頁自行消化：Specs／Archived 在各自 store 的 `enter()`
    * 載入完成後取用（見兩者的 `consumePendingOpen`），Changes 沒有進頁重載這回事，
@@ -111,5 +98,5 @@ export const useViewStore = defineStore('view', () => {
     store.notify(`Could not find "${id}". It may have been moved or removed.`)
   }
 
-  return { currentView, menuOpen, focusPageMenu, pendingOpen, show, openOn, consumePendingOpen }
+  return { currentView, pendingOpen, show, openOn, consumePendingOpen }
 })

@@ -3,6 +3,7 @@ import type { ArchivedListResult } from '../api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useArchivedStore } from '../stores/archived'
 import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
@@ -62,7 +63,7 @@ describe('archivedView CLI 錯誤呈現', () => {
     expect(wrapper.text()).not.toContain('not available')
     expect(buttonTexts(wrapper)).toContain('Open settings')
     expect(buttonTexts(wrapper)).not.toContain('Try again')
-    expect(wrapper.findAll('button[aria-label^="Open "]').filter(b => b.text() !== 'Open settings')).toHaveLength(0)
+    expect(wrapper.findAll('[role="button"][aria-label^="Open "]')).toHaveLength(0)
 
     await wrapper.findAll('button').find(b => b.text() === 'Open settings')!.trigger('click')
     expect(open).toHaveBeenCalledTimes(1)
@@ -75,7 +76,7 @@ describe('archivedView CLI 錯誤呈現', () => {
     expect(buttonTexts(wrapper)).not.toContain('Open settings')
   })
 
-  it('升級後重新載入：版本過舊的說明消失，清單卡片出現', async () => {
+  it('升級後重新載入：版本過舊的說明消失，清單出現', async () => {
     const { wrapper } = await mountWith(fail('cli-outdated'))
     expect(wrapper.text()).toContain('too old')
 
@@ -84,10 +85,73 @@ describe('archivedView CLI 錯誤呈現', () => {
       targetPath: '/p',
       items: [{ dir: '2026-08-14-add-x', name: 'add-x', archivedAt: '2026-08-14', completedTasks: 2, totalTasks: 2, status: 'complete' }],
     })
-    await wrapper.findAll('button').find(b => b.text() === 'Refresh')!.trigger('click')
+    await wrapper.get('button[aria-label="Refresh"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('too old')
     expect(wrapper.text()).toContain('add-x')
+  })
+})
+
+describe('archivedView 清單', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  const item = (dir: string, completedTasks: number, totalTasks: number, archivedAt: string | null = '2026-08-14') =>
+    ({ dir, name: dir.replace(/^\d{4}-\d\d-\d\d-/, ''), archivedAt, completedTasks, totalTasks, status: completedTasks === totalTasks ? 'complete' : 'in-progress' })
+
+  async function rows(...items: ReturnType<typeof item>[]) {
+    const { wrapper } = await mountWith({ ok: true, targetPath: '/p', items } as ArchivedListResult)
+    return { wrapper, rows: wrapper.findAll('[role="button"]') }
+  }
+
+  it('7/8 是橘色的圓圈加扇形，8/8 是灰色實心圓打勾；兩筆的數字都是灰色', async () => {
+    const { rows: [short, full] } = await rows(item('2026-08-14-short', 7, 8), item('2026-08-13-full', 8, 8))
+    expect(short!.get('svg').attributes('data-shape')).toBe('part')
+    expect(short!.get('svg').classes()).toContain('text-attention')
+    expect(full!.get('svg').attributes('data-shape')).toBe('done')
+    expect(full!.get('svg').classes()).toContain('text-ring-done-old')
+    for (const [row, count] of [[short!, '7/8'], [full!, '8/8']] as const)
+      expect(row.findAll('span').filter(el => el.text() === count).at(-1)!.classes()).toContain('text-text-2')
+  })
+
+  it('沒有任務不顯示進度；目錄名沒有日期不顯示日期', async () => {
+    const { rows: [row] } = await rows(item('no-date', 0, 0, null))
+    expect(row!.text()).toBe('no-date')
+    expect(row!.find('time').exists()).toBe(false)
+  })
+
+  it('每一筆顯示去前綴的名稱與歸檔日期', async () => {
+    const { rows: list } = await rows(item('2026-08-14-add-x', 1, 1), item('2026-07-01-add-y', 1, 2, '2026-07-01'))
+    expect(list.map(row => row.get('h3').text())).toEqual(['add-x', 'add-y'])
+    expect(list.map(row => row.get('time').text())).toEqual(['2026-08-14', '2026-07-01'])
+  })
+
+  it.each(['call-failed', 'cli-outdated'] as const)('%s 時頁名後面不報總數', async (kind) => {
+    const { wrapper } = await mountWith(fail(kind))
+    expect(wrapper.get('header').text()).toBe('Archived')
+  })
+
+  it('刷新期間清單留在原地，只有 Refresh 在轉', async () => {
+    const { wrapper } = await rows(item('2026-08-14-a', 1, 1))
+    gateway.listArchived.mockReturnValue(new Promise(() => {}))
+    await wrapper.get('button[aria-label="Refresh"]').trigger('click')
+    expect(wrapper.get('button[aria-label="Refresh"]').attributes('aria-busy')).toBe('true')
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect(wrapper.find('[data-skeleton-row]').exists()).toBe(false)
+  })
+
+  it('頁名後面是總數；點一筆打開，再點一次收合', async () => {
+    const { wrapper, rows: [row] } = await rows(item('2026-08-14-a', 1, 1), item('2026-08-13-b', 1, 1))
+    expect(wrapper.get('header').text()).toMatch(/^Archived\s*2$/)
+
+    const store = useArchivedStore()
+    const open = vi.spyOn(store, 'open').mockImplementation(async (dir) => {
+      store.openDir = dir
+    })
+    await row!.trigger('click')
+    expect(open).toHaveBeenCalledWith('2026-08-14-a')
+    expect(row!.attributes('aria-current')).toBe('true')
+    await row!.trigger('click')
+    expect(store.openDir).toBeNull()
   })
 })

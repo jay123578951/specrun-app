@@ -2,46 +2,44 @@
 
 ## Purpose
 
-Specs 頁：以清單呈現目標專案的所有 capability spec，並以 slideover 詳情渲染單一 spec 全文，涵蓋載入、空、錯誤狀態與鍵盤行為。
+Specs 頁：以清單呈現目標專案的所有 capability spec，並在清單旁顯示單一 spec 全文，涵蓋載入、空、錯誤狀態與鍵盤行為。
 
 ## Requirements
 
 ### Requirement: Specs 清單
-主區切至 Specs 頁時 SHALL 以純列表列出目標專案的所有 capability spec，每列 SHALL 含 spec 名稱與 requirement 數；資料 SHALL 來自單次引擎清單呼叫，排序沿用引擎輸出，UI 不自行加工或排序。UI 文案 SHALL 一律使用英文。
+主區切至 Specs 頁時 SHALL 以清單列出目標專案的所有 capability spec，每一筆 SHALL 含 spec 名稱與 requirement 數（如 `15 requirements`），MUST NOT 有狀態圖示；資料 SHALL 來自單次引擎清單呼叫，排序沿用引擎輸出，UI 不自行加工或排序。UI 文案 SHALL 一律使用英文。
 
 #### Scenario: 列表顯示
 - **WHEN** 目標專案有 5 個 capability spec
-- **THEN** Specs 頁列出 5 列，各列顯示名稱與 requirement 數，順序與引擎輸出一致
+- **THEN** Specs 頁列出 5 筆，各筆顯示名稱與 requirement 數，順序與引擎輸出一致
 
 #### Scenario: 載入中
 - **WHEN** Specs 頁首次載入尚未取得資料
-- **THEN** 顯示載入佔位（skeleton），不顯示空狀態文案
+- **THEN** 顯示佔位列（見 `change-list`「首次載入顯示佔位列」），不顯示空狀態文案
 
-### Requirement: spec 詳情 slideover
-點擊清單列 SHALL 以 slideover 覆蓋面板開啟該 spec 的原始 Markdown 全文，唯讀渲染規範沿用 artifact-view 的「Markdown 唯讀渲染」；面板 SHALL 無 artifact tabs；面板 header SHALL 含收合鈕與手動 Refresh。面板開啟期間左側露出區的清單列 SHALL 可點擊切換 spec，當前開啟列 SHALL 高亮，再次點擊當前列 SHALL 收合面板。面板的進出場與原地換內容動效 SHALL 沿用 artifact-view 的「詳情滑出面板」與「覆蓋檢視下的清單切換」規範，MUST NOT 自成一套值。
+### Requirement: spec 的詳情
+點擊一筆 SHALL 在清單旁打開該 spec 的 Markdown 全文，唯讀，沒有分頁。並排、動畫、版面與切換另一筆 SHALL 與 `artifact-view` 相同。狀態列 SHALL 顯示 requirement 數。再點一次目前這一筆 SHALL 收合。
 
-#### Scenario: 開啟詳情
-- **WHEN** 使用者點擊某 spec 列
-- **THEN** slideover 面板滑入並渲染該 spec 的 Markdown 全文，該列高亮
+只有一個 requirement 時 SHALL 寫成 `1 requirement`，清單相同。內容讀取中 SHALL 顯示與 change 詳情相同的佔位文字行。
 
-#### Scenario: 動效與 change 詳情一致
-- **WHEN** 使用者開啟、收合面板，或於面板開啟中切換至另一個 spec
-- **THEN** 過場的位移與時長與 change 詳情面板一致
+#### Scenario: 打開詳情
+- **WHEN** 使用者點擊某份 spec
+- **THEN** 清單縮窄，右側出現該 spec 的全文，該筆為選中的底色
 
-#### Scenario: 露出區切換
-- **WHEN** 面板開啟中，使用者點擊露出區的另一列
-- **THEN** 面板內容原地切換為該 spec，清單不移位
+#### Scenario: 狀態列
+- **WHEN** 使用者打開有 15 個 requirement 的 spec
+- **THEN** 名稱下方顯示 `15 requirements`，沒有狀態圖示
 
-#### Scenario: 再點收合
-- **WHEN** 面板開啟中，使用者再次點擊當前開啟的列
-- **THEN** 面板收合，回到全寬清單
+#### Scenario: 再點一次收合
+- **WHEN** 詳情開啟中，使用者再點一次目前這一筆
+- **THEN** 詳情收合，清單恢復全寬
 
 ### Requirement: 鍵盤行為
-面板開啟期間 SHALL 支援 ↑↓ 鍵切換相鄰 spec 與 Esc 收合面板，行為語意與 change 詳情的覆蓋檢視一致；面板未開啟時鍵盤 MUST NOT 搶任何行為。
+面板開啟期間 SHALL 支援 ↑↓ 鍵切換相鄰 spec 與 Esc 收合面板，行為與 `artifact-view`「詳情開啟時切換到另一筆」一致；面板未開啟時鍵盤 MUST NOT 搶任何行為。
 
 #### Scenario: 方向鍵切換
 - **WHEN** 面板開啟中，使用者按 ↓
-- **THEN** 面板切換至清單中的下一個 spec，該列高亮並帶進視野
+- **THEN** 面板切換至清單中的下一個 spec，該筆為選中的底色並捲進視野
 
 #### Scenario: Esc 收合
 - **WHEN** 面板開啟中，使用者按 Esc

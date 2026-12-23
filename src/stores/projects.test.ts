@@ -1,8 +1,11 @@
 import type { ChangeSummary, ProjectEntry } from '../api'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useArchivedStore } from './archived'
 import { useChangesStore } from './changes'
 import { useProjectsStore } from './projects'
+import { useRoadmapStore } from './roadmap'
+import { useSpecsStore } from './specs'
 
 const gateway = vi.hoisted(() => ({
   listProjects: vi.fn(),
@@ -13,6 +16,9 @@ const gateway = vi.hoisted(() => ({
   pickFolder: vi.fn(),
   reorderProjects: vi.fn(),
   switchProject: vi.fn(),
+  listSpecs: vi.fn(),
+  listArchived: vi.fn(),
+  listRoadmap: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -400,5 +406,58 @@ describe('projects store：reorder', () => {
     await switched
 
     expect(order).toEqual(['saved', 'switch'])
+  })
+})
+
+describe('projects store：換專案時作廢前一個專案還在讀的清單', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/other', changes: [] })
+  })
+
+  function deferred() {
+    let resolve!: (value: unknown) => void
+    const promise = new Promise((done) => {
+      resolve = done
+    })
+    return { promise, resolve }
+  }
+
+  it('specs、archived、roadmap 晚到的結果都不落在新專案上', async () => {
+    const snapshot = (currentPath: string) => ({
+      ok: true,
+      snapshot: {
+        projects: ['/current', '/other'].map(path => project(path, { current: path === currentPath })),
+        currentPath,
+        badgesIncluded: true,
+      },
+    })
+    gateway.listProjects.mockResolvedValue(snapshot('/current'))
+    const projects = useProjectsStore()
+    await projects.load()
+
+    const late = { specs: deferred(), archived: deferred(), roadmap: deferred() }
+    gateway.listSpecs.mockReturnValue(late.specs.promise)
+    gateway.listArchived.mockReturnValue(late.archived.promise)
+    gateway.listRoadmap.mockReturnValue(late.roadmap.promise)
+    const specs = useSpecsStore()
+    const archived = useArchivedStore()
+    const roadmap = useRoadmapStore()
+    const loads = [specs.load(), archived.load(), roadmap.load()]
+
+    gateway.switchProject.mockResolvedValue(snapshot('/other'))
+    gateway.listProjects.mockResolvedValue(snapshot('/other'))
+    await projects.switchTo('/other')
+
+    late.specs.resolve({ ok: true, targetPath: '/current', specs: [{ id: 'old', requirementCount: 1 }] })
+    late.archived.resolve({ ok: true, targetPath: '/current', items: [{ dir: 'old', name: 'old', archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete' }] })
+    late.roadmap.resolve({ ok: true, targetPath: '/current', dirExists: true, offExists: false, items: [{ file: 'old.md' }], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    await Promise.all(loads)
+
+    expect([specs.count, specs.targetPath], 'specs').toEqual([0, ''])
+    expect([archived.count, archived.targetPath], 'archived').toEqual([0, ''])
+    expect([roadmap.count, roadmap.targetPath], 'roadmap').toEqual([0, ''])
   })
 })

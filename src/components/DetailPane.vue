@@ -1,24 +1,25 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
-
-/**
- * slideover 三處（Artifact／Spec／Archived）共用的外殼——同一套外殼寫到第三次才抽出來共用。
- *
- * 這裡只放三頁都相同的骨架——定位／底色／左緣線、header 的收合鈕與動作槽、
- * 捲動容器與換內容時的捲動歸零；標題、tabs、內容各自從 slot 填。
- * 進出場動畫仍留在 App.vue 的 PANEL_MOTION（三頁共用同一組值）。
- */
+import CopyNameButton from './CopyNameButton.vue'
 
 const props = defineProps<{
-  /** 收合鈕 aria-label 的主體（`spec`／`detail`／`archived change`） */
   collapseLabel: string
-  /** 身分鍵（change／spec 名）：值一變＝換了一份東西 */
   identityKey: string
-  /** 內容鍵（tab 名）：值一變＝同一份東西換頁；無 tabs 的面板給空值 */
   contentKey: string
+  name: string
+  copyLabel: string
+  stale?: boolean
 }>()
 
 defineEmits<{ collapse: [] }>()
+
+defineSlots<{
+  tabs?: () => unknown
+  batch?: () => unknown
+  name?: () => unknown
+  status?: () => unknown
+  default?: () => unknown
+}>()
 
 const scroller = ref<HTMLElement>()
 
@@ -87,45 +88,45 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 底色抬一階＋左緣一條線（左側兩角 12px 圓角）就是全部的層次：無陰影、無 backdrop，
-       露出區的清單不變暗也不被攔截 -->
-  <section class="min-w-0 flex flex-col overflow-hidden rounded-l-lg border-l border-line bg-surface">
-    <header class="shrink-0 border-b border-line px-8 pt-4">
-      <!-- 控制列自成一條：標題放大後與 32px 的 icon-btn 並排會比例打架，
-           所以按鈕收在上方兩端，標題獨佔下一列 -->
-      <div class="flex items-center">
-        <!-- 收合不是關閉：面板是滑回右邊，圖示用箭頭而非 ✕ -->
-        <button
-          type="button"
-          class="icon-btn"
-          :aria-label="`Collapse ${collapseLabel} (Esc)`"
-          title="Collapse (Esc)"
-          @click="$emit('collapse')"
-        >
-          <span class="i-lucide-chevrons-right h-4 w-4" aria-hidden="true" />
-        </button>
+  <section class="flex flex-col overflow-hidden rounded-lg bg-panel" aria-label="Detail">
+    <header class="flex shrink-0 items-center gap-[12px] px-[36px] pb-[10px] pt-[23px] max-[960px]:gap-[9px] max-[960px]:px-[20px]" data-tauri-drag-region>
+      <button
+        type="button"
+        class="icon-btn"
+        :aria-label="`Collapse ${collapseLabel} (Esc)`"
+        title="Collapse (Esc)"
+        @click="$emit('collapse')"
+      >
+        <span class="i-lucide-chevrons-right h-[16px] w-[16px]" aria-hidden="true" />
+      </button>
 
-        <!-- ml-auto 之後是動作槽：refresh 等按鈕、以及非互動的說明文字（如建立時刻）都由
-             各面板自己填。gap-4 是文字與按鈕群組之間的間距；按鈕彼此的間距由填槽端自行包一層
-             gap-2（ArtifactPanel 的建立時刻＋按鈕群組即一例），非互動文字與按鈕群組的間距
-             才需要明顯大於按鈕彼此的間距——ArchivedPanel 只填一顆按鈕，
-             不受影響 -->
-        <div class="ml-auto flex shrink-0 items-center gap-4">
-          <slot name="actions" />
-        </div>
+      <slot name="tabs" />
+
+      <div class="ml-auto flex shrink-0 items-center gap-[12px] max-[960px]:gap-[9px]" data-tauri-drag-region>
+        <slot name="batch" />
+        <CopyNameButton :key="identityKey" :name="name" :label="copyLabel" class="[&>span]:h-[16px] [&>span]:w-[16px]" />
       </div>
-
-      <slot name="header" />
     </header>
 
-    <!-- 換內容時只淡這塊：header 與卡片高亮是身分回饋、必須即時。
-         兩個 class 分支互斥，避免 transition-none 與 transition-opacity 同時在場互打 -->
     <div
       ref="scroller"
-      class="min-h-0 flex-1 overflow-y-auto px-8 py-7"
+      class="min-h-0 flex-1 overflow-y-auto px-[36px] pb-[72px] pt-[26px] [mask-image:linear-gradient(transparent,#000_18px)] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin] max-[960px]:px-[24px] max-[960px]:pt-[20px]"
       :class="fadeStart ? 'opacity-0 transition-none' : fadeClass"
     >
-      <slot />
+      <div class="mx-auto max-w-[680px]">
+        <h2 class="text-pretty text-ui-detail text-text font-semibold leading-[1.28] tracking-[-0.018em] [overflow-wrap:anywhere] max-[960px]:text-ui-detail-sm">
+          <slot name="name">
+            {{ name }}
+          </slot>
+        </h2>
+
+        <div class="mb-[32px] mt-[11px] flex flex-wrap items-center gap-x-[18px] gap-y-[6px] text-ui-sm text-text-3 leading-[1.5] tabular-nums max-[960px]:mb-[24px]" data-status>
+          <slot name="status" />
+          <span v-if="stale" title="The last refresh did not complete. Showing the content loaded earlier.">Not refreshed</span>
+        </div>
+
+        <slot />
+      </div>
     </div>
   </section>
 </template>

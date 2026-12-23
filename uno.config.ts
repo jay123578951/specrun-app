@@ -2,25 +2,34 @@ import type { Theme } from 'unocss/preset-wind4'
 import { defineConfig, presetIcons, presetWind4 } from 'unocss'
 
 /**
- * UI 字級：封閉集合。五階全表見 docs/ui-structure-decisions.md，
- * 想用第六階必須先改這裡，蔓延就會在 review 現形。
+ * UI 字級：封閉集合。全表見 docs/ui-structure-decisions.md，
+ * 想用表上沒有的字級必須先改這裡，蔓延就會在 review 現形。
  * mono 與 sans 共用同一組數值——字體差異交由 font-mono 表達，不做光學補償。
  * 閱讀階梯（Markdown 正文）不在本檔：它的唯一消費者是 v-html 產出的 HTML，
  * 吃不到 utility，定義處為 src/styles/markdown.css，兩者刻意不共用。
  * 只有 ui-base 綁行高，其餘階承接父層行高。
  */
 const text = {
-  'ui-xs': { fontSize: '11px' }, // 群組標籤、徽章
-  'ui-sm': { fontSize: '13px' }, // 相對時間、tabs、chip、n/m 進度數字、次要按鈕
-  'ui-base': { fontSize: '15px', lineHeight: '1.6' }, // UI 內文、按鈕、side item、專案名、路徑
-  'ui-title': { fontSize: '17px' }, // 卡片標題：change 名、spec id、archived 項目名
-  'ui-lg': { fontSize: '21px' }, // 詳情面板主標題、側欄 wordmark
+  'ui-xs': { fontSize: '11px' }, // 暫存專案的標記
+  'ui-tag': { fontSize: '12px' },
+  'ui-sm': { fontSize: '13px' }, // 群組標題、相對時間、n/m 進度數字、按鈕
+  'ui-note': { fontSize: '13.5px' },
+  'ui-count': { fontSize: '14px' },
+  'ui-side': { fontSize: '14.5px' },
+  'ui-base': { fontSize: '15px', lineHeight: '1.6' }, // 狀態畫面與 CLI 提示的標題
+  'ui-name': { fontSize: '15.5px' },
+  'ui-page': { fontSize: '19px' },
+  'ui-lg': { fontSize: '21px' }, // 側欄 wordmark
+  'ui-detail-sm': { fontSize: '22px' },
+  'ui-detail': { fontSize: '26px' },
 }
 
 /** 圓角：同為封閉集合；pill 走 preset 內建的 rounded-full。 */
 const radius = {
-  DEFAULT: '8px', // 卡片、輸入框
-  lg: '12px', // 面板、modal
+  DEFAULT: '8px', // 側欄項目、輸入框
+  row: '10px',
+  lg: '12px', // 清單與詳情的面板
+  modal: '14px',
 }
 
 export default defineConfig<Theme>({
@@ -42,34 +51,23 @@ export default defineConfig<Theme>({
 
     /**
      * 按鈕體系：尺寸兩階（btn 主階／btn-sm 窄脈絡）＋ icon-btn 自成一路（圓形、尺寸固定），
-     * 色調正交覆蓋在尺寸階上（btn-danger）。專案只有一種按鈕色調，所以低調外觀直接內建在尺寸階裡，
-     * 不拆成「盒子 class ＋ 色調 class」併寫——真的出現實心主按鈕再開名稱空間。
+     * 色調正交覆蓋在尺寸階上（btn-danger、btn-primary）。低調外觀直接內建在尺寸階裡，
+     * 不拆成「盒子 class ＋ 色調 class」併寫。
      * 點擊面積外擴（::before）刻意用釘死的 px 而非 rem 級距：根字級 14px 下 -inset-2 只有 7px，
      * 無障礙下限不該隨排版基準漂移（見 design.md - D4）。
      */
 
     // 主階按鈕：default／hover／focus／active／disabled 齊備；loading 由呼叫端接 aria-busy＋轉圈圖示
-    'btn': 'inline-flex items-center gap-2 h-11 px-4 rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-base text-text-2 transition-[background-color,color,transform] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover hover:text-text active:bg-control-active active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-text-2 disabled:active:bg-control disabled:active:scale-100 kbd-focus',
+    'btn': '[--sr-control:var(--sr-control-text)] [--sr-control-hover:var(--sr-control-text-hover)] [--sr-control-active:var(--sr-control-text-active)] [--sr-shadow-control:var(--sr-shadow-button)] inline-flex items-center gap-[7px] h-[32px] px-[14px] rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-sm font-medium text-text-2 transition-[background-color,color,transform] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover active:bg-control-active active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-text-2 disabled:active:bg-control disabled:active:scale-100 kbd-focus',
 
-    // 側欄項目：唯一消費者是尚未實作的 Settings（C1 design D8「死項不灰化」）。
-    // 全站只有文字連結用 cursor-pointer（桌面 App 慣例），按鈕與清單項一律維持預設箭頭。
-    'side-item': 'flex items-center gap-2.5 px-2.5 py-2 rounded text-ui-base text-text-2 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-surface-hover hover:text-text',
+    'btn-primary': '!bg-primary !text-primary-ink !shadow-none hover:!bg-primary-hover active:!bg-primary-active disabled:hover:!bg-primary disabled:active:!bg-primary',
 
-    // 側欄的可點項目（＋ Add project／Show all）：side-item 的活版本，備齊 focus 與 press
-    'side-action': 'w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-ui-base text-text-2 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-panel hover:text-text active:bg-line/50 disabled:cursor-not-allowed disabled:opacity-55 kbd-focus',
+    'side-action': 'w-full flex items-center gap-[10px] px-[10px] py-[7px] rounded text-left text-ui-side leading-[1.5] text-text-3 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-side-hover hover:text-text active:bg-panel disabled:cursor-not-allowed disabled:opacity-55 kbd-focus',
 
-    // 專案清單項：current 的底色由呼叫端加，這裡只備齊 hover／focus／press／disabled
-    'project-item': 'w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-left transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-panel active:bg-line/50 disabled:cursor-not-allowed disabled:opacity-55 kbd-focus',
+    'page-item': 'w-full flex items-center gap-[10px] py-[7px] pl-[22px] pr-[10px] rounded text-left text-ui-count leading-[1.5] transition-colors duration-150 ease-[var(--sr-ease-out)] kbd-focus',
 
-    // 窄脈絡專用：服務側欄 224px 的就地確認列，主階兩顆並排會把那列撐得比專案列還高
-    'btn-sm': 'inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-sm text-text-2 transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover hover:text-text active:bg-control-active disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-text-2 disabled:active:bg-control kbd-focus',
-
-    // 列內動作：貼在既有一列（tabs 列的 trailing）右端的第三階，不是更小的 btn-sm。
-    // 差別在盒子——btn／btn-sm 的底與淡邊在自己那塊留白裡才成立，塞進 h-12 的 tabs 列
-    // 上下只剩 5.25px，一個有底色的盒子逼近底下的 border-b 就會顯得擠。
-    // 這一階索性不畫盒子：靜態是一行帶圖示的文字，與同列的 tab 文字同一條視覺基線，
-    // hover 才浮出底色。高度仍給 h-8 撐住點擊面積。
-    'btn-inline': 'inline-flex items-center justify-center gap-1.5 h-8 px-2 rounded text-ui-sm text-text-2 transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] hover:bg-surface-hover hover:text-text active:bg-line/50 disabled:cursor-not-allowed disabled:opacity-55 kbd-focus',
+    // 窄脈絡用：側欄 224px 的就地確認列要並排兩顆，左右內距比主階小、字不加粗
+    'btn-sm': '[--sr-control:var(--sr-control-text)] [--sr-control-hover:var(--sr-control-text-hover)] [--sr-control-active:var(--sr-control-text-active)] [--sr-shadow-control:var(--sr-shadow-button)] inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-sm text-text-2 transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover hover:text-text active:bg-control-active disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-text-2 disabled:active:bg-control kbd-focus',
 
     // 破壞性動作（移除確認）的色調變體，用法 class="btn-sm btn-danger"：
     // 淡紅底＋紅字，hover／press 遞深。
@@ -80,34 +78,29 @@ export default defineConfig<Theme>({
     // 文字輸入：邊框恆為 1px、focus ring 走預留的 outline 槽，任何狀態都不動 layout
     'input-quiet': 'h-8 w-full min-w-0 px-2 rounded border border-line bg-bg text-ui-sm text-text font-mono outline-solid outline-2 outline-transparent outline-offset-1 transition-[background-color,border-color] duration-150 ease-[var(--sr-ease-out)] placeholder:text-text-3 hover:bg-surface-hover focus-visible:outline-accent-bright disabled:cursor-not-allowed disabled:opacity-55',
 
-    // 清單列：卡片的扁平版（specs／archived 都沒有進度條可放，一列就是名稱＋幾個數字）。
-    // 抬升與選中底色由呼叫端切換，與 ChangeCard 同一套姿態
-    'list-row': 'w-full flex items-center gap-3 px-4.5 py-3 rounded text-left transition-[transform,background-color] duration-150 ease-[var(--sr-ease-out)] kbd-focus',
+    'wide-only': '[[data-narrow]_&]:hidden',
 
-    // artifact tab：選中底線的責任已移交 ArtifactTabs 的 indicator（design D6），
-    // 這裡的 border-b-2 border-transparent 只留作佔位（拿掉行盒會少 2px）；
-    // 呼叫端仍切文字色，transition-colors 為它而留。
-    // h-12 在根字級 14px 下 ＝ 42px，是能守住密集工具介面點擊面積下限的最小級距
-    'tab-item': 'h-12 px-3 border-b-2 border-transparent text-ui-sm transition-colors duration-150 ease-[var(--sr-ease-out)] hover:text-text active:bg-surface-hover active:text-text kbd-focus',
-
-    // 麵包屑的頁下拉觸發項：與 btn-inline 同一階（不畫盒子、hover 才浮底色），
-    // 但文字取 text——它是麵包屑裡唯一的焦點，旁邊的專案名與數量才是 text-3
-    'crumb-page': 'inline-flex items-center gap-1.5 h-8 px-2 rounded text-ui-sm text-text transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] hover:bg-surface-hover active:bg-line/50 kbd-focus',
-
-    // 下拉選單項：唯一消費者是上面那顆觸發項展開的四頁清單；current 的底色由呼叫端加
-    'menu-item': 'w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-ui-sm text-text-2 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-surface-hover hover:text-text active:bg-line/50 kbd-focus',
+    'tab-item': 'relative h-[32px] shrink-0 whitespace-nowrap px-[14px] rounded-full text-ui-note transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[\'\'] kbd-focus max-[960px]:px-[10px] max-[960px]:text-ui-sm',
+    'tab-current': 'bg-tab-active text-bright shadow-[var(--sr-shadow-tab-current)]',
+    'tab-existing': 'bg-tab text-text-3 shadow-[var(--sr-shadow-tab)] hover:bg-tab-hover hover:text-text active:bg-tab-active',
+    'tab-missing': 'text-text-3 shadow-[inset_0_0_0_1px_var(--sr-line)] hover:bg-tab-hover hover:text-text active:bg-tab-active',
 
     // 圖示按鈕：視覺 32px、實際點擊面積外擴到 44px（32 ＋ 6×2；::before 撐開，不動版面）
-    'icon-btn': 'relative h-[32px] w-[32px] flex shrink-0 items-center justify-center rounded-full bg-control shadow-[var(--sr-shadow-control)] text-text-2 transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] before:absolute before:-inset-[6px] before:content-[\'\'] hover:bg-control-hover hover:text-text active:bg-control-active disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-text-2 disabled:active:bg-control kbd-focus',
+    'icon-btn': 'relative h-[32px] w-[32px] flex shrink-0 items-center justify-center rounded-full bg-control shadow-[var(--sr-shadow-control)] text-icon transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] before:absolute before:-inset-[6px] before:content-[\'\'] hover:bg-control-hover hover:text-bright active:bg-control-active disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-icon disabled:active:bg-control kbd-focus',
 
-    // 具名層級，template 不出現裸 z 值。menu 疊在內容之上（卡片自身有 z-10）、
-    // 但仍在 modal 之下；toast 疊在 modal 之上——Settings 內觸發的失敗提示必須看得見
-    'z-menu': 'z-30',
+    'icon-btn-row': '[--sr-control:var(--sr-control-row)] [--sr-control-hover:var(--sr-control-row-hover)] [--sr-control-active:var(--sr-control-row-active)] h-[26px] w-[26px] before:-inset-x-[2px] before:-inset-y-[9px]',
+
+    // 具名層級，template 不出現裸 z 值。toast 疊在 modal 之上——Settings 內觸發的失敗提示必須看得見
     'z-modal': 'z-50',
     'z-toast': 'z-100',
   },
 
   theme: {
+    animation: {
+      keyframes: { pulse: '{50%{opacity:.45}}' },
+      durations: { pulse: '1.4s' },
+      timingFns: { pulse: 'ease-in-out' },
+    },
     // 語意色：值定義於 src/styles/tokens.css，這裡只接 var()
     colors: {
       'bg': 'var(--sr-bg)',
@@ -116,6 +109,12 @@ export default defineConfig<Theme>({
       'surface-hover': 'var(--sr-surface-hover)',
       'selected': 'var(--sr-selected)',
       'line': 'var(--sr-line)',
+      'side-hover': 'var(--sr-side-hover)',
+      'side-selected': 'var(--sr-side-selected)',
+      'row-hover': 'var(--sr-row-hover)',
+      'tab': 'var(--sr-tab)',
+      'tab-hover': 'var(--sr-tab-hover)',
+      'tab-active': 'var(--sr-tab-active)',
       'text': 'var(--sr-text)',
       'text-2': 'var(--sr-text-2)',
       'text-3': 'var(--sr-text-3)',
@@ -125,11 +124,24 @@ export default defineConfig<Theme>({
       'done': 'var(--sr-done)',
       'attention': 'var(--sr-attention)',
       'error': 'var(--sr-error)',
+      'ring': 'var(--sr-ring)',
+      'ring-muted': 'var(--sr-ring-muted)',
+      'ring-done-old': 'var(--sr-ring-done-old)',
+      'ring-tick': 'var(--sr-ring-tick)',
+      'ring-tick-old': 'var(--sr-ring-tick-old)',
+      'ring-bar': 'var(--sr-ring-bar)',
+      'skeleton': 'var(--sr-skeleton)',
+      'icon': 'var(--sr-icon)',
+      'bright': 'var(--sr-bright)',
       'control': 'var(--sr-control)',
       'control-hover': 'var(--sr-control-hover)',
       'control-active': 'var(--sr-control-active)',
+      'primary': 'var(--sr-primary)',
+      'primary-hover': 'var(--sr-primary-hover)',
+      'primary-active': 'var(--sr-primary-active)',
+      'primary-ink': 'var(--sr-primary-ink)',
       'overlay': 'var(--sr-overlay)',
-      // Roadmap 卡片／面板標題的行內 code（真 DOM 節點，非 v-html）沿用 markdown 行內 code 同一色板
+      // Roadmap 清單與詳情標題的行內 code（真 DOM 節點，非 v-html）沿用 markdown 行內 code 同一色板
       'code-bg': 'var(--sr-code-bg)',
       'code-text': 'var(--sr-code-text)',
     },

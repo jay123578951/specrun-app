@@ -1,7 +1,7 @@
 /** CLI `status` 的三值；進度語意由引擎（schema-aware）決定，App 不自行推導 */
 export type ChangeStatus = 'no-tasks' | 'in-progress' | 'complete'
 
-/** 卡片所需的 change 摘要，欄位取自 `openspec list --json`（`summary` 除外） */
+/** 清單每一筆所需的 change 摘要，欄位取自 `openspec list --json`（`summary` 除外） */
 export interface ChangeSummary {
   name: string
   completedTasks: number
@@ -11,13 +11,13 @@ export interface ChangeSummary {
   lastModified: number
   /**
    * change 目錄的建立時刻（epoch ms）；不經 CLI，檔案層直讀目錄的 `birthtime`。
-   * 取不到（檔案系統未提供、讀取失敗）一律為 `null`，卡片不受影響，僅詳情面板據此顯示。
+   * 取不到（檔案系統未提供、讀取失敗）一律為 `null`，清單不受影響，僅詳情面板據此顯示。
    */
   createdAt: number | null
   /**
    * proposal `## Why` 首句的機械摘錄，與 `ParkedSummary.summary` 同一套抽取規則。
    * 唯一不來自 CLI 的欄位——CLI 清單不含 proposal 內容，改由 route 直讀檔案補上。
-   * 無 proposal、無 `## Why` 段或讀取失敗一律為空字串，不是錯誤（卡片此時不顯示摘錄區塊）。
+   * 無 proposal、無 `## Why` 段或讀取失敗一律為空字串，不是錯誤（清單此時不顯示摘錄區塊）。
    */
   summary: string
 }
@@ -140,7 +140,7 @@ export type ProjectActionResult
 export type ParkUnavailableReason = 'not-git-repo' | 'git-worktree'
 
 /**
- * parked 卡片所需的摘要。進度與摘錄不經 CLI——parked change 對 openspec 不可見，
+ * parked 清單每一筆所需的摘要。進度與摘錄不經 CLI——parked change 對 openspec 不可見，
  * 一律現場解析 parked 目錄內的檔案。
  */
 export interface ParkedSummary {
@@ -148,7 +148,7 @@ export interface ParkedSummary {
   completedTasks: number
   totalTasks: number
   status: ChangeStatus
-  /** park 時點（epoch ms）；metadata 缺項時為 null，卡片顯示未知 */
+  /** park 時點（epoch ms）；metadata 缺項時為 null，清單顯示未知 */
   parkedAt: number | null
   /** proposal `## Why` 首句的機械摘錄；抽不到就是空字串 */
   summary: string
@@ -166,7 +166,7 @@ export type ParkActionResult
     | { ok: false, message: string, detail?: string }
 
 /**
- * archived 卡片所需的摘要。清單與進度來自 `openspec list --archived --json`，
+ * archived 清單每一筆所需的摘要。清單與進度來自 `openspec list --archived --json`，
  * 日期不取 CLI 的 `lastModified`（那是檔案修改時刻），而是由目錄名前綴拆出。
  */
 export interface ArchivedSummary {
@@ -174,7 +174,7 @@ export interface ArchivedSummary {
   dir: string
   /** 顯示名＝目錄名去 `YYYY-MM-DD-` 前綴；前綴解析不到就是完整目錄名 */
   name: string
-  /** 歸檔日期（`YYYY-MM-DD`）；解析不到為 null，卡片不顯示日期欄 */
+  /** 歸檔日期（`YYYY-MM-DD`）；解析不到為 null，清單不顯示日期欄 */
   archivedAt: string | null
   completedTasks: number
   totalTasks: number
@@ -189,12 +189,12 @@ export type ArchivedListResult
 export type RoadmapGroup = 'in-progress' | 'available' | 'blocked' | 'other'
 
 /**
- * 規劃檔清單卡片所需的欄位，同時是詳情面板的資料來源——一次讀回全文，面板不另開
+ * 規劃檔清單每一筆所需的欄位，同時是詳情面板的資料來源——一次讀回全文，面板不另開
  * 詳情通道（design D1）。解析規則（標題、狀態字、分組、Next、Needs、part of）全在
  * normalize-roadmap.ts，IO 層只給 `RoadmapFileProbe` 的原始檔案內容。
  */
 export interface RoadmapSummary {
-  /** 檔名去 `.md`，卡片顯示名 */
+  /** 檔名去 `.md`，清單顯示名 */
   name: string
   /** 檔名（含 `.md`），引用連結規則 1 比對用，也是 `RoadmapRefContext.roadmapFiles` 的元素形狀 */
   file: string
@@ -518,7 +518,7 @@ export interface ParkedListProbe {
 
 export interface ParkedEntryProbe {
   name: string
-  /** metadata 的 parkedAt（ISO 字串）；無紀錄時 undefined → 卡片顯示未知 */
+  /** metadata 的 parkedAt（ISO 字串）；無紀錄時 undefined → 清單顯示未知 */
   parkedAt?: string
   /** tasks 檔案原文，用於現場計算進度；讀不到時 undefined＝視同無任務 */
   tasks?: string

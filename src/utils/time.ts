@@ -1,11 +1,12 @@
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
+const WEEK = 7 * DAY
 const MONTH = 30 * DAY
 const YEAR = 365 * DAY
 
 /**
- * 卡片用的相對時間（英文、精簡）：`2h ago`、`3d ago`。
+ * 清單用的相對時間（英文、精簡）：`2h ago`、`3d ago`。
  * 只到單一單位——這是掃描用的時間感，不是精確時刻（精確值放 title）。
  *
  * 同一本機日曆日一律改輸出 24 小時制時分（如 `18:38`）：不帶日期的裸時刻
@@ -24,8 +25,10 @@ export function formatRelativeTime(epochMs: number, now: number = Date.now()): s
     return `${Math.floor(elapsed / MINUTE)}m ago`
   if (elapsed < DAY)
     return `${Math.floor(elapsed / HOUR)}h ago`
-  if (elapsed < MONTH)
+  if (elapsed < 2 * WEEK)
     return `${Math.floor(elapsed / DAY)}d ago`
+  if (elapsed < MONTH)
+    return `${Math.floor(elapsed / WEEK)}w ago`
   if (elapsed < YEAR)
     return `${Math.floor(elapsed / MONTH)}mo ago`
   return `${Math.floor(elapsed / YEAR)}y ago`

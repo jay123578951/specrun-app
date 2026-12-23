@@ -7,8 +7,8 @@ import { nextTick } from 'vue'
 import ArchivedPanel from '../components/ArchivedPanel.vue'
 import ArchivedView from '../components/ArchivedView.vue'
 import ArtifactPanel from '../components/ArtifactPanel.vue'
-import ChangeCard from '../components/ChangeCard.vue'
-import PageHeader from '../components/PageHeader.vue'
+import ChangeRow from '../components/ChangeRow.vue'
+import ListPane from '../components/ListPane.vue'
 import ProjectSwitcher from '../components/ProjectSwitcher.vue'
 import RoadmapPanel from '../components/RoadmapPanel.vue'
 import SettingsModal from '../components/SettingsModal.vue'
@@ -24,7 +24,6 @@ import { useProjectsStore } from '../stores/projects'
 import { useRoadmapStore } from '../stores/roadmap'
 import { useSettingsStore } from '../stores/settings'
 import { useSpecsStore } from '../stores/specs'
-import { useViewStore } from '../stores/view'
 import { classesIn, generate, resolve } from './uno-styles'
 
 const gateway = vi.hoisted(() => ({
@@ -44,17 +43,12 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetAllMocks()
   Element.prototype.scrollIntoView = vi.fn()
-  vi.stubGlobal('ResizeObserver', class {
-    observe() {}
-    disconnect() {}
-  })
   for (const content of [gateway.getChangeDetail, gateway.getSpecContent, gateway.getArchivedDetail])
     content.mockImplementation(never)
 })
 
 afterEach(() => {
   document.body.replaceChildren()
-  vi.unstubAllGlobals()
 })
 
 async function mounted(component: Parameters<typeof mount>[0], props: Record<string, unknown> = {}) {
@@ -95,6 +89,14 @@ async function expectNames(...texts: string[]) {
   }
 }
 
+async function expectTitle(text: string) {
+  const type = await typography()
+  const title = document.body.querySelector('h2')!
+  expect(title.textContent!.replace(/\s+/g, ' ').trim()).toBe(text)
+  expect(type.mono(title)).toBe(false)
+  expect(type.weight(title)).toContain('semibold')
+}
+
 async function expectAlignedNumbers(...texts: string[]) {
   const type = await typography()
   for (const text of texts) {
@@ -121,8 +123,8 @@ function change(name: string, createdAt: number | null = null): ChangeSummary {
 }
 
 describe('名稱與數量用一般介面字體', () => {
-  it('changes 卡片：名稱與 n/m', async () => {
-    await mounted(ChangeCard, { change: change('add-thing') })
+  it('changes 清單：名稱與 n/m', async () => {
+    await mounted(ChangeRow, { change: change('add-thing') })
     await expectNames('add-thing')
     await expectAlignedNumbers('1/2')
   })
@@ -132,37 +134,38 @@ describe('名稱與數量用一般介面字體', () => {
     void useDetailStore().show('add-thing')
     await mounted(ArtifactPanel)
 
-    await expectNames('add-thing')
+    await expectTitle('add-thing')
     const type = await typography()
     const created = document.body.querySelector('time')!
     expect(type.mono(created)).toBe(false)
     expect(type.tabular(created)).toBe(true)
   })
 
-  it('側欄：每個專案的名稱與數量、移除確認句裡的名稱', async () => {
+  it('側欄：每個專案的名稱、四頁與專案的數量、移除確認句裡的名稱', async () => {
     useProjects('alpha', 'beta')
+    const changes = useChangesStore()
+    changes.changes = [change('one'), change('two')]
+    changes.firstLoadPending = false
+    gateway.listSpecs.mockImplementation(never)
     await mounted(ProjectSwitcher)
 
-    await expectNames('alpha', 'beta')
     const type = await typography()
-    for (const row of document.body.querySelectorAll('button.project-item')) {
-      const badge = [...row.querySelectorAll('span')].find(el => el.textContent === '3')!
-      expect(type.mono(badge)).toBe(false)
-      expect(type.tabular(badge)).toBe(true)
-    }
+    for (const name of ['alpha', 'beta', 'Changes', 'Roadmap'])
+      expect(type.mono(holding(name)), name).toBe(false)
+    expect(type.weight(holding('alpha'))).toContain('semibold')
+    await expectAlignedNumbers('2', '3')
 
     document.body.querySelector<HTMLButtonElement>('button[aria-label^="Remove beta"]')!.click()
     await nextTick()
     await expectNames('beta')
   })
 
-  it('頁首：專案名稱與數量', async () => {
+  it('頁首：頁名與總數', async () => {
     useProjects('alpha')
-    useViewStore().currentView = 'specs'
-    await mounted(PageHeader, { count: 4 })
+    await mounted(ListPane, { title: 'Specs', count: 4, busy: false, narrow: false })
 
-    await expectNames('alpha')
-    expect((await typography()).mono(holding('(4)'))).toBe(false)
+    expect((await typography()).mono(holding('Specs'))).toBe(false)
+    await expectAlignedNumbers('4')
   })
 
   it('specs 清單：每一筆的 id 與需求數', async () => {
@@ -193,13 +196,13 @@ describe('名稱與數量用一般介面字體', () => {
   it('spec 詳情的標題', async () => {
     void useSpecsStore().open('one-spec')
     await mounted(SpecPanel)
-    await expectNames('one-spec')
+    await expectTitle('one-spec')
   })
 
   it('archived 詳情的標題', async () => {
     void useArchivedStore().open('2026-01-01-short')
     await mounted(ArchivedPanel)
-    await expectNames(useArchivedStore().openName!)
+    await expectTitle(useArchivedStore().openName)
   })
 
   it('roadmap 詳情：標題、更新時刻與 n/m；標題裡的行內 code 仍是等寬', async () => {
@@ -211,11 +214,9 @@ describe('名稱與數量用一般介面字體', () => {
     await mounted(RoadmapPanel)
 
     const type = await typography()
-    const title = document.body.querySelector('h2')!
-    expect(type.mono(title)).toBe(false)
-    expect(type.weight(title)).toContain('medium')
+    await expectTitle('Ship gateway now')
     await expectMono('gateway')
-    await expectAlignedNumbers('1/4')
+    await expectAlignedNumbers('1 of 4 done')
     const updated = document.body.querySelector('time')!
     expect(type.mono(updated)).toBe(false)
     expect(type.tabular(updated)).toBe(true)

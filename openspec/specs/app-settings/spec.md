@@ -340,7 +340,7 @@ App 版本一項 SHALL 與該次發佈產物對外標示的版本為同一個值
 
 ### Requirement: 各專案流程檔版本一覽
 
-Settings SHALL 有一區「Project workflow files」，每次開啟 Settings 時讀取 App 專案清單中每個專案的流程檔版本，並 SHALL 與目前生效的 openspec 執行檔版本比較。此區 SHALL 在最上方單獨呈現目前專案那一列；其餘專案 SHALL 收在一行「Other projects」之下，該行顯示其餘專案的數量與其中落後的數量，預設收起，使用者點開才列出各列；每次開啟 Settings 時 SHALL 重新收起。目前專案不在專案清單中、或沒有目前專案時，最上方 SHALL 以一句說明取代該列，「Other projects」列出清單中的全部專案。每列 SHALL 呈現五種狀態之一：落後、已是最新、比 CLI 新、未設定、資料夾不存在。目前沒有可用的執行檔時，此區 SHALL 只列專案與版本，MUST NOT 呈現比較結果與 Update 按鈕。此區 MUST NOT 呈現 git 分支或未提交改動等資訊。UI 文案 SHALL 一律使用英文。
+Settings SHALL 有一區「Project workflow files」，每次開啟 Settings 時讀取 App 專案清單中每個專案的流程檔版本，並 SHALL 與目前生效的 openspec 執行檔版本比較。此區 SHALL 在最上方單獨呈現目前專案那一列；其餘專案 SHALL 收在一行「Other projects」之下，該行顯示其餘專案的數量與其中落後的數量，預設收起，使用者點開才列出各列；每次開啟 Settings 時 SHALL 重新收起。目前專案不在專案清單中、或沒有目前專案時，最上方 SHALL 以一句說明取代該列，「Other projects」列出清單中的全部專案。每列 SHALL 呈現五種狀態之一：落後、已是最新、比 CLI 新、未設定、資料夾不存在。狀態 SHALL 以有顏色的文字接在專案名稱後面，版本號接在狀態後面。目前沒有可用的執行檔時，此區 SHALL 只列專案與版本，MUST NOT 呈現比較結果與 Update 按鈕。此區 MUST NOT 呈現 git 分支或未提交改動等資訊。UI 文案 SHALL 一律使用英文。
 
 #### Scenario: 列出各專案版本
 

@@ -2,81 +2,99 @@
 
 ## Purpose
 
-規範主區頁首的麵包屑：它同時寫出「現在看的是哪個專案」與「現在在哪一頁」，並承擔 Changes／Specs／Archived 三頁之間的切換。三頁在資料上都屬於同一個目標專案，這條麵包屑是 App 中唯一把該從屬關係說出來的地方。
+規範 Changes、Specs、Archived、Roadmap 四頁怎麼切換：側欄在目前專案底下列出四頁與各自的數量，主區頂端的頁首寫出現在在哪一頁。四頁的資料都屬於同一個目標專案，入口放在該專案底下，就是在說明這個從屬關係。
 
 ## Requirements
 
-### Requirement: 麵包屑呈現
-主區四頁（Changes／Specs／Archived／Roadmap）的頁首 SHALL 呈現麵包屑，含兩段：目標專案名與當前頁名。專案段 SHALL 為純標籤，MUST NOT 可互動——專案切換的唯一入口是側欄的專案清單。麵包屑 SHALL 與該頁的手動刷新控制項同處一行，佔據原本頁標的位置，MUST NOT 另闢一行。Specs、Archived 與 Roadmap 頁的項目數量 SHALL 隨麵包屑呈現（Roadmap 為規劃檔總數，含各組）；Changes 頁 MUST NOT 於麵包屑呈現數量，其 Active 與 Parked 的數量各由所屬群組標題承擔。
+### Requirement: 四頁列在目前專案底下
+側欄 SHALL 在目前專案的正下方列出四頁：Changes、Specs、Archived、Roadmap，順序固定，每一項有圖示、名稱與數量。其他專案底下 MUST NOT 列出。目前的頁 SHALL 以灰底標示，並讓輔助工具讀得出來。點擊另一頁 SHALL 切換過去並收合開啟中的詳情；點擊目前的頁 SHALL 沒有反應，MUST NOT 重新載入。詳情開啟時四頁 SHALL 仍看得到、點得到。
 
-#### Scenario: 專案身分與當前頁
-- **WHEN** 目標專案為 `specrun-app` 且主區在 Specs 頁
-- **THEN** 頁首麵包屑呈現專案名 `specrun-app` 與當前頁 `Specs`，並顯示 spec 數量
+#### Scenario: 開啟 App
+- **WHEN** 側欄有兩個專案，目前專案為 `specrun-app`，主區在 Changes 頁
+- **THEN** `specrun-app` 底下依序列出四頁，Changes 為灰底；另一個專案底下沒有
 
-#### Scenario: Roadmap 頁的數量
-- **WHEN** 主區在 Roadmap 頁，目標專案有 18 個規劃檔，分屬四組
-- **THEN** 麵包屑顯示 18
+#### Scenario: 切換頁面
+- **WHEN** 使用者在 Changes 頁點擊側欄的 Archived
+- **THEN** 主區換成 Archived 頁，灰底移到 Archived
 
-#### Scenario: 專案段不可互動
-- **WHEN** 使用者點擊麵包屑的專案名
-- **THEN** 無任何反應，主區維持在原本的頁
+#### Scenario: 詳情開啟時切換
+- **WHEN** 詳情開啟中，使用者點擊側欄的 Specs
+- **THEN** 詳情收合，主區換成全寬的 Specs 清單
 
-#### Scenario: Changes 頁的數量歸屬
-- **WHEN** 主區在 Changes 頁且有 2 個 active、1 個 parked change
-- **THEN** 麵包屑不顯示任何數量，`Active` 與 `Parked` 群組標題各自顯示 2 與 1
+#### Scenario: 點擊目前的頁
+- **WHEN** 使用者在 Specs 頁點擊側欄的 Specs
+- **THEN** 清單不重新載入，開啟中的詳情維持開啟
 
-### Requirement: 頁切換下拉
-麵包屑的當前頁名 SHALL 為下拉的觸發項。下拉展開時 SHALL 列出全部四頁（Changes／Specs／Archived／Roadmap，依此順序）並標示當前頁，MUST NOT 只列出非當前頁的項目。選定非當前頁 SHALL 將主區切換至該頁；選定當前頁 SHALL 僅關閉下拉，MUST NOT 觸發該頁重新載入。下拉 MUST NOT 呈現各頁的項目數量——取得 Specs、Archived 與 Roadmap 的數量需預先載入其資料，與這三頁「進頁載入、離頁清空」的既有生命週期相斥。
+#### Scenario: 切換專案
+- **WHEN** 使用者點擊另一個專案
+- **THEN** 四頁移到該專案底下，主區為該專案的 Changes 頁
 
-#### Scenario: 展開列出三項
-- **WHEN** 使用者在 Specs 頁展開頁切換下拉
-- **THEN** 下拉列出的項目包含 Changes、Specs、Archived 三項且 Specs 被標示為當前頁；完整清單另含 Roadmap，見「展開列出四項」
+#### Scenario: 鍵盤操作
+- **WHEN** 使用者以 Tab 移到側欄的 Roadmap 並按 Enter
+- **THEN** 主區換成 Roadmap 頁，焦點留在該項
 
-#### Scenario: 展開列出四項
-- **WHEN** 使用者在 Specs 頁展開頁切換下拉
-- **THEN** 下拉依序列出 Changes、Specs、Archived、Roadmap 四項，且 Specs 被標示為當前頁
+### Requirement: 側欄各頁的數量
+側欄 SHALL 在各頁名稱右側顯示數量：Changes 為 active change 數，Specs 為 spec 數，Archived 為封存數，Roadmap 為規劃檔數。使用者不必先進入該頁就看得到。數量 SHALL 在背景取得，MUST NOT 延後 Changes 清單的顯示。取不到時 SHALL 留空，MUST NOT 顯示 0 或錯誤，也 MUST NOT 跳出提示。
 
-#### Scenario: 切換至他頁
-- **WHEN** 使用者在 Changes 頁的下拉中選定 Archived
-- **THEN** 主區切換為 Archived 頁，麵包屑當前頁名更新為 Archived
+#### Scenario: 啟動後
+- **WHEN** 目標專案有 6 個 active change、12 份 spec、46 筆封存、7 份規劃檔，使用者開啟 App 停在 Changes 頁
+- **THEN** 清單先出現，隨後四頁右側依序顯示 6、12、46、7
 
-#### Scenario: 切換至 Roadmap
-- **WHEN** 使用者在 Changes 頁的下拉中選定 Roadmap
-- **THEN** 主區切換為 Roadmap 頁，麵包屑當前頁名更新為 Roadmap
+#### Scenario: 還沒取得
+- **WHEN** Archived 的數量還在取得
+- **THEN** 該項右側留空，名稱與位置不變，數字到達時不推動其他內容
 
-#### Scenario: 選定當前頁
-- **WHEN** 使用者在 Specs 頁的下拉中選定 Specs
-- **THEN** 下拉關閉，主區維持在 Specs 頁且不重新載入清單
+#### Scenario: 取不到
+- **WHEN** openspec CLI 版本過舊，取不到封存清單
+- **THEN** Archived 右側留空，沒有跳出提示；進入該頁時才顯示原本的說明
 
-### Requirement: 下拉的鍵盤與 focus
-下拉展開時按 Esc SHALL 關閉下拉並將 focus 交回觸發項；以任何方式選定項目後 focus SHALL 交回觸發項。下拉展開期間，主區清單與詳情面板既有的方向鍵與 Esc 行為 SHALL 讓位給下拉，MUST NOT 同時作用。
+#### Scenario: 真的是 0
+- **WHEN** 專案沒有任何規劃檔
+- **THEN** Roadmap 右側顯示 0
 
-#### Scenario: Esc 關閉下拉
-- **WHEN** 下拉展開中，使用者按 Esc
-- **THEN** 下拉關閉，focus 回到觸發項，主區當前頁不變
+### Requirement: 側欄數量的更新時機
+Changes 的數量 SHALL 隨清單即時更新。Specs、Archived、Roadmap 的數量 SHALL 在下列時機更新：App 啟動、切換專案、該頁載入或刷新完成、以及收到變動通知後 change 的組成有變（有 change 新增、移除或封存）。系統 MUST NOT 為了數量擴充檔案監看，也 MUST NOT 輪詢。切換專案後，前一個專案晚到的數量 MUST NOT 顯示在新專案上。
 
-#### Scenario: 面板開啟時的 Esc 不穿透
-- **WHEN** 詳情 slideover 開啟中，使用者展開下拉後按 Esc
-- **THEN** 只有下拉關閉，詳情面板維持開啟
+Park 與 Restore 也算 change 的組成有變。使用者換了 openspec CLI 時 SHALL 重新取得。重新取得失敗時 SHALL 改為留空，MUST NOT 保留舊數字。使用者停在 Specs 或 Archived 頁而數量在背景更新時，側欄先顯示新數字，該頁的清單與總數等使用者按 refresh 才更新。搬移進行中，Changes 的數量 SHALL 與 `Active n` 一致。
 
-### Requirement: 無目標專案時不呈現
-無目標專案時，麵包屑整條 MUST NOT 呈現，與該狀態下頁首其他控制項一致。因此無目標專案時 MUST NOT 存在任何進入 Specs、Archived 或 Roadmap 頁的路徑——該狀態下這三頁只有與 Changes 頁相同的空狀態引導。加入專案後主區 SHALL 落在 Changes 頁。
+#### Scenario: 封存一筆 change
+- **WHEN** 使用者停在 Changes 頁，外部執行 `openspec archive`
+- **THEN** 短暫延遲後 Changes 的數量減 1，Archived 的數量加 1
 
-#### Scenario: 無專案
+#### Scenario: 只改了任務
+- **WHEN** 外部工具只勾選了某 change 的一個任務
+- **THEN** 系統不重新取得 Specs 與 Archived 的數量
+
+#### Scenario: 快速切換專案
+- **WHEN** 使用者切到專案 B，專案 A 的數量之後才回來
+- **THEN** 側欄顯示的是 B 的數量
+
+#### Scenario: 停在 Archived 頁時外部封存
+- **WHEN** 使用者停在 Archived 頁，外部封存了一筆 change
+- **THEN** 側欄 Archived 的數量加 1，頁名旁的總數在使用者按 refresh 後才加 1
+
+### Requirement: 頁首
+主區頂端 SHALL 為一行：左邊是頁名，右邊是圓形的 refresh。Specs 與 Archived 的總數 SHALL 接在頁名後面，字較小較淡；Changes 與 Roadmap 的數字 SHALL 只在各組標題，MUST NOT 接在頁名後面。頁首 MUST NOT 顯示專案名稱，MUST NOT 有切換頁面的控制。清單往下捲時頁首 SHALL 留在原位。
+
+#### Scenario: Specs 頁
+- **WHEN** 目標專案有 12 份 spec，使用者進入 Specs 頁
+- **THEN** 頁首為 `Specs` 與較小的 `12`，右端是圓形 refresh
+
+#### Scenario: Changes 頁
+- **WHEN** 有 6 個 active、1 個 parked change
+- **THEN** 頁首只有 `Changes`，`Active 6` 與 `Parked 1` 在各組標題
+
+#### Scenario: 往下捲
+- **WHEN** 清單比面板長，使用者往下捲
+- **THEN** 頁名與 refresh 留在原位，清單在它們下方捲動
+
+### Requirement: 沒有目標專案時的頁面切換
+沒有目標專案時，側欄 MUST NOT 列出四頁，主區 MUST NOT 呈現頁首，只呈現加入專案的引導。加入專案後主區 SHALL 落在 Changes 頁。
+
+#### Scenario: 沒有專案
 - **WHEN** 專案清單為空
-- **THEN** 主區不呈現麵包屑與刷新控制項，只呈現加入專案的空狀態引導
+- **THEN** 側欄沒有四頁，主區只有加入專案的引導
 
 #### Scenario: 加入專案後
-- **WHEN** 使用者自空狀態加入一個專案
-- **THEN** 主區落在 Changes 頁，麵包屑呈現該專案名與當前頁 `Changes`
-
-### Requirement: 與詳情面板的關係
-詳情 slideover 開啟時，麵包屑 SHALL 留在清單層，MUST NOT 隨面板調整位置、縮放或隱藏；被面板覆蓋的部分不可及，未被覆蓋而露出的部分 SHALL 維持可互動。自麵包屑切換頁 SHALL 沿用既有的切頁即關語意。
-
-#### Scenario: 面板開啟時仍可切頁
-- **WHEN** 詳情 slideover 開啟中，使用者點擊露出的麵包屑下拉並選定 Specs
-- **THEN** 詳情面板關閉，主區切換為 Specs 頁
-
-#### Scenario: 麵包屑不因面板而位移
-- **WHEN** 詳情 slideover 自關閉進入開啟
-- **THEN** 麵包屑維持在原位置與原尺寸，只被面板覆蓋
+- **WHEN** 使用者從空狀態加入一個專案
+- **THEN** 側欄出現該專案與四頁，主區為 Changes 頁

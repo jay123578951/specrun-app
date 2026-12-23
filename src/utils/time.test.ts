@@ -27,10 +27,21 @@ describe('formatRelativeTime：既有相對寫法各階（沿用既有輸出，�
     expect(formatRelativeTime(epochMs, now)).toBe('3h ago')
   })
 
-  it('未滿一月：Xd ago', () => {
+  it('未滿兩週：Xd ago', () => {
     const now = local(2026, 3, 5, 12, 0, 0)
     const epochMs = now - 3 * 24 * 60 * 60_000 // 三天前
     expect(formatRelativeTime(epochMs, now)).toBe('3d ago')
+  })
+
+  it.each([
+    [13, '13d ago'],
+    [14, '2w ago'],
+    [21, '3w ago'],
+    [29, '4w ago'],
+    [30, '1mo ago'],
+  ])('滿 14 天起用週、滿 30 天起用月：%i 天前為 %s', (days, label) => {
+    const now = local(2026, 6, 30, 12, 0, 0)
+    expect(formatRelativeTime(now - days * 24 * 60 * 60_000, now)).toBe(label)
   })
 
   it('未滿一年：Xmo ago', () => {

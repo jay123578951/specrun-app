@@ -58,8 +58,7 @@ function withCurrentProject(): void {
   projects.loaded = true
   projects.currentPath = '/p'
   projects.projects = [{ path: '/p', name: 'specrun-app', current: true, temporary: false, badge: null }]
-  // PageHeader 的觸發項文字與麵包屑數量都讀 view.currentView；App.vue 只在這個值是
-  // 'roadmap' 時才會掛載 RoadmapView，這裡獨立掛載元件時要自己補上這個前提
+  // App.vue 只在這個值是 'roadmap' 時才會掛載 RoadmapView，獨立掛載元件時要自己補上這個前提
   useViewStore().currentView = 'roadmap'
 }
 
@@ -86,38 +85,41 @@ describe('roadmapView 清單分組與卡片內容', () => {
     ]))
 
     const headings = wrapper.findAll('h2').map(h => h.text())
-    expect(headings).toEqual(['In progress (1)', 'Available (2)', 'Other (1)'])
+    expect(headings).toEqual(['In progress 1', 'Available 2', 'Other 1'])
   })
 
   it('沒有任何 Blocked 項時，清單不呈現 Blocked 組標題', async () => {
     const wrapper = await mountReady(ok([item('a.md', 'available')]))
 
-    expect(wrapper.text()).not.toContain('Blocked (')
+    expect(wrapper.text()).not.toContain('Blocked')
   })
 
-  it('進行中（In progress）卡片顯示進度條 N/M 與 Next 副行，不顯示 Blocked 標記', async () => {
+  it('進行中（In progress）顯示黃色圖示、N/M 與 Next 第二行，不顯示 Blocked', async () => {
     const wrapper = await mountReady(ok([
       item('a.md', 'in-progress', { progress: { completed: 1, total: 4 }, next: '停用機構的下游影響' }),
     ]))
 
     const card = wrapper.get('article')
+    expect(card.get('svg').attributes('data-shape')).toBe('part')
+    expect(card.get('svg').classes()).toContain('text-progress')
     expect(card.text()).toContain('1/4')
-    expect(card.text()).toContain('Next: 停用機構的下游影響')
+    expect(card.get('p').text()).toBe('Next: 停用機構的下游影響')
     expect(card.text()).not.toContain('Blocked')
   })
 
-  it('卡著（Blocked）卡片顯示 Blocked 標記與 Needs 副行，不顯示進度條', async () => {
+  it('卡著（Blocked）顯示橘色 Blocked 圖示與 Needs 第二行，不顯示 N/M', async () => {
     const wrapper = await mountReady(ok([
       item('a.md', 'blocked', { needs: '業主確認重新輔導的實際運作流程（見下）' }),
     ]))
 
     const card = wrapper.get('article')
-    expect(card.text()).toContain('Blocked')
-    expect(card.text()).toContain('Needs: 業主確認重新輔導的實際運作流程（見下）')
+    expect(card.get('svg').attributes('aria-label')).toBe('Blocked')
+    expect(card.get('svg').classes()).toContain('text-attention')
+    expect(card.get('p').text()).toBe('Needs: 業主確認重新輔導的實際運作流程（見下）')
     expect(card.text()).not.toMatch(/\d\/\d/)
   })
 
-  it('非進行中／卡著（Available／Other）卡片不顯示進度條或 Blocked 標記（僅子項標籤例外）', async () => {
+  it('非進行中／卡著（Available／Other）沒有圖示與 N/M，圖示的位置留空讓標題對齊', async () => {
     // Available 組也可能帶非 null 的 progress（狀態字 0/M 時 normalize 一樣填 progress 欄位，
     // 分組規則本身不依賴它）——用這筆資料才真的驗到「畫面依組別、不是依欄位是否有值」決定要不要畫進度條
     const wrapper = await mountReady(ok([
@@ -130,6 +132,16 @@ describe('roadmapView 清單分組與卡片內容', () => {
     expect(text).not.toMatch(/\d\/\d/)
     expect(text).not.toContain('Next:')
     expect(text).not.toContain('Needs:')
+    for (const row of wrapper.findAll('article')) {
+      expect(row.find('svg').exists()).toBe(false)
+      expect(row.element.firstElementChild!.className).toContain('w-[18px]')
+    }
+  })
+
+  it('next 範圍含行內 code 時照原文顯示，反引號保留', async () => {
+    const wrapper = await mountReady(ok([item('a.md', 'in-progress', { next: '串接 `badge-api`' })]))
+
+    expect(wrapper.get('article p').text()).toBe('Next: 串接 `badge-api`')
   })
 
   it('子項（partOf）在任何組別都顯示 part of 標籤', async () => {
@@ -159,6 +171,7 @@ describe('roadmapView 清單分組與卡片內容', () => {
 
     expect(wrapper.text()).not.toContain('Next:')
     expect(wrapper.text()).not.toContain('Needs:')
+    expect(wrapper.find('article p').exists()).toBe(false)
   })
 
   it('標題含行內 code 時，該片段以 <code> 呈現；複製與 aria-label 用去反引號純文字', async () => {
@@ -289,26 +302,16 @@ describe('roadmapView 空與錯誤狀態', () => {
   })
 })
 
-describe('roadmapView 麵包屑數量', () => {
+describe('roadmapView 頁首', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     gateway.listRoadmap.mockReset()
   })
 
-  it('載入完成且無錯誤時，麵包屑顯示規劃檔總數', async () => {
+  it('數字只在各組標題，頁名後面沒有總數', async () => {
     const wrapper = await mountReady(ok([item('a.md', 'other'), item('b.md', 'available')]))
 
-    expect(wrapper.get('.crumb-page').text()).toBe('Roadmap (2)')
-  })
-
-  it('讀取失敗時，麵包屑不顯示數量', async () => {
-    const wrapper = await mountReady({
-      ok: false,
-      targetPath: '/p',
-      error: { kind: 'call-failed', message: 'boom' },
-    })
-
-    expect(wrapper.get('.crumb-page').text()).toBe('Roadmap')
+    expect(wrapper.get('header').text()).toBe('Roadmap')
   })
 })
 
@@ -365,7 +368,7 @@ describe('roadmapView 背景重新載入的原地更新', () => {
   it('狀態字 0/4 變 1/4：卡片移到 In progress 組，沒有載入佔位、刷新控制不進入進行中', async () => {
     const wrapper = await mountReady(ok([item('a.md', 'available')]))
     const store = useRoadmapStore()
-    expect(wrapper.text()).toContain('Available (1)')
+    expect(wrapper.text()).toContain('Available 1')
 
     let resolve!: (r: RoadmapListResult) => void
     gateway.listRoadmap.mockReturnValue(new Promise<RoadmapListResult>((r) => {
@@ -374,17 +377,17 @@ describe('roadmapView 背景重新載入的原地更新', () => {
     const pending = store.loadSilently()
     await nextTick()
     expect(wrapper.find('[aria-hidden="true"].animate-pulse').exists()).toBe(false)
-    expect(wrapper.get('button.btn').attributes('aria-busy')).toBe('false')
+    expect(wrapper.get('button[aria-label="Refresh"]').attributes('aria-busy')).toBe('false')
 
     resolve(ok([item('a.md', 'in-progress', { progress: { completed: 1, total: 4 } })]))
     await pending
     await flushPromises()
 
-    expect(wrapper.text()).toContain('In progress (1)')
+    expect(wrapper.text()).toContain('In progress 1')
     expect(wrapper.text()).toContain('1/4')
-    expect(wrapper.text()).not.toContain('Available (')
+    expect(wrapper.text()).not.toContain('Available')
     expect(wrapper.find('.animate-pulse').exists()).toBe(false)
-    expect(wrapper.get('button.btn').attributes('aria-busy')).toBe('false')
+    expect(wrapper.get('button[aria-label="Refresh"]').attributes('aria-busy')).toBe('false')
   })
 
   it('背景重新載入失敗：清單維持原樣、沒有錯誤提示', async () => {
@@ -395,7 +398,7 @@ describe('roadmapView 背景重新載入的原地更新', () => {
     await store.loadSilently()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Available (1)')
+    expect(wrapper.text()).toContain('Available 1')
     expect(wrapper.text()).not.toContain('Could not load the roadmap')
   })
 })

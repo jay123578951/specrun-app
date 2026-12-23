@@ -27,7 +27,7 @@
 .md-body h2,
 .md-body h3,
 .md-body h4 {
-  margin: 1.9em 0 0.7em;
+  margin: 1.8em 0 0.6em;
   color: var(--sr-text);
   font-weight: 600;
   line-height: 1.35;
@@ -36,7 +36,11 @@
 .md-body h1 { font-size: 22px; }
 .md-body h2 { font-size: 19px; }
 .md-body h3 { font-size: 16px; }
-.md-body h4 { font-size: 16px; color: var(--sr-text-2); }
+.md-body h4 { font-size: 16px; }
+
+:is(.md-body, .md-relations) ~ .md-body > :is(h1, h2, h3, h4):first-child {
+  margin-top: 1.8em;
+}
 
 .md-body p,
 .md-body ul,
@@ -55,13 +59,11 @@
 .md-body ul { list-style: disc; }
 .md-body ol { list-style: decimal; }
 .md-body li::marker { color: var(--sr-text-3); }
-.md-body li + li { margin-top: 0.25em; }
-.md-body li > ul,
-.md-body li > ol { margin: 0.25em 0; }
+.md-body li > p { margin: 0.3em 0; }
 
 .md-body strong {
   color: var(--sr-text);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .md-body em { font-style: italic; }
@@ -96,7 +98,7 @@
   border-radius: 8px;
   overflow-x: auto;
   font-size: 14px;
-  line-height: 1.65;
+  line-height: 1.6;
 }
 
 .md-body pre code {
@@ -133,20 +135,15 @@
 
 .md-body th,
 .md-body td {
-  padding: 0.45em 0.9em;
+  padding: 0.45em 0.9em 0.45em 0;
   border-bottom: 1px solid var(--sr-line);
   text-align: left;
   vertical-align: top;
 }
 
 .md-body th {
-  color: var(--sr-text-2);
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
-}
-
-.md-body tbody tr:last-child td {
-  border-bottom: 0;
 }
 
 .md-body a {
@@ -183,29 +180,36 @@
 
 /* task list：勾選框只呈現狀態。原生 disabled 樣式在暗底會糊成一團，改自繪 */
 .md-body .contains-task-list {
-  padding-left: 0.15em;
+  margin: 0;
+  padding-left: 0;
   list-style: none;
 }
 
-/* 換行的字對齊第一行的文字、不跑到勾選框底下（負 text-indent 抵掉 padding）
-   值＝框寬 17px ＋ margin-right 10px（0.75em，checkbox 自身 UA 預設字級 13.3333px）＝ 27px，
-   換算 .md-body 16px 字級 ＝ 1.6875em——用實際 DOM 量測換行後文字起點驗證過，兩行文字左緣完全對齊 */
+/* 換行的字對齊第一行的文字、不跑到勾選框底下（負 text-indent 抵掉 padding）：28px＝框寬 17px ＋ margin-right 8px ＋ checkbox 後面那個空白約 3px */
 .md-body .task-list-item {
-  padding-left: 1.6875em;
-  text-indent: -1.6875em;
+  margin-top: 0;
+  padding: 5px 0 5px 28px;
+  line-height: 1.65;
+  text-indent: -28px;
 }
+
+.md-body .task-list-item > ul,
+.md-body .task-list-item > ol { text-indent: 0; }
 
 .md-body .task-list-item-checkbox {
   appearance: none;
   width: 17px;
   height: 17px;
-  margin-right: 0.75em;
-  border: 1px solid var(--sr-line);
+  margin-right: 8px;
+  border: 1.5px solid var(--sr-text-3);
   border-radius: 5px;
-  background-color: var(--sr-bg);
   /* -3px：框從 13px 放大到 17px（+4），沿用原本的視覺中心，位移量同步加深 (-1 - 4/2) 以維持與文字大寫字高置中的關係 */
   vertical-align: -3px;
   cursor: default;
+}
+
+.md-body .task-list-item-checkbox:not([data-line]) {
+  opacity: 0.6;
 }
 
 /* 可勾選的 checkbox（tasks tab）：data-line 同時是行號載體與互動態的選擇器 */
@@ -216,10 +220,6 @@
 }
 
 .md-body .task-list-item-checkbox[data-line]:hover {
-  border-color: var(--sr-text-3);
-}
-
-.md-body .task-list-item-checkbox[data-line]:checked:hover {
   border-color: var(--sr-text-2);
 }
 
@@ -231,16 +231,16 @@
 /* pending 鎖定不做視覺暗示：狀態已是樂觀後的目標值，變暗／progress 游標會被讀成「載入等待」 */
 
 .md-body .task-list-item-checkbox:checked {
-  border-color: color-mix(in srgb, var(--sr-done) 78%, black);
-  background-color: color-mix(in srgb, var(--sr-done) 78%, black);
+  border-color: var(--sr-check);
+  background-color: var(--sr-check);
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M2.5 6.2 4.8 8.5 9.5 3.8'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: center;
-  /* 15px＝框內側可用空間（17px 邊框盒 － 1px 邊框×2），維持打勾圖示貼滿內緣的既有比例 */
-  background-size: 15px;
+  /* 14px＝框內側可用空間（17px 邊框盒 － 1.5px 邊框×2） */
+  background-size: 14px;
 }
 
-/* 已完成項目：刪除線 + 降階字色與未完成項目一眼可分；唯讀 artifact／可互動 tasks tab 一致套用，不鎖 [data-line]
+/* 已完成項目：刪除線 + 降階字色與未完成項目一眼可分；唯讀與可勾選一致套用，不鎖 [data-line]
    markdown-it-task-lists 在 tight list 把 checkbox 放成 li 的直接子節點、loose list 則多包一層 <p>，兩種結構都要涵蓋 */
 .md-body .task-list-item:has(> .task-list-item-checkbox:checked),
 .md-body .task-list-item:has(> p > .task-list-item-checkbox:checked) {
@@ -357,9 +357,8 @@
   font-size: 13px;
 }
 
-/* 拆分表狀態欄：表頭與每列都加了 .md-status-col（render.ts），不折行、置中對齊圖示 */
+/* 拆分表狀態欄：表頭與每列都加了 .md-status-col（render.ts） */
 .md-body .md-status-col {
-  text-align: center;
   white-space: nowrap;
 }
 

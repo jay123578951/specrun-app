@@ -95,7 +95,7 @@ async function listRoadmapDir(dir: string): Promise<RoadmapDirListing> {
   }
 }
 
-/** 讀不到就是那一檔讀取失敗：仍列入清單（Other 組），其他卡片不受影響 */
+/** 讀不到就是那一檔讀取失敗：仍列入清單（Other 組），其他筆不受影響 */
 async function readRoadmapFile(dir: string, name: string): Promise<RoadmapFileProbe> {
   const file = path.join(dir, name)
   const mtime = await readMtime(file)

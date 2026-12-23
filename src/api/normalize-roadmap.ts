@@ -4,7 +4,7 @@
  * 與 normalize-archived、normalize-parked 同一套分工：route／desktop 層只做 IO，
  * 規劃檔對 openspec 不可見，標題、狀態字、分組、開頭段切分、引用解析全在這裡現場算。
  * 三件事集中同一個模組：
- * - `normalizeRoadmapList`：Requirement 規劃檔清單／清單分組／清單卡片內容。
+ * - `normalizeRoadmapList`：Requirement 規劃檔清單／清單分組／規劃檔每一筆的內容。
  * - `splitRoadmapSections`：Requirement 開頭段重排／拆分與進度提前，供詳情面板使用
  *   （一次讀回全文、不開第二支詳情通道，design D1——面板直接對清單裡每一項的 `body`
  *   呼叫這支函式）。
@@ -181,7 +181,7 @@ function parseFile(fileProbe: RoadmapFileProbe): ParsedFile {
   const mtime = typeof fileProbe.mtime === 'number' && Number.isFinite(fileProbe.mtime) ? fileProbe.mtime : null
 
   if (typeof fileProbe.content !== 'string') {
-    // 單檔讀取失敗：以檔名列入 Other 組，其餘卡片正常（單筆降級，不拖垮清單）
+    // 單檔讀取失敗：以檔名列入 Other 組，其餘各筆正常（單筆降級，不拖垮清單）
     return {
       name,
       file: fileProbe.name,
@@ -316,7 +316,7 @@ function parseProgress(statusText: string): { completed: number, total: number }
   return frac ? { completed: Number(frac[1]), total: Number(frac[2]) } : null
 }
 
-/** `## 拆分與進度` 表格中「狀態」欄含 `⬅` 那一列的「範圍」欄（Requirement 清單卡片內容） */
+/** `## 拆分與進度` 表格中「狀態」欄含 `⬅` 那一列的「範圍」欄（Requirement 規劃檔每一筆的內容） */
 function extractNext(splitText: string): string | null {
   if (!splitText)
     return null
@@ -404,8 +404,8 @@ function extractRelations(leadText: string): { lead: string, relations: RoadmapR
 }
 
 /**
- * 去除行內 code 反引號與粗體記號，供卡片副行與複製標題呈現純文字
- * （Requirement 清單卡片內容、卡片的複製標題）。
+ * 去除行內 code 反引號與粗體記號，供清單第二行與複製標題呈現純文字
+ * （Requirement 規劃檔每一筆的內容）。
  */
 export function stripInlineMarkup(text: string): string {
   return text
@@ -417,7 +417,7 @@ export function stripInlineMarkup(text: string): string {
 
 /**
  * 「屬於」欄中第一個對得到本次清單內規劃檔的 `*.md` 引用，回傳其父項標題
- * （Requirement 清單卡片內容）。掃過該行所有行內 code，依序取第一個符合規則 1 形狀
+ * （Requirement 規劃檔每一筆的內容）。掃過該行所有行內 code，依序取第一個符合規則 1 形狀
  * 且存在的——不是單純取整行第一個反引號片段，行內可能還夾雜其他非 `.md` 的 code。
  */
 function resolvePartOf(

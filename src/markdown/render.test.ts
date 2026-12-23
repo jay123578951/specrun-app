@@ -202,3 +202,62 @@ describe('roadmap 選項：不傳時的相容性（3.1 硬要求）', () => {
     expect(html).toContain('✅')
   })
 })
+
+describe('itemName：重複的標題不顯示', () => {
+  const heading = async (source: string, itemName: string) => {
+    const html = await renderMarkdown(source, { itemName })
+    expect(html).toContain('<p>內文</p>')
+    return /<h1>(.*?)<\/h1>/.exec(html)?.[1] ?? null
+  }
+
+  it.each([
+    ['只有檔案種類', '# Design', 'add-thing'],
+    ['名稱加種類', '# change-list Specification', 'change-list'],
+    ['只有名稱', '# change-list', 'change-list'],
+    ['種類加冒號與名稱', '# Proposal: `change-list`', 'change-list'],
+    ['兩個種類', '# Spec Delta', 'change-list'],
+    ['中文名稱加全形標點', '# 重新設計清單：TASKS', '重新設計清單'],
+    ['名稱含正規表示式符號', '# a.b(c) Design', 'a.b(c)'],
+    ['底線寫法的一級標題', 'Design\n===', 'add-thing'],
+  ])('%s：不顯示', async (_, title, name) => {
+    expect(await heading(`${title}\n\n內文`, name)).toBeNull()
+  })
+
+  it.each([
+    ['有自己的標題', '# 重新設計清單', 'add-thing', '重新設計清單'],
+    ['種類之外還有別的字', '# Design notes', 'add-thing', 'Design notes'],
+    ['別的字裡剛好含有種類', '# Designer', 'add-thing', 'Designer'],
+    ['別的字裡剛好含有名稱', '# list', 'li', 'list'],
+    ['名稱裡的特殊符號不當萬用字元', '# axb', 'a.b', 'axb'],
+  ])('%s：照常顯示', async (_, title, name, shown) => {
+    expect(await heading(`${title}\n\n內文`, name)).toBe(shown)
+  })
+
+  it('只略過第一個：不在開頭的一級標題與二級標題照常顯示', async () => {
+    expect(await heading('內文\n\n# Design', 'a')).toBe('Design')
+    expect(await renderMarkdown('## Tasks', { itemName: 'a' })).toContain('<h2>Tasks</h2>')
+  })
+
+  it('四頁共用：roadmap 選項與 itemName 一起傳時，標題略過、引用連結照常', async () => {
+    const html = await renderMarkdown('# Proposal\n\n`other`', {
+      itemName: 'add-thing',
+      roadmap: { resolveRef: () => ({ kind: 'spec', target: 'other' }) },
+    })
+    expect(html).not.toContain('<h1>')
+    expect(html).toContain('data-ref-target="other"')
+  })
+
+  it('沒有傳 itemName 時照常顯示', async () => {
+    expect(await renderMarkdown('# Design')).toContain('<h1>Design</h1>')
+  })
+
+  it('略過 # Tasks 之後，每一項任務對應的行號不變', async () => {
+    const source = '# Tasks\n\n## 1. 群組\n\n- [ ] 第一項\n- [x] 第二項\n'
+    const lines = (html: string) => [...html.matchAll(/data-line="(\d+)"/g)].map(match => Number(match[1]))
+
+    const html = await renderMarkdown(source, { interactive: true, itemName: 'add-thing' })
+    expect(html).not.toContain('<h1>')
+    expect(lines(html)).toEqual([4, 5])
+    expect(source.split('\n')[lines(html)[0]!]).toBe('- [ ] 第一項')
+  })
+})

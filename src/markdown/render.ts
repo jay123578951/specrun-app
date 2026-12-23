@@ -87,13 +87,30 @@ export interface RenderOptions {
   interactive?: boolean
   /** roadmap 面板專用：引用連結解析與拆分表圖示；不傳時輸出與現況逐字相同（3.1 硬要求） */
   roadmap?: RoadmapRenderOptions
+  itemName?: string
 }
 
 export async function renderMarkdown(source: string, options: RenderOptions = {}): Promise<string> {
   const md = await getMarkdownIt(options.interactive === true)
-  return md.render(source, options.roadmap
+  const env = options.roadmap
     ? { resolveRoadmapRef: options.roadmap.resolveRef, roadmapSplitTable: options.roadmap.splitTable === true }
-    : {})
+    : {}
+  const tokens = md.parse(source, env)
+  if (options.itemName !== undefined && startsWithRepeatedTitle(tokens, options.itemName))
+    tokens.splice(0, 3)
+  return md.renderer.render(tokens, md.options, env)
+}
+
+const FILE_KINDS = ['proposal', 'design', 'tasks', 'specs', 'spec', 'delta', 'specification']
+
+function startsWithRepeatedTitle(tokens: Token[], itemName: string): boolean {
+  const [open, inline] = tokens
+  if (open?.type !== 'heading_open' || open.tag !== 'h1')
+    return false
+
+  const words = [itemName.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), ...FILE_KINDS].filter(Boolean)
+  const repeated = new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{N}])`, 'giu')
+  return inline!.content.replace(repeated, '').replace(/[\s\p{P}`]/gu, '') === ''
 }
 
 const CHECKBOX_PREFIX = '<input class="task-list-item-checkbox"'

@@ -8,9 +8,9 @@ import { useRoadmapStore } from '../stores/roadmap'
 import RoadmapPanel from './RoadmapPanel.vue'
 
 /**
- * 詳情 slideover（Requirement 詳情 header、開頭段重排、拆分與進度提前與狀態圖示、引用連結）。
+ * 規劃檔的詳情（Requirement 規劃檔詳情的狀態列、開頭段重排、拆分與進度提前與狀態圖示、引用連結）。
  * 直接掛載真實元件＋真實 pinia store／真實 MarkdownView，只在邊界 mock `gateway.listRoadmap`
- * （刷新控制才會用到）。
+ * （背景重新載入才會用到）。
  */
 
 const gateway = vi.hoisted(() => ({
@@ -77,33 +77,35 @@ describe('roadmapPanel header', () => {
     expect(code.text()).toBe('00-執行順序.md')
   })
 
-  it('進行中（In progress）：header 顯示進度條與 N/M', () => {
-    const { wrapper } = openPanel([
-      item('a.md', 'in-progress', { progress: { completed: 1, total: 4 } }),
-    ], 'a.md')
-
-    expect(wrapper.get('header').text()).toContain('1/4')
+  const status = (wrapper: ReturnType<typeof openPanel>['wrapper']) => wrapper.get('[data-status]')
+  const texts = (wrapper: ReturnType<typeof openPanel>['wrapper']) => [...status(wrapper).element.children].map((el) => {
+    const copy = el.cloneNode(true) as Element
+    copy.querySelector('svg')?.remove()
+    return copy.textContent!.trim()
   })
 
-  it('卡著（Blocked）：header 顯示 Blocked 標記', () => {
-    const { wrapper } = openPanel([item('a.md', 'blocked')], 'a.md')
-
-    expect(wrapper.get('header').text()).toContain('Blocked')
+  it.each([
+    ['in-progress', { progress: { completed: 1, total: 4 } }, '1 of 4 done', 'part'],
+    ['blocked', {}, 'Blocked', 'blocked'],
+    ['available', { statusText: '0/5', progress: { completed: 0, total: 5 } }, 'Available', undefined],
+    ['other', {}, 'Other', undefined],
+  ] as const)('%s：狀態列第一項與圖示', (group, extra, text, shape) => {
+    const { wrapper } = openPanel([item('a.md', group, extra)], 'a.md')
+    expect(texts(wrapper)[0]).toBe(text)
+    const icon = status(wrapper).find('svg')
+    expect(icon.exists() ? icon.attributes('data-shape') : undefined).toBe(shape)
+    if (icon.exists())
+      expect(icon.attributes('aria-hidden')).toBe('true')
   })
 
-  it('其他（Other）：header 顯示 Other 標記', () => {
-    const { wrapper } = openPanel([item('a.md', 'other')], 'a.md')
+  it('狀態列依序為狀態、part of、Updated；取不到的不顯示', () => {
+    const updatedAt = new Date('2026-09-21T14:52:00').getTime()
+    const full = openPanel([item('a.md', 'in-progress', { progress: { completed: 1, total: 4 }, partOf: '改版 `ui`', updatedAt })], 'a.md')
+    expect(texts(full.wrapper)).toEqual(['1 of 4 done', 'part of 改版 ui', 'Updated 09-21 14:52'])
+    expect(full.wrapper.text()).not.toContain('Created')
 
-    expect(wrapper.get('header').text()).toContain('Other')
-  })
-
-  it('可挑（Available）：header 不顯示任何狀態標記', () => {
-    const { wrapper } = openPanel([item('a.md', 'available', { statusText: '0/5', progress: { completed: 0, total: 5 } })], 'a.md')
-
-    const headerText = wrapper.get('header').text()
-    expect(headerText).not.toContain('Blocked')
-    expect(headerText).not.toContain('Other')
-    expect(headerText).not.toMatch(/\d\/\d/)
+    const bare = openPanel([item('a.md', 'in-progress', { updatedAt: null })], 'a.md')
+    expect(texts(bare.wrapper)).toEqual([])
   })
 
   it('顯示 Updated 加不含年份的月日時分，title 為含年份的完整時刻', () => {
@@ -129,21 +131,9 @@ describe('roadmapPanel header', () => {
     wrapper.get('button[aria-label="Copy title"]')
   })
 
-  it('刷新控制點擊呼叫 roadmap.load()，重新讀取清單', async () => {
-    gateway.listRoadmap.mockResolvedValue({
-      ok: true,
-      targetPath: '/p',
-      dirExists: true,
-      offExists: false,
-      items: [item('a.md', 'other')],
-      refs: { specs: [], changes: [], archived: [], parked: [] },
-    })
+  it('詳情沒有自己的 refresh', () => {
     const { wrapper } = openPanel([item('a.md', 'other')], 'a.md')
-
-    await wrapper.get('button[aria-label="Refresh roadmap"]').trigger('click')
-    await flushPromises()
-
-    expect(gateway.listRoadmap).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('button[aria-label*="Refresh"]').exists()).toBe(false)
   })
 
   it('不顯示檔案路徑，也沒有 tabs', () => {

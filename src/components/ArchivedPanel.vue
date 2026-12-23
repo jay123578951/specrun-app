@@ -3,14 +3,12 @@ import { computed } from 'vue'
 import { useArchivedStore } from '../stores/archived'
 import ArtifactSkeleton from './ArtifactSkeleton.vue'
 import ArtifactTabs from './ArtifactTabs.vue'
+import DetailPane from './DetailPane.vue'
 import MarkdownView from './MarkdownView.vue'
-import PanelShell from './PanelShell.vue'
 import StateNotice from './StateNotice.vue'
+import StatusIcon from './StatusIcon.vue'
 
 /**
- * archived change 的唯讀詳情：外殼走共用的 PanelShell，內容是現場列舉的 tabs
- * （頂層 artifact ＋ delta spec）。
- *
  * 唯讀是雙防線：這裡的 MarkdownView 一律不開 interactive，
  * 加上 archived store 根本沒有寫入面——checkbox 點了不會有任何事發生。
  */
@@ -24,67 +22,40 @@ const noFiles = computed(() =>
 </script>
 
 <template>
-  <PanelShell
+  <DetailPane
     collapse-label="archived change"
     :identity-key="archived.openDir ?? ''"
     :content-key="archived.currentTab ?? ''"
+    :name="archived.openName"
+    copy-label="change name"
+    :stale="archived.staleWarning"
     @collapse="archived.close()"
   >
-    <template #actions>
-      <button
-        type="button"
-        class="icon-btn"
-        :disabled="archived.contentRefreshing"
-        :aria-busy="archived.contentRefreshing"
-        aria-label="Refresh archived change"
-        title="Refresh archived change"
-        @click="archived.refreshContent()"
-      >
-        <span
-          class="i-lucide-refresh-cw h-4 w-4"
-          :class="{ 'animate-spin': archived.contentRefreshing }"
-          aria-hidden="true"
-        />
-      </button>
-    </template>
-
-    <template #header>
-      <!-- 上下留白與 ArtifactPanel 的頭部同構，pb 必須同值（抵消 h-12 tabs 自帶的 ~10.6px 上方空白） -->
-      <div class="flex items-center gap-3 pb-[2px] pt-4.5">
-        <h2 class="truncate text-ui-lg text-text font-medium" :title="archived.openDir ?? ''">
-          {{ archived.openName }}
-        </h2>
-
-        <!-- 唯讀不是壞掉：講清楚「這是歸檔後的樣貌」比讓人納悶 checkbox 為何點不動好 -->
-        <span
-          class="shrink-0 flex items-center gap-1.5 rounded-full bg-control px-2 py-0.5 text-ui-xs text-text-2"
-        >
-          <span class="i-lucide-archive h-3 w-3" aria-hidden="true" />
-          Archived · read-only
-        </span>
-      </div>
-
-      <!-- tabs 是現場列舉的結果（proposal → design → delta specs → tasks → 其他）。
-           標記與選中指示與 change 詳情面板共用同一份 ArtifactTabs，行為不會兩處分歧 -->
+    <template v-if="archived.artifacts.length" #tabs>
       <ArtifactTabs
-        v-if="archived.artifacts.length"
         :items="archived.artifacts"
         :current="archived.currentTab"
-        :identity="archived.openDir"
         id-prefix="archived-"
         @select="archived.selectTab($event)"
       />
-      <!-- 沒有 tabs（載入中／失敗）時撐住同高度，頭部不會先塌一截再彈回來 -->
-      <div v-else class="h-12" aria-hidden="true" />
     </template>
 
-    <!-- 主動刷新是「我要等新資料」的明示：清空面板、大膽用 skeleton 回饋 -->
-    <ArtifactSkeleton v-if="archived.contentRefreshing" />
+    <template #status>
+      <span v-if="archived.openItem && archived.openItem.totalTasks > 0" class="flex items-center gap-[8px] text-text-2">
+        <StatusIcon
+          class="h-[16px] w-[16px]"
+          kind="archived"
+          :completed="archived.openItem.completedTasks"
+          :total="archived.openItem.totalTasks"
+        />
+        {{ archived.openItem.completedTasks }} of {{ archived.openItem.totalTasks }} tasks done
+      </span>
+      <time v-if="archived.openItem?.archivedAt" :datetime="archived.openItem.archivedAt">
+        Archived {{ archived.openItem.archivedAt }}
+      </time>
+    </template>
 
-    <!-- 冷路徑：不用 skeleton，只留一行安靜的提示，資料回來就換上 -->
-    <p v-else-if="archived.loading" class="text-ui-sm text-text-3">
-      Loading…
-    </p>
+    <ArtifactSkeleton v-if="archived.loading" />
 
     <StateNotice
       v-else-if="archived.contentError"
@@ -119,7 +90,8 @@ const noFiles = computed(() =>
         v-for="file in archived.currentArtifact.files"
         :key="file.path"
         :source="file.content"
+        :item-name="archived.openName"
       />
     </div>
-  </PanelShell>
+  </DetailPane>
 </template>

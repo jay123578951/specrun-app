@@ -6,7 +6,7 @@ export interface InlineCodeSegment {
 
 /**
  * 把只可能含反引號行內 code 的標題拆成文字／code 片段（RoadmapSummary.title、
- * 詳情面板標題——Requirement 規劃檔清單、清單卡片內容、詳情 header）。
+ * 詳情面板標題——Requirement 規劃檔清單、規劃檔每一筆的內容、規劃檔的詳情）。
  * 不走 markdown-it：標題只有這一種語法，且模板端要用真正的 Vue 節點渲染
  * （非 v-html），才能沿用 UnoCSS utility 而不必另開一份 CSS。
  */

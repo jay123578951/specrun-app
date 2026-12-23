@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { useProjectsStore } from '../stores/projects'
+import { useViewStore } from '../stores/view'
 import ProjectSwitcher from './ProjectSwitcher.vue'
 
 enableAutoUnmount(afterEach)
@@ -306,6 +307,113 @@ describe('projectSwitcher 滑鼠拖曳', () => {
     expect(lis[1].attributes('style')).toContain('translateY(-34px)')
     await pointer(lis[1], 'pointerup', 0)
     expect(reorder).toHaveBeenCalledWith(paths('B', 'A'))
+  })
+
+  describe('拖曳專案時四頁跟著走', () => {
+    function tallLayout(wrapper: ReturnType<typeof setup>['wrapper']) {
+      let top = 0
+      for (const li of wrapper.findAll('li')) {
+        const box = { top, height: li.find('[data-pages]').exists() ? 190 : 36 }
+        li.element.getBoundingClientRect = () => ({ ...box, bottom: box.top + box.height }) as DOMRect
+        li.element.setPointerCapture = vi.fn()
+        li.element.releasePointerCapture = vi.fn()
+        top += box.height + 2
+      }
+    }
+
+    it('把目前專案拖到最下面：四頁在同一個搬動的項目裡，順序變成 B、C、A', async () => {
+      const { reorder, wrapper } = setup([entry('A'), entry('B'), entry('C')])
+      tallLayout(wrapper)
+      const lis = wrapper.findAll('li')
+      expect(lis[0].find('[data-pages]').exists()).toBe(true)
+      await pointer(lis[0], 'pointerdown', 10)
+      await pointer(lis[0], 'pointermove', 500)
+      expect(lis[0].attributes('style')).toContain('translateY(76px)')
+      expect(lis[1].attributes('style')).toContain('translateY(-192px)')
+      await pointer(lis[0], 'pointerup', 500)
+      expect(reorder).toHaveBeenCalledWith(paths('B', 'C', 'A'))
+    })
+
+    it('目前專案往下移過一個鄰居，落在第二格；從最下面拖到最上面也可以', async () => {
+      const down = setup([entry('A'), entry('B'), entry('C')])
+      tallLayout(down.wrapper)
+      const first = down.wrapper.findAll('li')[0]
+      await pointer(first, 'pointerdown', 10)
+      await pointer(first, 'pointermove', 50)
+      await pointer(first, 'pointerup', 50)
+      expect(down.reorder).toHaveBeenCalledWith(paths('B', 'A', 'C'))
+      down.wrapper.unmount()
+
+      const up = setup([entry('B'), entry('C'), entry('A')])
+      tallLayout(up.wrapper)
+      const last = up.wrapper.findAll('li')[2]
+      await pointer(last, 'pointerdown', 90)
+      await pointer(last, 'pointermove', -200)
+      await pointer(last, 'pointerup', -200)
+      expect(up.reorder).toHaveBeenCalledWith(paths('A', 'B', 'C'))
+    })
+
+    it('別的專案拖到目前專案上方：目前專案整組讓位，四頁仍在它裡面', async () => {
+      const { reorder, wrapper } = setup([entry('A'), entry('B')])
+      tallLayout(wrapper)
+      const lis = wrapper.findAll('li')
+      await pointer(lis[1], 'pointerdown', 200)
+      await pointer(lis[1], 'pointermove', 60)
+      expect(lis[0].attributes('style')).toContain('translateY(38px)')
+      await pointer(lis[1], 'pointerup', 60)
+      expect(reorder).toHaveBeenCalledWith(paths('B', 'A'))
+    })
+
+    it('別的專案由上往下越過目前專案：不會落在目前專案與四頁之間，要越過整組', async () => {
+      const short = setup([entry('B'), entry('A'), entry('C')])
+      tallLayout(short.wrapper)
+      const b = short.wrapper.findAll('li')[0]
+      await pointer(b, 'pointerdown', 10)
+      await pointer(b, 'pointermove', 100)
+      expect(short.wrapper.findAll('li')[1].attributes('style')).toBeUndefined()
+      await pointer(b, 'pointerup', 100)
+      expect(short.reorder).not.toHaveBeenCalled()
+      short.wrapper.unmount()
+
+      const past = setup([entry('B'), entry('A'), entry('C')])
+      tallLayout(past.wrapper)
+      const dragged = past.wrapper.findAll('li')[0]
+      await pointer(dragged, 'pointerdown', 10)
+      await pointer(dragged, 'pointermove', 202)
+      expect(past.wrapper.findAll('li')[1].attributes('style')).toContain('translateY(-38px)')
+      await pointer(dragged, 'pointerup', 202)
+      expect(past.reorder).toHaveBeenCalledWith(paths('A', 'B', 'C'))
+    })
+
+    it('從四頁按住上下移動不會拖曳，放開後那一頁照常打開', async () => {
+      const { reorder, wrapper } = setup([entry('A'), entry('B')])
+      tallLayout(wrapper)
+      const li = wrapper.findAll('li')[0]
+      const specs = li.findAll('[data-pages] button')[1]
+      await fire(specs.element, 'pointerdown', 80)
+      await fire(specs.element, 'pointermove', 200)
+      expect(li.attributes('style')).toBeUndefined()
+      await fire(specs.element, 'pointerup', 200)
+      expect(reorder).not.toHaveBeenCalled()
+      await specs.trigger('click')
+      expect(useViewStore().currentView).toBe('specs')
+    })
+
+    it('alt+↓ 移動目前專案時四頁跟著，移除確認展開時四頁照常顯示', async () => {
+      const { store, reorder, wrapper } = setup([entry('A'), entry('B')])
+      reorder.mockImplementation(async (order) => {
+        store.projects = order.map(path => store.projects.find(each => each.path === path)!)
+      })
+      await key(wrapper, 'A', 'ArrowDown')
+      await nextTick()
+      const lis = wrapper.findAll('li')
+      expect(lis.map(li => li.attributes('data-project-path'))).toEqual(paths('B', 'A'))
+      expect(lis.map(li => li.find('[data-pages]').exists())).toEqual([false, true])
+
+      await lis[1].get('[data-remove]').trigger('click')
+      expect(lis[1].text()).toContain('Nothing on disk is deleted')
+      expect(lis[1].findAll('[data-pages] button')).toHaveLength(4)
+    })
   })
 
   it('busy 時不能拖', async () => {

@@ -3,6 +3,7 @@ import type { ProjectEntry } from '../api'
 import { computed, nextTick, ref } from 'vue'
 import { useProjectsStore } from '../stores/projects'
 import { useViewStore } from '../stores/view'
+import PageNav from './PageNav.vue'
 
 /**
  * 側欄的專案清單：全展開直接點擊切換、hover ✕ 移除、
@@ -42,6 +43,10 @@ const listRef = ref<HTMLElement | null>(null)
 const sortablePaths = computed(() => projects.projects.filter(each => !each.temporary).map(each => each.path))
 
 const canReorder = computed(() => !projects.busy && (showAll.value || !collapsible.value))
+
+function badgeOf(project: ProjectEntry): number | null {
+  return project.current ? null : project.badge
+}
 
 function reorderHint(project: ProjectEntry): string {
   return canReorder.value && !project.temporary
@@ -99,7 +104,7 @@ function onItemPointerDown(event: PointerEvent, project: ProjectEntry): void {
   swallowClick = false
   if (event.button !== 0 || !canReorder.value || project.temporary || confirming.value === project.path)
     return
-  if ((event.target as HTMLElement).closest('[data-remove]'))
+  if ((event.target as HTMLElement).closest('[data-remove], [data-pages]'))
     return
 
   drag.value = { pointerId: event.pointerId, startY: event.clientY, active: false, path: project.path, rows: [], from: -1, offset: 0, to: -1, step: 0 }
@@ -148,10 +153,14 @@ function onListPointerMove(event: PointerEvent): void {
   const last = state.rows[state.rows.length - 1]
   state.offset = Math.min(Math.max(dy, first.top - self.top), last.top + last.height - self.top - self.height)
 
-  const center = self.top + self.height / 2 + state.offset
+  const top = self.top + state.offset
+  const bottom = top + self.height
+  const center = top + self.height / 2
   state.to = state.rows.filter((each, index) => {
     const mid = each.top + each.height / 2
-    return index < state.from ? mid < center : index > state.from && mid <= center
+    return index < state.from
+      ? mid < center && each.top < top
+      : index > state.from && (mid <= center || each.top + each.height <= bottom)
   }).length
 }
 
@@ -230,22 +239,21 @@ async function confirmRemove(path: string): Promise<void> {
 </script>
 
 <template>
-  <!-- 佔滿品牌列與 Settings 之間：清單段自己捲，Add project 留在捲動範圍外、貼底 -->
   <div class="min-h-0 flex flex-1 flex-col">
-    <!-- 清單長到擠壓側欄其他段時自己捲，不把 Add project／Settings 推出畫面 -->
-    <nav class="min-h-0 overflow-y-auto px-3 pt-4" aria-label="Projects">
-      <p class="px-2.5 text-ui-xs text-text-3 uppercase tracking-wider">
-        Projects
-      </p>
+    <p class="shrink-0 px-[18px] pb-[2px] pt-[4px] text-ui-sm text-text-3 font-medium leading-[1.5]">
+      Projects
+    </p>
 
+    <!-- 清單長到擠壓側欄其他段時自己捲，不把 Add project／Settings 推出畫面 -->
+    <nav class="min-h-0 overflow-y-auto px-[10px] py-[4px]" aria-label="Projects">
       <!-- 空清單：側欄只留一句與底下的 Add 入口，主區負責完整引導 -->
-      <p v-if="projects.loaded && !projects.projects.length" class="mt-2 px-2.5 text-ui-sm text-text-3">
+      <p v-if="projects.loaded && !projects.projects.length" class="px-[8px] text-ui-sm text-text-3">
         No projects yet.
       </p>
 
       <ul
         ref="listRef"
-        class="mt-2 space-y-1"
+        class="flex flex-col gap-[2px]"
         :class="dragging ? 'cursor-grabbing select-none' : ''"
         @pointermove="onListPointerMove"
         @pointerup="onListPointerUp"
@@ -255,7 +263,7 @@ async function confirmRemove(path: string): Promise<void> {
         <li
           v-for="project in visible"
           :key="project.path"
-          class="group relative"
+          class="relative"
           :class="dragging ? (drag?.path === project.path ? 'z-1' : 'reorder-shift') : ''"
           :style="rowStyle(project.path)"
           :data-project-path="project.path"
@@ -280,13 +288,11 @@ async function confirmRemove(path: string): Promise<void> {
             </div>
           </div>
 
-          <template v-else>
+          <div v-else class="group relative">
             <button
               type="button"
-              class="project-item"
-              :class="project.current
-                ? 'bg-surface-hover text-text hover:bg-surface-hover'
-                : 'text-text-2 hover:text-text'"
+              class="side-action"
+              :class="project.current ? '!text-text font-semibold' : ''"
               :aria-current="project.current ? 'true' : undefined"
               :disabled="projects.busy && !project.current"
               :title="reorderHint(project)"
@@ -294,44 +300,41 @@ async function confirmRemove(path: string): Promise<void> {
               @click="openProject(project.path)"
               @keydown="onProjectKeydown($event, project)"
             >
-              <!-- 與 Specs／Archived 同尺寸的 icon，整排側欄文字才對得齊；current 換成
-                 開著的資料夾，位置指示不必再靠一個獨立的小圓點 -->
               <span
-                class="h-4 w-4 shrink-0"
+                class="h-[16px] w-[16px] shrink-0"
                 :class="project.current ? 'i-lucide-folder-open' : 'i-lucide-folder'"
                 aria-hidden="true"
               />
-              <span class="min-w-0 flex-1 truncate text-ui-base font-medium">{{ project.name }}</span>
+              <span class="min-w-0 flex-1 truncate">{{ project.name }}</span>
 
               <!-- 暫時項（env／cwd 決定、未寫入設定）要看得出來，否則使用者會以為它已被記住。
                  與 badge 一起在 hover 時淡出，把右側讓給 ✕ -->
               <span
                 v-if="project.temporary"
-                class="shrink-0 text-ui-xs text-text-3 transition-opacity duration-150 ease-[var(--sr-ease-out)] group-hover:opacity-0"
+                class="shrink-0 text-ui-xs text-text-3 font-normal transition-opacity duration-150 ease-[var(--sr-ease-out)] group-hover:opacity-0"
                 title="Not saved to your project list"
               >temp</span>
 
               <span
-                v-if="project.badge !== null"
-                class="shrink-0 rounded-full bg-control px-1.5 text-ui-xs tabular-nums transition-opacity duration-150 ease-[var(--sr-ease-out)] group-hover:opacity-0"
-                :class="project.current ? '' : 'text-text-3'"
-              >{{ project.badge }}</span>
+                v-if="badgeOf(project) !== null"
+                class="shrink-0 text-ui-tag tabular-nums transition-opacity duration-150 ease-[var(--sr-ease-out)] group-hover:opacity-0"
+              >{{ badgeOf(project) }}</span>
 
               <!-- 右側空無一物的專案照樣要預留 ✕ 的位置，否則只有它的名稱會被 ✕ 蓋掉尾巴——
                  遮擋只該發生在本來就被 badge 佔走的那一格 -->
-              <span v-if="project.badge === null && !project.temporary" class="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span v-if="badgeOf(project) === null && !project.temporary" class="h-[20px] w-[20px] shrink-0" aria-hidden="true" />
             </button>
 
             <!-- 移除入口：hover 時就地取代右側的 temp／badge。不外擴點擊面積、也不撐寬，整顆
-               落在 badge 原本佔的那一格內，長專案名不會因此被多遮一個字。right-2.5 是對齊
-               project-item 的水平 padding——badge 走 flex 流、✕ 走絕對定位，右緣要自己對上。
+               落在 badge 原本佔的那一格內，長專案名不會因此被多遮一個字。right 是對齊
+               side-action 的水平 padding——badge 走 flex 流、✕ 走絕對定位，右緣要自己對上。
                底色不透明是為了鍵盤 focus 這條路——那時列沒有 hover、下層 badge 還在，半透明
                會疊字。移上去與按下只把中性灰底提亮、字轉亮：紅色留給確認框裡的移除鈕 -->
             <button
               v-if="!dragging"
               type="button"
               data-remove
-              class="absolute right-2.5 top-1/2 h-5 w-5 flex items-center justify-center rounded bg-line text-text-2 opacity-0 transition-[opacity,color,background-color] duration-150 ease-[var(--sr-ease-out)] -translate-y-1/2 hover:bg-[color-mix(in_srgb,var(--sr-text)_15%,var(--sr-line))] hover:text-text active:bg-[color-mix(in_srgb,var(--sr-text)_25%,var(--sr-line))] group-hover:opacity-100 disabled:cursor-not-allowed focus-visible:opacity-100 kbd-focus"
+              class="absolute right-[10px] top-1/2 h-[20px] w-[20px] flex items-center justify-center rounded bg-line text-text-2 opacity-0 transition-[opacity,color,background-color] duration-150 ease-[var(--sr-ease-out)] -translate-y-1/2 hover:bg-[color-mix(in_srgb,var(--sr-text)_15%,var(--sr-line))] hover:text-text active:bg-[color-mix(in_srgb,var(--sr-text)_25%,var(--sr-line))] group-hover:opacity-100 disabled:cursor-not-allowed focus-visible:opacity-100 kbd-focus"
               :disabled="projects.busy"
               :aria-label="`Remove ${project.name} from the list`"
               :title="`Remove ${project.name} from the list`"
@@ -339,31 +342,32 @@ async function confirmRemove(path: string): Promise<void> {
             >
               <span class="i-lucide-x h-3.5 w-3.5" aria-hidden="true" />
             </button>
-          </template>
+          </div>
+
+          <PageNav v-if="project.current" data-pages class="pb-[9px] pt-[2px]" />
         </li>
       </ul>
 
-      <!-- 讀成清單的尾巴而不是另一個專案：小字、淡色、無 icon，pl-9 對齊專案名
-         （project-item 的 px-2.5 ＋ icon 4 ＋ gap 2.5） -->
+      <!-- 讀成清單的尾巴而不是另一個專案：小字、淡色、無 icon，左緣對齊專案名
+         （side-action 的 10 ＋ 圖示 16 ＋ 間距 10） -->
       <button
         v-if="collapsible"
         type="button"
-        class="mt-0.5 rounded py-1 pl-9 pr-2.5 text-ui-sm text-text-3 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:text-text active:text-text-2 kbd-focus"
+        class="mt-0.5 rounded py-1 pl-[36px] pr-[10px] text-ui-sm text-text-3 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:text-text active:text-text-2 kbd-focus"
         @click="showAll = !showAll"
       >
         {{ showAll ? 'Show less' : `Show ${projects.projects.length - visible.length} more` }}
       </button>
     </nav>
 
-    <!-- 虛線框標出「這是動作，不是清單裡的一項」；mt-auto 讓它不論清單長短都貼在 Settings 上方 -->
-    <div class="mt-auto px-3 pb-3 pt-2">
+    <div class="mt-auto shrink-0 px-[10px] pt-[8px]">
       <button
         type="button"
-        class="side-action border border-text-3/50 border-dashed"
+        class="side-action"
         :disabled="projects.busy || projects.picking"
         @click="startAdd()"
       >
-        <span class="i-lucide-plus h-4 w-4" aria-hidden="true" />
+        <span class="i-lucide-plus h-[16px] w-[16px] shrink-0" aria-hidden="true" />
         Add project
       </button>
     </div>

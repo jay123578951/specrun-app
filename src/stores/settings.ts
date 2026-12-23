@@ -10,7 +10,7 @@ import { useViewStore } from './view'
 
 /**
  * Settings 覆蓋層的狀態源。Settings 是疊在任何頁之上的 modal，
- * 不進 `AppView` 聯集、不佔 App.vue 的面板槽——因此這裡只管自己，
+ * 不進 `AppView` 聯集、不佔 App.vue 並排的兩塊面板——因此這裡只管自己，
  * 開關與主區的導覽狀態零耦合。
  */
 

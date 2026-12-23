@@ -142,7 +142,7 @@ describe('roadmap store', () => {
     expect(store.targetPath).toBe('/p')
   })
 
-  it('load()：讀取失敗清空清單並記錄錯誤，開著的面板也隨之關閉', async () => {
+  it('load()：讀取失敗清空清單並記錄錯誤，開著的詳情留著舊內容並標示沒有更新；之後成功就換成新內容', async () => {
     serverSays([item('a.md', 'available')])
     const store = useRoadmapStore()
     await store.enter()
@@ -156,7 +156,27 @@ describe('roadmap store', () => {
     expect(store.listError).toEqual(error)
     expect(store.dirExists).toBe(false)
     expect(store.offExists).toBe(false)
+    expect(store.openItem?.file).toBe('a.md')
+    expect(store.staleWarning).toBe(true)
+
+    serverSays([item('a.md', 'available', { body: '新內容' })])
+    await store.load()
+    expect(store.openItem?.body).toBe('新內容')
+    expect(store.staleWarning).toBe(false)
+  })
+
+  it('讀取失敗後留著的詳情，在下一次成功而檔案已不在時收合', async () => {
+    serverSays([item('a.md', 'available')])
+    const store = useRoadmapStore()
+    await store.enter()
+    store.openFile('a.md')
+    gateway.listRoadmap.mockResolvedValueOnce({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'boom' } })
+    await store.load()
+
+    serverSays([])
+    await store.load()
     expect(store.isOpen).toBe(false)
+    expect(store.openItem).toBeNull()
   })
 
   it('刷新後開著的規劃檔仍在新清單：面板維持開啟，內容原地更新（Requirement 詳情 header 刷新控制）', async () => {

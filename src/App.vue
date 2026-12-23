@@ -30,31 +30,12 @@ const roadmap = useRoadmapStore()
 const view = useViewStore()
 const settings = useSettingsStore()
 
-/**
- * 面板左側露出的清單寬度：足夠讀出卡片名稱左段（mono 字體、靠左），
- * 右半的數字與時間被蓋住是接受的取捨——露出區的角色是「辨識＋切換」。
- */
-const REVEAL_WIDTH = 320
-
-/** 極窄視窗的防線：面板窄到這裡就換露出區讓位（桌面 App 形態，不做響應式斷點） */
-const PANEL_MIN_WIDTH = 420
-
-/**
- * 四頁的 slideover 共用同一組進出場值，換頁時面板的動作看起來才是同一個東西。
- *
- * 全幅純位移的 drawer 式滑入滑出：fade 曾以「短位移＋淡入淡出」兩種配方（同拍、解耦）
- * 進過場，兩輪驗收都是 fade 的存在感蓋過移動，整組移除。也不回舊版
- * 220ms／--sr-ease-out——那是高速掃過的元兇；時長放慢到 300／220ms、曲線換
- * --sr-ease-drawer 壓低初速。opacity-0 是幽靈值：正常模式 1ms 內
- * 結束、不可感知，只為 reduced motion 的淡入淡出降級存在。
- * 時值與曲線住在 interactions.css 的 .panel-reveal-*（per-property 時值 utility 組不出）。
- */
-const PANEL_MOTION = {
-  'enter-active-class': 'panel-reveal-enter sr-motion',
-  'enter-from-class': 'translate-x-full opacity-0',
-  'leave-active-class': 'panel-reveal-leave sr-motion',
-  'leave-to-class': 'translate-x-full opacity-0',
+const DETAIL_MOTION = {
+  'enter-active-class': 'detail-enter sr-motion',
+  'enter-from-class': 'translate-x-[24px] opacity-0',
 } as const
+
+const DETAIL = 'w-[calc(100%-min(320px,40%)-8px)] shrink-0'
 
 const main = ref<HTMLElement>()
 
@@ -120,12 +101,18 @@ function move(step: number): void {
     return
   }
 
-  const names = store.changes.map(change => change.name)
-  const current = names.indexOf(detail.changeName ?? '')
+  const rows = [
+    ...store.visibleChanges.map(change => ({ name: change.name, parked: false })),
+    ...store.visibleParked.map(change => ({ name: change.name, parked: true })),
+  ]
+  let current = rows.findIndex(row => row.name === detail.changeName && row.parked === detail.isParked)
+  if (current === -1)
+    current = rows.findIndex(row => row.name === detail.changeName)
   // 找不到當前項（剛被 archive）時從頭進入，而不是原地卡住
-  const next = names[current === -1 ? 0 : Math.min(names.length - 1, Math.max(0, current + step))]
-  if (next && next !== detail.changeName)
-    detail.show(next)
+  const target = current === -1 ? 0 : Math.min(rows.length - 1, Math.max(0, current + step))
+  const next = rows[target]
+  if (next && target !== current)
+    detail.show(next.name, next.parked)
 }
 
 /** ↑↓ 切換與 Esc 收合只在面板開啟期間成立；清單狀態下鍵盤不搶任何行為 */
@@ -133,10 +120,6 @@ function onKeydown(event: KeyboardEvent): void {
   // Settings 開啟時整個讓位：Esc 只由 modal 自己處理，
   // 否則背後剛好開著詳情時 Esc 會穿透把它關掉。不做堆疊式依序關閉——只有這一層 modal
   if (settings.isOpen)
-    return
-  // 頁切換下拉展開時同樣整個讓位：↑↓ 歸下拉的四項，
-  // Esc 只收下拉、不穿透關掉背後的詳情。與上面的 Settings 是同一種形狀，不做堆疊
-  if (view.menuOpen)
     return
   if (!panelOpen.value || event.metaKey || event.ctrlKey || event.altKey)
     return
@@ -163,67 +146,49 @@ function onKeydown(event: KeyboardEvent): void {
   move(event.key === 'ArrowDown' ? 1 : -1)
 }
 
-// 鍵盤切到捲動範圍外的項目時把它帶進視野；點擊切換不需要（本來就看得到）
-watch(() => [detail.changeName, specs.openId, archived.openDir, roadmap.openFileName], async () => {
+function removeAtOnce(_: Element, done: () => void): void {
+  done()
+}
+
+function isPartlyVisible(row: Element): boolean {
+  const pane = row.closest('main')!.lastElementChild!.getBoundingClientRect()
+  const box = row.getBoundingClientRect()
+  return box.bottom > pane.top && box.top < pane.bottom
+}
+
+watch(() => [detail.changeName && `${detail.isParked}/${detail.changeName}`, specs.openId, archived.openDir, roadmap.openFileName], async (_, previous) => {
   await nextTick()
-  main.value?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+  const row = main.value?.querySelector('[aria-current="true"]')
+  const justOpened = previous.every(key => key === null)
+  if (row && !(justOpened && isPartlyVisible(row)))
+    row.scrollIntoView({ block: 'nearest' })
 })
 </script>
 
 <template>
-  <div class="grid grid-cols-[224px_1fr] h-screen">
+  <div class="grid grid-cols-[224px_1fr] h-screen" data-tauri-drag-region>
     <AppSidebar />
 
-    <!-- 清單是常駐層、詳情是覆蓋層：面板以容器內絕對定位蓋上來（不蓋 sidebar），
-         清單本身不變形也不移位，所以只有面板需要進出場動畫 -->
-    <div ref="main" class="relative my-[8px] mr-[8px] min-w-0 overflow-hidden rounded-lg bg-panel">
-      <ChangeList v-if="onChanges" />
-      <SpecsView v-else-if="onSpecs" />
-      <ArchivedView v-else-if="onArchived" />
-      <RoadmapView v-else />
+    <div ref="main" class="my-[8px] mr-[8px] min-h-0 min-w-0 flex gap-[8px] overflow-clip" data-tauri-drag-region>
+      <div
+        class="min-w-0 shrink-0 transition-[width] duration-280 ease-[var(--sr-ease-drawer)] motion-reduce:transition-none"
+        :class="panelOpen ? 'w-[min(320px,40%)]' : 'w-full'"
+      >
+        <ChangeList v-if="onChanges" />
+        <SpecsView v-else-if="onSpecs" />
+        <ArchivedView v-else-if="onArchived" />
+        <RoadmapView v-else />
+      </div>
 
-      <Transition v-bind="PANEL_MOTION">
-        <!-- 寬度三個值綁在一起走 style：面板自己的 min-w-0 會跟 utility 版打架 -->
-        <ArtifactPanel
-          v-if="onChanges && detail.isOpen"
-          class="absolute inset-y-0 right-0"
-          :style="{
-            width: `calc(100% - ${REVEAL_WIDTH}px)`,
-            minWidth: `${PANEL_MIN_WIDTH}px`,
-            maxWidth: '100%',
-          }"
-        />
-        <SpecPanel
-          v-else-if="onSpecs && specs.isOpen"
-          class="absolute inset-y-0 right-0"
-          :style="{
-            width: `calc(100% - ${REVEAL_WIDTH}px)`,
-            minWidth: `${PANEL_MIN_WIDTH}px`,
-            maxWidth: '100%',
-          }"
-        />
-        <ArchivedPanel
-          v-else-if="onArchived && archived.isOpen"
-          class="absolute inset-y-0 right-0"
-          :style="{
-            width: `calc(100% - ${REVEAL_WIDTH}px)`,
-            minWidth: `${PANEL_MIN_WIDTH}px`,
-            maxWidth: '100%',
-          }"
-        />
-        <RoadmapPanel
-          v-else-if="onRoadmap && roadmap.isOpen"
-          class="absolute inset-y-0 right-0"
-          :style="{
-            width: `calc(100% - ${REVEAL_WIDTH}px)`,
-            minWidth: `${PANEL_MIN_WIDTH}px`,
-            maxWidth: '100%',
-          }"
-        />
+      <Transition v-bind="DETAIL_MOTION" @leave="removeAtOnce">
+        <ArtifactPanel v-if="onChanges && detail.isOpen" :class="DETAIL" />
+        <SpecPanel v-else-if="onSpecs && specs.isOpen" :class="DETAIL" />
+        <ArchivedPanel v-else-if="onArchived && archived.isOpen" :class="DETAIL" />
+        <RoadmapPanel v-else-if="onRoadmap && roadmap.isOpen" :class="DETAIL" />
       </Transition>
     </div>
   </div>
-  <!-- Settings 疊在任何頁之上、與面板槽零耦合：不進上面的 v-if chain -->
+  <!-- Settings 疊在任何頁之上、與下面的詳情零耦合：不進上面的 v-if chain -->
   <SettingsModal />
   <ToastStack />
 </template>

@@ -26,12 +26,13 @@ export const useArchivedStore = defineStore('archived', () => {
   const detail = shallowRef<ChangeDetail | null>(null)
   const currentTab = ref<string | null>(null)
   const loading = ref(false)
-  /** 使用者主動刷新中：面板清空並改用 skeleton 回饋（與 change 詳情同語意） */
   const contentRefreshing = ref(false)
   const contentError = ref<GatewayError | null>(null)
+  const staleWarning = ref(false)
+  const keptItem = shallowRef<ArchivedSummary | null>(null)
 
   const isOpen = computed(() => openDir.value !== null)
-  const busy = computed(() => firstLoadPending.value || refreshing.value)
+  const busy = computed(() => firstLoadPending.value || refreshing.value || contentRefreshing.value)
   const count = computed(() => items.value.length)
   const cliUnavailable = computed(() => listError.value?.kind === 'cli-unavailable')
   const cliOutdated = computed(() => listError.value?.kind === 'cli-outdated')
@@ -39,10 +40,9 @@ export const useArchivedStore = defineStore('archived', () => {
   const currentArtifact = computed(
     () => artifacts.value.find(artifact => artifact.id === currentTab.value) ?? null,
   )
-  /** 面板標題用去前綴的顯示名，與卡片同一個字（清單還沒回來時退回目錄名） */
-  const openName = computed(() =>
-    items.value.find(item => item.dir === openDir.value)?.name ?? openDir.value ?? '',
-  )
+  const openItem = computed(() => items.value.find(item => item.dir === openDir.value) ?? keptItem.value)
+  /** 面板標題用去前綴的顯示名，與清單同一個字（清單還沒回來時退回目錄名） */
+  const openName = computed(() => openItem.value?.name ?? openDir.value ?? '')
 
   /** 清單與內容各自一組序號：兩邊的請求會同時在飛，共用會互相作廢 */
   let listSeq = 0
@@ -97,10 +97,14 @@ export const useArchivedStore = defineStore('archived', () => {
         items.value = result.items
         targetPath.value = result.targetPath
         listError.value = null
+        keptItem.value = null
+        if (openDir.value !== null && !openItem.value)
+          close()
         return true
       }
 
       // 清單是這頁的全部內容，沒有「留著舊資料只丟 toast」的餘地
+      keptItem.value = openItem.value
       items.value = []
       targetPath.value = result.targetPath || targetPath.value
       listError.value = result.error
@@ -117,6 +121,7 @@ export const useArchivedStore = defineStore('archived', () => {
   /** 開啟／原地切換：面板不留前一個 change 的內容（與 spec 詳情的冷路徑同姿態） */
   async function open(dir: string): Promise<void> {
     openDir.value = dir
+    keptItem.value = null
     detail.value = null
     await loadContent()
   }
@@ -127,16 +132,23 @@ export const useArchivedStore = defineStore('archived', () => {
       return
 
     const mine = ++contentSeq
-    loading.value = true
+    const warm = detail.value !== null
+    loading.value = !warm
     contentError.value = null
+    staleWarning.value = false
 
     const result = await gateway.getArchivedDetail(dir)
     if (mine !== contentSeq)
       return
 
     if (result.ok) {
-      detail.value = result.detail
-      currentTab.value = resolveTab(result.detail, currentTab.value)
+      if (JSON.stringify(detail.value) !== JSON.stringify(result.detail)) {
+        detail.value = result.detail
+        currentTab.value = resolveTab(result.detail, currentTab.value)
+      }
+    }
+    else if (warm) {
+      staleWarning.value = true
     }
     else {
       contentError.value = result.error
@@ -150,13 +162,17 @@ export const useArchivedStore = defineStore('archived', () => {
       return
 
     contentRefreshing.value = true
-    detail.value = null
     try {
       await loadContent()
     }
     finally {
       contentRefreshing.value = false
     }
+  }
+
+  async function refresh(): Promise<void> {
+    if (await load())
+      await refreshContent()
   }
 
   function selectTab(id: string): void {
@@ -166,8 +182,10 @@ export const useArchivedStore = defineStore('archived', () => {
   function close(): void {
     contentSeq++ // 讓飛在路上的請求作廢，免得關掉後才回來寫狀態
     openDir.value = null
+    keptItem.value = null
     detail.value = null
     contentError.value = null
+    staleWarning.value = false
     loading.value = false
     contentRefreshing.value = false
   }
@@ -192,6 +210,7 @@ export const useArchivedStore = defineStore('archived', () => {
     loading,
     contentRefreshing,
     contentError,
+    staleWarning,
     isOpen,
     busy,
     count,
@@ -199,6 +218,7 @@ export const useArchivedStore = defineStore('archived', () => {
     cliOutdated,
     artifacts,
     currentArtifact,
+    openItem,
     openName,
     enter,
     reset,
@@ -206,6 +226,7 @@ export const useArchivedStore = defineStore('archived', () => {
     open,
     loadContent,
     refreshContent,
+    refresh,
     selectTab,
     close,
     move,

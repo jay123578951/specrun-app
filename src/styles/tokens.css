@@ -7,12 +7,10 @@
  *
  * 前綴 --sr-：避開 UnoCSS Wind4 自己產生的 --colors-* / --font-* / --text-* / --radius-* 變數空間。
  *
- * Elevation 規範：層次靠底色階＋1px 邊框做，卡片與面板不用 box-shadow。
- * 例外只有兩種：浮層（dropdown、toast、Settings modal）用的 --sr-shadow-overlay，
+ * Elevation 規範：層次靠底色階做，清單列與面板不用 box-shadow。
+ * 例外只有兩種：浮層（toast、拖曳中的那一筆用 --sr-shadow-overlay，Settings 用 --sr-shadow-modal），
  * 與按鈕的淡邊、輕陰影 --sr-shadow-control。
  * modal 是唯一帶遮罩的浮層（--sr-overlay）。
- * 適用範圍到此為止：MUST NOT 擴及 slideover——PanelShell 的「無陰影、無 backdrop、
- * 露出區的清單不變暗也不被攔截」，不受本例外影響。
  */
 
 :root {
@@ -20,11 +18,19 @@
 
   /* 底色：由深到淺，順序與文字對比由 tokens.test.ts 檢查 */
   --sr-bg: #060607; /* 視窗底、側欄，以及面板裡往下凹的區塊（程式碼、輸入框） */
-  --sr-panel: #1a1a1d; /* 主區圓角面板；側欄項目 hover */
-  --sr-surface: #222226; /* 卡片、詳情面板、Settings、選單、toast */
-  --sr-surface-hover: #2a2a2e; /* 卡片與選單項目 hover；側欄目前的專案 */
-  --sr-selected: #35353b; /* 詳情開啟中的清單項、選單中目前的頁 */
-  --sr-line: #3a3a40; /* 保留的線條、進度條軌道 */
+  --sr-panel: #1a1a1d; /* 清單與詳情的圓角面板；側欄項目按下 */
+  --sr-surface: #222226; /* Settings、toast */
+  --sr-surface-hover: #2a2a2e; /* 行內動作 hover */
+  --sr-skeleton: #26262a;
+  --sr-selected: #35353b; /* 詳情開啟中的清單項 */
+  --sr-line: #3a3a40; /* 保留的線條 */
+
+  --sr-side-hover: #141416;
+  --sr-side-selected: #29292d;
+  --sr-row-hover: #232327;
+  --sr-tab: #242428;
+  --sr-tab-hover: #303035;
+  --sr-tab-active: #45454c;
 
   /* 文字三階 */
   --sr-text: #f4f4f6; /* 主文字 */
@@ -45,10 +51,33 @@
   --sr-attention: #ff7a45; /* 需要處理 */
   --sr-error: #ff5c6c; /* 錯誤 */
 
+  --sr-ring: #7b7b84;
+  --sr-ring-muted: #8b8b95;
+  --sr-ring-done-old: #4b4b52;
+  --sr-ring-tick: #06170d;
+  --sr-ring-tick-old: #e0e0e5;
+  --sr-ring-bar: #2a0f05;
+
+  --sr-icon: #d6d6db;
+  --sr-bright: #ffffff;
+  --sr-check: #2b9c63;
+
   /* 按鈕底色：半透明的白，疊在任何底色上都比周圍亮一階 */
   --sr-control: rgb(255 255 255 / 0.07);
-  --sr-control-hover: rgb(255 255 255 / 0.13);
+  --sr-control-hover: rgb(255 255 255 / 0.135);
   --sr-control-active: rgb(255 255 255 / 0.17);
+  --sr-control-text: rgb(255 255 255 / 0.11);
+  --sr-control-text-hover: rgb(255 255 255 / 0.17);
+  --sr-control-text-active: rgb(255 255 255 / 0.21);
+  --sr-control-row: rgb(255 255 255 / 0.085);
+  --sr-control-row-hover: rgb(255 255 255 / 0.16);
+  --sr-control-row-active: rgb(255 255 255 / 0.2);
+  --sr-control-tag: rgb(255 255 255 / 0.078);
+
+  --sr-primary: #f4f4f6;
+  --sr-primary-hover: #ffffff;
+  --sr-primary-active: #d6d6db;
+  --sr-primary-ink: #111111;
 
   /* 字體：Manrope 不含中文字形，鏈尾接 TC 讓中英混排自然 fallback */
   --sr-font-ui: 'Manrope', 'IBM Plex Sans TC', 'PingFang TC', system-ui, sans-serif;
@@ -58,18 +87,30 @@
 
   /* 浮層陰影 */
   --sr-shadow-overlay: 0 8px 24px -8px rgb(0 0 0 / 0.55);
+  --sr-shadow-modal: 0 24px 60px rgb(0 0 0 / 0.47);
 
   /* 按鈕的淡邊與輕陰影：用 box-shadow 畫邊，不佔版面 */
   --sr-shadow-control: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 1px 3px rgb(0 0 0 / 0.45);
+  --sr-shadow-button: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 1px 3px rgb(0 0 0 / 0.35);
+  --sr-shadow-tab: inset 0 0 0 1px rgb(255 255 255 / 0.05);
+  --sr-shadow-tab-current: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 1px 3px rgb(0 0 0 / 0.35);
 
-  /* modal 遮罩：極輕壓暗。深色主題下 modal 與背後卡片同為 --sr-surface，
-     不壓暗的話邊界只剩 1px 線在撐；壓到標準的 0.55 又會把一個九行的設定盒演成重大中斷 */
-  --sr-overlay: rgb(0 0 0 / 0.35);
+  /* modal 遮罩 */
+  --sr-overlay: rgb(0 0 0 / 0.53);
 
   /* 曲線：ui-motion skill 的固定值，內建 easing 對 UI 太軟；元件寫 ease-[var(--sr-ease-out)] */
   --sr-ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* 進出場、預設 */
   --sr-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); /* 畫面內移動、變形 */
-  --sr-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* 全幅抽屜滑動（slideover 進出場）：初速低、收尾長 */
+  --sr-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* 詳情開合：初速低、收尾長 */
+}
+
+.settings-panel {
+  --sr-control: rgb(255 255 255 / 0.037);
+  --sr-control-hover: rgb(255 255 255 / 0.102);
+  --sr-control-active: rgb(255 255 255 / 0.14);
+  --sr-control-text: rgb(255 255 255 / 0.075);
+  --sr-control-text-hover: rgb(255 255 255 / 0.135);
+  --sr-control-text-active: rgb(255 255 255 / 0.17);
 }
 
 html,

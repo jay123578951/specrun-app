@@ -3,14 +3,24 @@ import type { State, Styles } from './uno-styles'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import ChangeCard from '../components/ChangeCard.vue'
+import ArtifactPanel from '../components/ArtifactPanel.vue'
+import ChangeList from '../components/ChangeList.vue'
+import ChangeRow from '../components/ChangeRow.vue'
 import RoadmapView from '../components/RoadmapView.vue'
+import SettingsModal from '../components/SettingsModal.vue'
 import { useChangesStore } from '../stores/changes'
+import { useDetailStore } from '../stores/detail'
 import { useProjectsStore } from '../stores/projects'
+import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
 import { classesIn, contrast, element, generate, resolve, token, tokensCss } from './uno-styles'
 
-const gateway = vi.hoisted(() => ({ listRoadmap: vi.fn() }))
+const gateway = vi.hoisted(() => ({
+  listRoadmap: vi.fn(),
+  listChanges: vi.fn(),
+  listParked: vi.fn(),
+  getChangeDetail: vi.fn(),
+}))
 vi.mock('../api', () => ({ gateway }))
 
 enableAutoUnmount(afterEach)
@@ -75,6 +85,26 @@ describe('按鈕看得出是按鈕', () => {
     expect(rest.cursor).toBe('not-allowed')
   })
 
+  it('btn-primary 是亮底深字、沒有淡邊；移上去、按下各換一階底色，停用時維持靜止的底色', async () => {
+    const primary = await generate(['btn', 'btn-primary'])
+    const el = element('btn btn-primary')
+    const styles = [[], ['hover'], ['hover', 'active']].map(states => resolve(primary, el, states as State[]))
+
+    expect(styles.map(s => s['background-color'])).toEqual([fill('primary'), fill('primary-hover'), fill('primary-active')])
+    for (const style of styles) {
+      expect(style.color).toEqual(fill('primary-ink'))
+      expect(style['--un-shadow']).not.toContain('--sr-shadow-control')
+      expect(sizeOf(style)).toEqual(sizeOf(styles[0]!))
+    }
+    for (const name of ['primary', 'primary-hover', 'primary-active'])
+      expect(contrast(token('primary-ink'), token(name)), name).toBeGreaterThanOrEqual(4.5)
+
+    el.setAttribute('disabled', '')
+    for (const states of [[], ['hover'], ['hover', 'active']] as State[][])
+      expect(resolve(primary, el, states)['background-color']).toEqual(fill('primary'))
+    expect(resolve(primary, el).opacity).toBe('55%')
+  })
+
   it('btn 沒停用時按下會縮小', () => {
     expect(resolve(css, element('btn'), ['hover', 'active'])['--un-scale-x']).toBe('0.96')
   })
@@ -116,26 +146,23 @@ describe('按鈕看得出是按鈕', () => {
 })
 
 describe('不算獨立按鈕的控制項與清單列', () => {
-  it.each(['btn-inline', 'side-action', 'menu-item', 'tab-item'])('%s 靜止時沒有按鈕底色與淡邊', async (name) => {
+  it.each(['side-action', 'page-item'])('%s 靜止時沒有按鈕底色與淡邊', async (name) => {
     const css = await generate([name])
     const rest = resolve(css, element(name))
     expect(rest['background-color'] ?? 'transparent').not.toContain('--sr-control')
     expect(rest['--un-shadow']).toBeUndefined()
   })
 
-  it('list-row 沒有外框，圓角 8px；面板級圓角 12px', async () => {
-    const css = await generate(['list-row', 'rounded', 'rounded-lg'])
-    const row = resolve(css, element('list-row'))
-    expect(row['border-width']).toBeUndefined()
-    expect(row.border).toBe('0 solid')
-    expect(row['border-radius']).toBe('var(--radius-DEFAULT)')
+  it('一般圓角 8px；面板級圓角 12px', async () => {
+    const css = await generate(['rounded', 'rounded-lg'])
+    expect(resolve(css, element('rounded'))['border-radius']).toBe('var(--radius-DEFAULT)')
     expect(resolve(css, element('rounded-lg'))['border-radius']).toBe('var(--radius-lg)')
     expect(css).toMatch(/--radius-DEFAULT:\s*8px/)
     expect(css).toMatch(/--radius-lg:\s*12px/)
   })
 
   it('新的色票名稱都接得到 tokens.css 裡有定義的值', async () => {
-    const names = ['panel', 'selected', 'progress', 'attention', 'control', 'control-hover', 'control-active']
+    const names = ['panel', 'selected', 'progress', 'attention', 'control', 'control-hover', 'control-active', 'side-hover', 'side-selected', 'row-hover', 'tab', 'tab-hover', 'tab-active', 'ring', 'ring-muted', 'ring-done-old', 'ring-tick', 'ring-tick-old', 'ring-bar']
     const css = await generate(names.map(name => `bg-${name}`))
     for (const name of names) {
       expect(resolve(css, element(`bg-${name}`))['background-color'], name).toEqual(fill(name))
@@ -144,40 +171,43 @@ describe('不算獨立按鈕的控制項與清單列', () => {
   })
 })
 
-describe('卡片上的按鈕', () => {
+describe('清單上的按鈕', () => {
   beforeEach(() => setActivePinia(createPinia()))
   afterEach(() => document.body.replaceChildren())
 
   const change = { name: 'a', completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, lastModified: 0, createdAt: null, summary: '' }
 
-  async function expectCardButton(button: Element, root: Element) {
+  async function expectRowButton(button: Element, root: Element) {
     const css = await generate(classesIn(root))
     const rest = resolve(css, button)
     const hover = resolve(css, button, ['hover'])
     const active = resolve(css, button, ['hover', 'active'])
     expect([rest.width, rest.height]).toEqual(['26px', '26px'])
-    expect(resolve(css, button, [], 'before').inset).toBe('-9px')
+    const area = resolve(css, button, [], 'before')
+    expect([area['inset-block'], area['inset-inline']]).toEqual(['-9px', '-2px'])
     expect(rest['--un-shadow']).toBe('var(--sr-shadow-control)')
     expect(rest['background-color']).toEqual(fill('control'))
     expect(hover['background-color']).toEqual(fill('control-hover'))
     expect(active['background-color']).toEqual(fill('control-active'))
-    expect(rest.opacity).toBe('0%')
-    expect(hover.opacity).toBe('100%')
+    const holder = button.parentElement!
+    expect(resolve(css, holder).opacity).toBe('0%')
+    expect(resolve(css, holder, ['hover']).opacity).toBe('100%')
+    expect(Number.parseFloat(resolve(css, holder).gap!)).toBeGreaterThanOrEqual(2 * 2)
     expect(sizeOf(hover)).toEqual(sizeOf(rest))
     expect(sizeOf(active)).toEqual(sizeOf(rest))
   }
 
-  it('changeCard 的複製與 Park 兩顆', async () => {
+  it('changeRow 的複製與 Park 兩顆', async () => {
     useChangesStore().parkAvailable = true
-    const wrapper = mount(ChangeCard, { props: { change }, attachTo: document.body })
+    const wrapper = mount(ChangeRow, { props: { change }, attachTo: document.body })
     const buttons = wrapper.element.querySelectorAll('button')
     expect(buttons).toHaveLength(2)
     for (const button of buttons)
-      await expectCardButton(button, wrapper.element)
+      await expectRowButton(button, wrapper.element)
   })
 
   it('不能 park 時：移上去與按下維持停用的樣子，仍有說明', async () => {
-    const wrapper = mount(ChangeCard, { props: { change }, attachTo: document.body })
+    const wrapper = mount(ChangeRow, { props: { change }, attachTo: document.body })
     const park = wrapper.element.querySelector('button[aria-disabled="true"]')!
     expect(park.getAttribute('title')).toBeTruthy()
 
@@ -192,7 +222,7 @@ describe('卡片上的按鈕', () => {
     }
   })
 
-  it('roadmapView 卡片的複製鈕（每一張）', async () => {
+  it('roadmapView 的複製鈕（每一筆）', async () => {
     const item = (file: string) => ({ name: file, file, title: file, statusText: '', group: 'available' as const, progress: null, next: null, needs: null, partOf: null, updatedAt: 0, readFailed: false, body: '' })
     gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [item('a.md'), item('b.md')], refs: { specs: [], changes: [], archived: [], parked: [] } })
     const projects = useProjectsStore()
@@ -206,6 +236,199 @@ describe('卡片上的按鈕', () => {
     const buttons = wrapper.element.querySelectorAll('button[aria-label="Copy title"]')
     expect(buttons).toHaveLength(2)
     for (const button of buttons)
-      await expectCardButton(button, wrapper.element)
+      await expectRowButton(button, wrapper.element)
+  })
+})
+
+type Rgba = [number, number, number, number]
+
+function parseColor(value: string): Rgba {
+  const hex = value.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)
+  if (hex)
+    return [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16), 1]
+  const rgb = value.match(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/)
+  if (rgb)
+    return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), Number(rgb[4])]
+  throw new Error(`讀不懂的顏色：${value}`)
+}
+
+/** 沿祖先找最近一個定義，讓 .settings-panel 與各階對 --sr-control* 的覆寫生效 */
+function variable(css: string, el: Element, name: string): Rgba {
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const value = resolve(css, node)[`--sr-${name}`]
+    if (value) {
+      const reference = value.match(/^var\(--sr-([\w-]+)\)$/)
+      return reference ? variable(css, node, reference[1]!) : parseColor(value)
+    }
+  }
+  throw new Error(`沒有定義 --sr-${name}`)
+}
+
+function fillOf(css: string, el: Element, states: State[]): Rgba | null {
+  const name = resolve(css, el, states)['background-color']?.match(/var\(--sr-([\w-]+)\)/)?.[1]
+  return name ? variable(css, el, name) : null
+}
+
+/** 把元素的底色疊在它祖先的實際底色上；ancestors 是祖先當下的狀態（例如滑鼠在那一列上） */
+function painted(css: string, el: Element, states: State[] = [], ancestors: State[] = []): Rgba {
+  const own = fillOf(css, el, states)
+  let under: Rgba | null = null
+  for (let node = el.parentElement; node && !under; node = node.parentElement)
+    under = fillOf(css, node, ancestors)
+  if (!own || !under || under[3] !== 1)
+    throw new Error(`疊不出顏色：${el.outerHTML.slice(0, 80)}`)
+  const mix = (i: 0 | 1 | 2) => own[i] * own[3] + under[i] * (1 - own[3])
+  return [mix(0), mix(1), mix(2), 1]
+}
+
+function beneath(css: string, el: Element, ancestors: State[] = []): Rgba {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    const found = fillOf(css, node, ancestors)
+    if (found)
+      return found
+  }
+  throw new Error('祖先都沒有底色')
+}
+
+function expectClose(actual: Rgba, hex: string, label: string) {
+  const expected = parseColor(hex)
+  for (const i of [0, 1, 2] as const)
+    expect(Math.abs(actual[i] - expected[i]), `${label}：${actual.slice(0, 3).map(Math.round)} vs ${hex}`).toBeLessThanOrEqual(3)
+}
+
+describe('按鈕底色疊在實際底色上的結果（design D1）', () => {
+  const CIRCLE = ['#2a2a2e', '#38383d'] as const
+  const TEXT = ['#323237', '#3f3f45'] as const
+  const ROW = ['#35353a', '#45454b'] as const
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+  afterEach(() => document.body.replaceChildren())
+
+  const change = (name: string) => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, lastModified: 0, createdAt: null, summary: '' })
+
+  function useProject(view: 'changes' | 'roadmap') {
+    const projects = useProjectsStore()
+    projects.loaded = true
+    projects.currentPath = '/p'
+    projects.projects = [{ path: '/p', name: 'p', current: true, temporary: false, badge: null }]
+    useViewStore().currentView = view
+  }
+
+  async function sheetFor() {
+    return `${tokensCss}\n${await generate(classesIn(document.body))}`
+  }
+
+  async function changeList() {
+    useProject('changes')
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [change('a'), change('b')] })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    await useChangesStore().load()
+    const wrapper = mount(ChangeList, { attachTo: document.body })
+    await flushPromises()
+    return wrapper
+  }
+
+  function expectPair(css: string, el: Element, [rest, hover]: readonly [string, string], label: string, ancestors: State[] = []) {
+    expectClose(painted(css, el, [], ancestors), rest, `${label} 靜止`)
+    expectClose(painted(css, el, ['hover'], ancestors), hover, `${label} 移上去`)
+  }
+
+  it('面板上的圓形按鈕：頁首 Refresh、詳情的收合與複製', async () => {
+    gateway.getChangeDetail.mockReturnValue(new Promise(() => {}))
+    const list = await changeList()
+    void useDetailStore().show('a')
+    const detail = mount(ArtifactPanel, { attachTo: document.body })
+    await flushPromises()
+    const css = await sheetFor()
+    const buttons = [list.get('header button').element, ...detail.element.parentElement!.querySelectorAll('header button.icon-btn')]
+
+    expect(buttons).toHaveLength(3)
+    for (const button of buttons)
+      expectPair(css, button, CIRCLE, button.getAttribute('aria-label')!)
+  })
+
+  it('面板上的文字按鈕：讀取失敗的 Try again 與詳情的 Check all', async () => {
+    useProject('changes')
+    gateway.listChanges.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.getChangeDetail.mockResolvedValue({ ok: true, detail: { name: 'a', artifacts: [{ id: 'tasks', missing: false, files: [{ path: 'tasks.md', content: '- [ ] one' }] }] } })
+    await useChangesStore().load()
+    const list = mount(ChangeList, { attachTo: document.body })
+    await useDetailStore().show('a')
+    const detail = mount(ArtifactPanel, { attachTo: document.body })
+    await flushPromises()
+    const css = await sheetFor()
+    const buttons = [
+      ...list.element.querySelectorAll('button.btn'),
+      ...[...detail.element.parentElement!.querySelectorAll('button')].filter(el => el.textContent!.trim() === 'Check all'),
+    ]
+
+    expect(buttons.map(el => el.textContent!.trim())).toEqual(['Try again', 'Check all'])
+    for (const button of buttons)
+      expectPair(css, button, TEXT, button.textContent!.trim())
+  })
+
+  it('清單列上的動作：滑鼠在那一列上時', async () => {
+    const list = await changeList()
+    const css = await sheetFor()
+    const buttons = list.element.querySelectorAll('article button')
+
+    expect(buttons).toHaveLength(4)
+    for (const button of buttons)
+      expectPair(css, button, ROW, button.getAttribute('aria-label')!, ['hover'])
+  })
+
+  it('選中的那一筆上的按鈕仍比選中的灰底亮', async () => {
+    gateway.getChangeDetail.mockReturnValue(new Promise(() => {}))
+    const list = await changeList()
+    void useDetailStore().show('a')
+    await flushPromises()
+    const css = await sheetFor()
+    const buttons = list.element.querySelectorAll('article[aria-current="true"] button')
+    const luma = ([r, g, b]: Rgba) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) {
+      const under = beneath(css, button)
+      expectClose(under, '#35353b', '選中的底色')
+      for (const states of [[], ['hover']] as State[][])
+        expect(luma(painted(css, button, states))).toBeGreaterThan(luma(under) + 3)
+    }
+  })
+
+  it('每個 part of 標籤', async () => {
+    const item = (file: string) => ({ name: file, file, title: file, statusText: '', group: 'other' as const, progress: null, next: null, needs: null, partOf: 'parent', updatedAt: 0, readFailed: false, body: '' })
+    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [item('a.md'), item('b.md')], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    useProject('roadmap')
+    const wrapper = mount(RoadmapView, { attachTo: document.body })
+    await flushPromises()
+    const css = await sheetFor()
+    const tags = [...wrapper.element.querySelectorAll('article span')].filter(el => el.classList.contains('bg-control'))
+
+    expect(tags).toHaveLength(2)
+    for (const tag of tags)
+      expectClose(painted(css, tag), '#2b2b30', 'part of')
+  })
+
+  it('settings 裡的圓形與文字按鈕跟面板上的接近同值', async () => {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.diagnostics = { configPath: '/c.json', projectPath: '/p', watching: true, appVersion: '1', canReveal: true }
+    mount(SettingsModal, { attachTo: document.body })
+    await flushPromises()
+    const css = await sheetFor()
+    const circles = document.querySelectorAll('[role="dialog"] button.icon-btn')
+    const texts = document.querySelectorAll('[role="dialog"] button.btn')
+
+    expect(circles).toHaveLength(3)
+    for (const button of circles)
+      expectPair(css, button, CIRCLE, button.getAttribute('aria-label')!)
+    expect(texts).toHaveLength(1)
+    for (const button of texts)
+      expectPair(css, button, TEXT, button.textContent!.trim())
   })
 })

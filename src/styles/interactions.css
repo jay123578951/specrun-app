@@ -1,26 +1,11 @@
 /**
- * 互動與動效的少數例外：需要 media query 條件（指標能力、reduced motion）
+ * 互動與動效的少數例外：需要 media query 條件（reduced motion）
  * 才成立的規則放這裡，其餘一律走語意 utility 與 uno.config 的 shortcuts。
  */
 
-/* 卡片 hover 抬升：只在真指標裝置生效——觸控裝置點一下就會卡在 hover 態 */
-@media (hover: hover) and (pointer: fine) {
-  .card-lift:hover {
-    transform: translateY(-1px);
-    background-color: var(--sr-surface-hover);
-  }
-}
-
-/* 按下＝把抬起來的卡片壓回去。整片卡片用 scale 縮會位移太大，改用取消抬升做按壓感。
-   放在 hover 規則之後：同權重、後者勝，press 期間不會被 hover 的位移蓋掉 */
-.card-lift:active {
-  transform: none;
-  background-color: var(--sr-surface-hover);
-}
-
-/* 拖曳中的卡片＝浮層：它脫離文件流、飄在其他內容之上，比 toast 更符合浮層的定義，
+/* 拖曳中的那一筆＝浮層：它脫離文件流、飄在其他內容之上，比 toast 更符合浮層的定義，
    因此適用 --sr-shadow-overlay（tokens.css 既有例外的適用，不是新增例外）。
-   只靠 1.02 的縮放讀不出「被拿起來」，卡片會像貼在紙面上滑動。
+   只靠 1.02 的縮放讀不出「被拿起來」，會像貼在紙面上滑動。
    位移走 translate/scale 個別屬性而非 transform：reduced motion 才能只拿掉縮放、留下跟隨。
    transition: none 讓跟隨逐幀對映指標，沒有補間可言 */
 .card-dragging {
@@ -36,22 +21,10 @@
   transition: translate 250ms var(--sr-ease-in-out);
 }
 
-/* slideover 進出場（App.vue 的 PANEL_MOTION 指向這裡）：全幅純位移的 drawer 式滑入滑出，
-   per-property 時值 utility 組不出所以落在這裡。fade 經兩輪驗收整組移除——它的存在感蓋過移動；
-   drawer 曲線初速約為 --sr-ease-out 的一半，全幅距離才不會回到舊版的高速掃過。
-   opacity 是幽靈值：正常模式 1ms 不可感知（進場貼起點、退場貼終點），只為 reduced motion
-   存在——.sr-motion 把 transition-property 蓋成 opacity 後，opacity 承接第一組時值
-   （translate 排第一 → 300／220ms、無 delay），降級成純淡入淡出 */
-.panel-reveal-enter {
+.detail-enter {
   transition:
-    translate 300ms var(--sr-ease-drawer),
-    opacity 1ms linear;
-}
-
-.panel-reveal-leave {
-  transition:
-    translate 220ms var(--sr-ease-drawer),
-    opacity 1ms linear 219ms;
+    opacity 220ms ease 80ms,
+    translate 300ms var(--sr-ease-drawer);
 }
 
 /* Settings modal 進出場（SettingsModal.vue 的 MODAL_MOTION 指向這裡）：遮罩與盒子同拍——
@@ -88,10 +61,6 @@
     animation: none !important;
   }
 
-  .card-lift:hover {
-    transform: none;
-  }
-
   /* 帶位移進出場的浮層（面板與 toast）改為純淡入淡出。
      注意機制：transform: none 對 Wind4 的 translate-* utility 是空砲——它產出的是
      translate: 屬性、不是 transform:（留著這行是給手寫 transform 的 CSS 降級用）；
@@ -101,15 +70,7 @@
     transition-property: opacity !important;
   }
 
-  /* artifact tabs 的選中底線：機制與上面的 .sr-motion 同源——
-     transition-property 縮到 opacity，translate／scale 便瞬間歸位。
-     指示本身照樣落在正確的 tab 上，只是不演出移動；不做「退回 per-tab border」
-     的雙軌實作，兩套選中呈現等於兩套要維護的視覺 */
-  .tab-indicator {
-    transition-property: opacity !important;
-  }
-
-  /* 拖曳是直接操作，降級不是關閉：卡片照樣跟著指標，只拿掉放大與返回原位的補間。
+  /* 拖曳是直接操作，降級不是關閉：那一筆照樣跟著指標，只拿掉放大與返回原位的補間。
      凹槽、目的地標示、落點底色與文案切換全數保留——那些是純顏色與透明度的變化 */
   .card-dragging {
     scale: 1;

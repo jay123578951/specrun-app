@@ -5,7 +5,7 @@ import { resolveTargetDir, runCli, toProbeFailure } from '../utils/openspec-cli'
 
 /**
  * `GET /api/changes`：spawn `openspec list --json`，原樣轉送 stdout 與 exit code，
- * 再補一輪 proposal 直讀供卡片摘錄用。
+ * 再補一輪 proposal 直讀供清單摘要用。
  *
  * 這裡刻意不做任何 normalize——解析與錯誤分類都在 src/api/normalize.ts，
  * M4 的 Tauri 版沒有這個 route，換掉 gateway 實作就能餵同一份純函式（design D1）。

@@ -20,16 +20,18 @@ export const useSpecsStore = defineStore('specs', () => {
 
   /** 目前開啟的 spec 識別名；null＝面板未開 */
   const openId = ref<string | null>(null)
-  const content = ref('')
+  const content = ref<string | null>(null)
   const loading = ref(false)
-  /** 使用者主動刷新中：面板清空並改用 skeleton 回饋（與 change 詳情同語意） */
   const contentRefreshing = ref(false)
   const contentError = ref<GatewayError | null>(null)
+  const staleWarning = ref(false)
+  const keptItem = shallowRef<SpecSummary | null>(null)
 
   const isOpen = computed(() => openId.value !== null)
   const cliUnavailable = computed(() => listError.value?.kind === 'cli-unavailable')
-  const busy = computed(() => firstLoadPending.value || refreshing.value)
+  const busy = computed(() => firstLoadPending.value || refreshing.value || contentRefreshing.value)
   const count = computed(() => specs.value.length)
+  const openItem = computed(() => specs.value.find(spec => spec.id === openId.value) ?? keptItem.value)
 
   /** 清單與內容各自一組序號：兩邊的請求會同時在飛，共用會互相作廢 */
   let listSeq = 0
@@ -83,10 +85,14 @@ export const useSpecsStore = defineStore('specs', () => {
         specs.value = result.specs
         targetPath.value = result.targetPath
         listError.value = null
+        keptItem.value = null
+        if (openId.value !== null && !openItem.value)
+          close()
         return true
       }
 
       // 清單是這頁的全部內容，沒有「留著舊資料只丟 toast」的餘地
+      keptItem.value = openItem.value
       specs.value = []
       targetPath.value = result.targetPath || targetPath.value
       listError.value = result.error
@@ -103,7 +109,8 @@ export const useSpecsStore = defineStore('specs', () => {
   /** 開啟／原地切換：面板不留前一個 spec 的內容（與 change 詳情的冷路徑同姿態） */
   async function open(id: string): Promise<void> {
     openId.value = id
-    content.value = ''
+    keptItem.value = null
+    content.value = null
     await loadContent()
   }
 
@@ -113,8 +120,10 @@ export const useSpecsStore = defineStore('specs', () => {
       return
 
     const mine = ++contentSeq
-    loading.value = true
+    const warm = content.value !== null
+    loading.value = !warm
     contentError.value = null
+    staleWarning.value = false
 
     const result = await gateway.getSpecContent(id)
     if (mine !== contentSeq)
@@ -122,6 +131,8 @@ export const useSpecsStore = defineStore('specs', () => {
 
     if (result.ok)
       content.value = result.content
+    else if (warm)
+      staleWarning.value = true
     else
       contentError.value = result.error
 
@@ -133,7 +144,6 @@ export const useSpecsStore = defineStore('specs', () => {
       return
 
     contentRefreshing.value = true
-    content.value = ''
     try {
       await loadContent()
     }
@@ -142,11 +152,18 @@ export const useSpecsStore = defineStore('specs', () => {
     }
   }
 
+  async function refresh(): Promise<void> {
+    if (await load())
+      await refreshContent()
+  }
+
   function close(): void {
     contentSeq++ // 讓飛在路上的請求作廢，免得關掉後才回來寫狀態
     openId.value = null
-    content.value = ''
+    keptItem.value = null
+    content.value = null
     contentError.value = null
+    staleWarning.value = false
     loading.value = false
     contentRefreshing.value = false
   }
@@ -171,16 +188,19 @@ export const useSpecsStore = defineStore('specs', () => {
     loading,
     contentRefreshing,
     contentError,
+    staleWarning,
     isOpen,
     cliUnavailable,
     busy,
     count,
+    openItem,
     enter,
     reset,
     load,
     open,
     loadContent,
     refreshContent,
+    refresh,
     close,
     move,
   }

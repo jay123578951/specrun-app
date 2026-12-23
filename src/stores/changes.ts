@@ -13,7 +13,7 @@ export interface Toast {
 
 const TOAST_TTL_MS = 6000
 
-/** 合成卡取材用的快照：兩種卡片型別的共同欄位（不含 lastModified／parkedAt，由呈現端補時間） */
+/** 合成項目取材用的快照：兩種清單項目型別的共同欄位（不含 lastModified／parkedAt，由呈現端補時間） */
 export interface MoveCard {
   name: string
   completedTasks: number
@@ -21,18 +21,18 @@ export interface MoveCard {
   status: ChangeSummary['status']
   summary: string
   /**
-   * 建立時刻原樣帶著走，不改寫成 `null`——合成卡仍須滿足 `ChangeSummary`／`ParkedSummary`
+   * 建立時刻原樣帶著走，不改寫成 `null`——合成項目仍須滿足 `ChangeSummary`／`ParkedSummary`
    * 的欄位完整性，帶著搬移前的真實值才不會讓搬移期間的資料自相矛盾（該 change 明明有
-   * 建立時刻，合成卡卻說沒有）。
+   * 建立時刻，合成項目卻說沒有）。
    */
   createdAt: number | null
 }
 
 /**
- * 進行中的搬移：對象 change 名稱＋方向＋拿起那一刻的卡片快照。同時只允許一個
- * （既有的單一 pending 閘門即此值）。快照是合成卡的唯一取材來源——若改成從底層陣列
+ * 進行中的搬移：對象 change 名稱＋方向＋拿起那一刻的快照。同時只允許一個
+ * （既有的單一 pending 閘門即此值）。快照是合成項目的唯一取材來源——若改成從底層陣列
  * 現場查找，unpark 期間 loadParked 先落地（parked 這側幾乎總是比 CLI 快）就會抽走取材
- * 對象，卡片在兩個群組都消失、直到慢的 listChanges 落地才出現（拖回 Active 卡頓的根因）。
+ * 對象，它在兩個群組都消失、直到慢的 listChanges 落地才出現（拖回 Active 卡頓的根因）。
  */
 export interface OptimisticMove {
   name: string
@@ -40,8 +40,8 @@ export interface OptimisticMove {
   card: MoveCard
   /**
    * 行動成功那一刻的兩側落地水位（landSeq 快照）。settleMove 的「外部刪除」判定
-   * 要等兩側都有比水位更新的資料落地才成立——搶號空窗期的舊資料「兩邊都查無此卡」
-   * 是正常過渡，不是刪除（誤判會讓合成卡提前消失、等真資料落地才回來）。
+   * 要等兩側都有比水位更新的資料落地才成立——搶號空窗期的舊資料「兩邊都查無此項」
+   * 是正常過渡，不是刪除（誤判會讓合成項目提前消失、等真資料落地才回來）。
    * 行動還在飛（尚未成功）時不存在，此時不做刪除判定。
    */
   landedFloor?: { changes: number, parked: number }
@@ -56,7 +56,7 @@ export const useChangesStore = defineStore('changes', () => {
   const targetPath = ref('')
   const firstLoadPending = ref(true)
   const refreshing = ref(false)
-  /** 佔住卡片區的錯誤：CLI 不可用、非 openspec 專案，或首次載入就失敗（沒有舊資料可留） */
+  /** 佔住清單區的錯誤：CLI 不可用、非 openspec 專案，或首次載入就失敗（沒有舊資料可留） */
   const blockingError = ref<GatewayError | null>(null)
   const toasts = ref<Toast[]>([])
   /**
@@ -77,8 +77,9 @@ export const useChangesStore = defineStore('changes', () => {
    * 兩者合併成一組狀態——並存兩個真值遲早會分岔（一個清了、另一個還在）。
    */
   const moving = ref<OptimisticMove | null>(null)
-  /** 進行中的對象名稱；卡片據此顯示進行中標示 */
+  /** 進行中的對象名稱；清單據此顯示進行中標示 */
   const parkPending = computed(() => moving.value?.name ?? null)
+  const moveResult = shallowRef<{ name: string, direction: OptimisticMove['direction'], ok: boolean } | null>(null)
 
   /**
    * 兩側的落地水位：每次真的把伺服端回應寫進 `changes.value`／`parked.value` 就 +1
@@ -88,18 +89,17 @@ export const useChangesStore = defineStore('changes', () => {
    * `changesLandSeq` 另外還服務 projects store 的徽章即時更新：
    * projects store 掛一個 watch 在這顆計數器上，落地當下直接讀
    * `changes`／`blockingError` 就地改掉目前專案那一項，不再對整批專案各跑一趟
-   * `openspec list --json`（refreshBadges 那條舊路徑太貴，見 projects.ts）。這也是它要用
-   * `ref` 而非 `parkedLandSeq` 那種 closure-local `let` 的唯一原因——只有它有外部訂閱者；
-   * `parkedLandSeq` 只給同檔案內的 settleMove 讀，沒有理由一起變 reactive。
+   * `openspec list --json`（refreshBadges 那條舊路徑太貴，見 projects.ts）。
+   * detail store 也監看這兩顆計數器，據此判斷開著的那一筆還在不在它那一組。
    */
   const changesLandSeq = ref(0)
-  let parkedLandSeq = 0
+  const parkedLandSeq = ref(0)
 
   /**
    * 撤除樂觀層的唯一時機：底層真實資料（`changes.value`／`parked.value`）已經反映搬移結果，
    * 而不是「觸發本次操作的那次 load() 結束」。後者會被 loadSilently()（watcher 觸發）搶走
    * loadSeq，使 load() 自己的 listChanges 結果被丟棄、changes.value 仍是搬移前的舊資料；
-   * 若那時就清 moving，過期資料會直接露出（卡片在原群組短暫復活）。
+   * 若那時就清 moving，過期資料會直接露出（它在原群組短暫復活）。
    * load()／loadSilently()／loadParked() 任一次提交真實資料後都呼叫本函式，
    * 不侷限於哪一次呼叫促成——晚到的那次一樣接得住撤除，也不會永遠清不掉。
    * 呼叫是冪等的：條件不成立就是 no-op，多呼叫幾次無副作用。
@@ -121,12 +121,12 @@ export const useChangesStore = defineStore('changes', () => {
     }
 
     // 外部刪除的兜底：settleMove 的 reflected 永遠等不到那筆資料，不收掉 moving 會讓
-    // 合成卡變成幽靈卡、閘門永久卡死。「兩邊都查無此卡」必須以行動完成後的新資料為據
+    // 合成項目變成幽靈項目、閘門永久卡死。「兩邊都查無此項」必須以行動完成後的新資料為據
     // ——兩側落地水位都要超過行動成功那一刻的快照（見 OptimisticMove.landedFloor）；
     // 只看當下陣列會把搶號空窗（unpark 已離開 parked、載有結果的 listChanges 被
     // loadSilently 搶號丟棄）誤判成刪除
     const floor = move.landedFloor
-    if (floor && changesLandSeq.value > floor.changes && parkedLandSeq > floor.parked
+    if (floor && changesLandSeq.value > floor.changes && parkedLandSeq.value > floor.parked
       && !inChanges && !inParked) {
       moving.value = null
     }
@@ -135,7 +135,7 @@ export const useChangesStore = defineStore('changes', () => {
   /**
    * 顯示用清單＝伺服端資料 ＋ 樂觀層。`changes.value`／`parked.value` 永遠只承載真實資料，
    * 樂觀搬移不改寫它們——`loadSilently()` 隨時會整批替換那兩個陣列且不打旗標，
-   * 若樂觀移動靠直接改陣列實現，旁邊存一次檔就會讓卡片閃回原群組再跳回來。
+   * 若樂觀移動靠直接改陣列實現，旁邊存一次檔就會讓它閃回原群組再跳回來。
    */
   const visibleChanges = computed<ChangeSummary[]>(() => {
     const move = moving.value
@@ -145,11 +145,11 @@ export const useChangesStore = defineStore('changes', () => {
     if (move.direction === 'park')
       return changes.value.filter(change => change.name !== move.name)
 
-    // changes.value 可能已經先落地含這張卡（moving 撤除前的資料落地順序不定，見 settleMove）：
-    // 濾掉同名真實卡再併入合成卡，避免同 key 兩張並列（Vue duplicate key）
+    // changes.value 可能已經先落地含這一筆（moving 撤除前的資料落地順序不定，見 settleMove）：
+    // 濾掉同名真實項目再併入合成項目，避免同 key 兩張並列（Vue duplicate key）
     const rest = changes.value.filter(change => change.name !== move.name)
     // 取材自 moving 的快照而非底層陣列（見 OptimisticMove）。快照本身不含 parkedAt，
-    // 卡片以該欄位的有無判別群組樣式。unpark 回來的排最前——清單依 lastModified 新→舊
+    // 清單以該欄位的有無判別群組樣式。unpark 回來的排最前——清單依 lastModified 新→舊
     return [{ ...move.card, lastModified: Date.now() }, ...rest]
   })
 
@@ -161,14 +161,14 @@ export const useChangesStore = defineStore('changes', () => {
     if (move.direction === 'unpark')
       return parked.value.filter(item => item.name !== move.name)
 
-    // parked.value 可能已經先落地含這張卡（loadParked 幾乎總是先落地，見 settleMove 的註解）：
-    // 濾掉同名真實卡再併入合成卡，避免同 key 兩張並列（Vue duplicate key）
+    // parked.value 可能已經先落地含這一筆（loadParked 幾乎總是先落地，見 settleMove 的註解）：
+    // 濾掉同名真實項目再併入合成項目，避免同 key 兩張並列（Vue duplicate key）
     const rest = parked.value.filter(item => item.name !== move.name)
     // parked 依 park 時間新→舊，剛停放的排最前
     return [{ ...move.card, parkedAt: Date.now() }, ...rest]
   })
 
-  // 群組標題的數字要與實際看得到的卡片一致，因此同樣取自套過樂觀層的清單
+  // 群組標題的數字要與實際看得到的筆數一致，因此同樣取自套過樂觀層的清單
   const activeCount = computed(() => visibleChanges.value.length)
   const parkedCount = computed(() => visibleParked.value.length)
   const cliUnavailable = computed(() => blockingError.value?.kind === 'cli-unavailable')
@@ -211,7 +211,7 @@ export const useChangesStore = defineStore('changes', () => {
   }
 
   /**
-   * 切換專案時清場：舊資料立刻消失（不讓別的專案的卡片留在畫面上），
+   * 切換專案時清場：舊資料立刻消失（不讓別的專案的項目留在畫面上），
    * 並讓所有在飛的請求作廢。回到首載狀態＝切換期間顯示 skeleton。
    */
   function invalidate(): void {
@@ -230,7 +230,7 @@ export const useChangesStore = defineStore('changes', () => {
 
   /**
    * parked 清單：與 active 同時發，兩邊互不等待。失敗保留既有內容——parked 是次要群組，
-   * 為了一次讀不到就把卡片清空、或彈一則 toast，都比安靜留著舊清單吵。
+   * 為了一次讀不到就把清單清空、或彈一則 toast，都比安靜留著舊清單吵。
    */
   async function loadParked(): Promise<void> {
     const mine = generation.value
@@ -241,7 +241,7 @@ export const useChangesStore = defineStore('changes', () => {
     parked.value = result.items
     parkAvailable.value = result.parkAvailable
     parkReason.value = result.reason ?? null
-    parkedLandSeq++
+    parkedLandSeq.value++
     // parked 這一側幾乎總是先落地（不受 loadSeq 搶號影響）：見 settleMove 註解
     settleMove()
   }
@@ -267,7 +267,7 @@ export const useChangesStore = defineStore('changes', () => {
       }
 
       if (result.error.kind === 'call-failed') {
-        // 暫時性失敗：既有卡片留著，只丟 toast；首載沒有舊資料可留才佔住卡片區
+        // 暫時性失敗：既有清單留著，只丟 toast；首載沒有舊資料可留才佔住清單區
         pushToast(result.error)
         if (!changes.value.length)
           blockingError.value = result.error
@@ -298,7 +298,7 @@ export const useChangesStore = defineStore('changes', () => {
   /**
    * park／unpark：兩者都是「搬移目錄 → 兩個群組都變了」，所以成功後主動重載兩群組
    * （不等 watcher——它只看得到 `openspec/changes/` 那一半，且要等 debounce）。
-   * 卡片在操作期間先行呈現於目的地群組（樂觀移動），失敗即撤回並丟 toast：
+   * 項目在操作期間先行呈現於目的地群組（樂觀移動），失敗即撤回並丟 toast：
    * 實際狀態仍以重新列舉的結果為準。
    */
   function park(name: string): Promise<void> {
@@ -317,7 +317,7 @@ export const useChangesStore = defineStore('changes', () => {
     if (moving.value)
       return
 
-    // 快照在拿起那一刻取：來源群組此時一定還有這張卡（moving 閘門保證前面沒有別的搬移在飛）。
+    // 快照在拿起那一刻取：來源群組此時一定還有這一筆（moving 閘門保證前面沒有別的搬移在飛）。
     // 找不到＝底層資料剛被外部重載抽走了對象，操作已無從談起，安靜放棄即可
     const origin = direction === 'park' ? changes.value : parked.value
     const source = origin.find(item => item.name === name)
@@ -338,18 +338,19 @@ export const useChangesStore = defineStore('changes', () => {
     }
     try {
       const result = await call()
+      moveResult.value = { name, direction, ok: result.ok }
       if (result.ok) {
         // 行動成功：記下此刻的兩側落地水位，settleMove 的外部刪除判定以此為時間基準
         // （行動在飛時 moving 可能已被提早反映結果的落地資料收掉，故需判空）
         if (moving.value?.name === name) {
           moving.value = {
             ...moving.value,
-            landedFloor: { changes: changesLandSeq.value, parked: parkedLandSeq },
+            landedFloor: { changes: changesLandSeq.value, parked: parkedLandSeq.value },
           }
         }
         // 不在這裡清樂觀層：這次 load() 的 listChanges 可能被 watcher 觸發的 loadSilently()
         // 搶走 loadSeq 而被丟棄，此時 changes.value 仍是搬移前的舊資料——若這裡就撤 moving，
-        // 過期資料會直接露出（卡片在原群組短暫復活）。moving 改由 settleMove() 在底層資料
+        // 過期資料會直接露出（它在原群組短暫復活）。moving 改由 settleMove() 在底層資料
         // 真正反映搬移結果時才撤除（見該函式），不限於這次 load()。visibleChanges／
         // visibleParked 的去重邏輯墊底，moving 多留一會兒也不會露出重複卡，因此不必急著
         // 在這次 load() 本身撤除
@@ -364,6 +365,7 @@ export const useChangesStore = defineStore('changes', () => {
     catch (error) {
       // call() 理論上把錯誤包進 result、不應該拋，這裡兜底避免例外讓 moving 卡死轉圈
       moving.value = null
+      moveResult.value = { name, direction, ok: false }
       throw error
     }
   }
@@ -404,7 +406,9 @@ export const useChangesStore = defineStore('changes', () => {
     parkReason,
     parkPending,
     moving,
+    moveResult,
     changesLandSeq,
+    parkedLandSeq,
     visibleChanges,
     visibleParked,
     activeCount,

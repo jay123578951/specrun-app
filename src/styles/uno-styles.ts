@@ -54,7 +54,7 @@ export function resolve(css: string, el: Element, states: State[] = [], pseudo?:
       catch {
         continue
       }
-      const specificity = (selector.replaceAll('::', '').match(/(?<!\\)[.:](?=[\w\\[-])/g) ?? []).length
+      const specificity = (selector.replaceAll('::', '').match(/(?<!\\)(?:[.:](?=[\w\\[-])|\[)/g) ?? []).length
       for (const declaration of body!.split(';')) {
         const colon = declaration.indexOf(':')
         if (colon < 0)

@@ -10,12 +10,12 @@ import { nextTick } from 'vue'
 import AppSidebar from '../components/AppSidebar.vue'
 import ArchivedView from '../components/ArchivedView.vue'
 import ArtifactPanel from '../components/ArtifactPanel.vue'
+import ArtifactSkeleton from '../components/ArtifactSkeleton.vue'
 import ArtifactTabs from '../components/ArtifactTabs.vue'
 import BrandMark from '../components/BrandMark.vue'
-import ChangeCard from '../components/ChangeCard.vue'
-import ChangeCardSkeleton from '../components/ChangeCardSkeleton.vue'
 import ChangeList from '../components/ChangeList.vue'
-import PageHeader from '../components/PageHeader.vue'
+import ChangeRow from '../components/ChangeRow.vue'
+import ListSkeleton from '../components/ListSkeleton.vue'
 import ProjectSwitcher from '../components/ProjectSwitcher.vue'
 import RoadmapPanel from '../components/RoadmapPanel.vue'
 import RoadmapView from '../components/RoadmapView.vue'
@@ -31,7 +31,7 @@ import { useRoadmapStore } from '../stores/roadmap'
 import { useSettingsStore } from '../stores/settings'
 import { useSpecsStore } from '../stores/specs'
 import { useViewStore } from '../stores/view'
-import { classesIn, generate, resolve } from './uno-styles'
+import { classesIn, generate, resolve, tokensCss } from './uno-styles'
 
 const gateway = vi.hoisted(() => ({
   listChanges: vi.fn(),
@@ -150,54 +150,48 @@ beforeEach(() => {
 
 afterEach(() => document.body.replaceChildren())
 
-describe('change 卡片的狀態顏色', () => {
-  const card = async (value: ChangeSummary | ParkedSummary) => {
-    const wrapper = await mounted(ChangeCard, { change: value })
+describe('change 清單的狀態顏色', () => {
+  const row = async (value: ChangeSummary | ParkedSummary) => {
+    const wrapper = await mounted(ChangeRow, { change: value })
     const root = wrapper.element as HTMLElement
     return {
       root,
-      bar: root.querySelector<HTMLElement>('div.bg-line > div')!,
-      number: byText(root, value.totalTasks ? `${value.completedTasks}/${value.totalTasks}` : value.name),
+      icon: root.querySelector('svg')!,
+      number: byText(root, value.totalTasks ? `${value.completedTasks}/${value.totalTasks}` : 'No tasks'),
       name: root.querySelector('h3')!,
-      time: root.querySelector('time')!.parentElement!,
+      time: root.querySelector('time')!.parentElement!.parentElement!,
     }
   }
 
   it('做到一半黃、做完綠、還沒開始灰，各有數字可讀', async () => {
-    const half = await card(change('half', 1, 2))
-    const done = await card(change('done', 2, 2))
-    const fresh = await card(change('fresh', 0, 2))
+    const half = await row(change('half', 1, 2))
+    const done = await row(change('done', 2, 2))
+    const fresh = await row(change('fresh', 0, 2))
     const style = await look()
 
-    expect(background(style(half.bar))).toEqual(token('progress'))
-    expect(background(style(done.bar))).toEqual(token('done'))
+    expect(style(half.icon).color).toEqual(token('progress'))
+    expect(style(half.number).color).toEqual(token('text-2'))
+    expect(style(done.icon).color).toEqual(token('done'))
     expect(style(done.number).color).toEqual(token('done'))
-    expect(fresh.bar.style.transform).toBe('scaleX(0)')
-    for (const el of all(fresh.root)) {
-      if (el !== fresh.bar)
-        expect(colors(style(el))).not.toMatch(VIVID)
-    }
+    for (const el of all(fresh.root))
+      expect(colors(style(el))).not.toMatch(VIVID)
   })
 
   it('沒有任務的 change 不出現任何鮮明顏色', async () => {
-    const empty = await card(change('empty', 0, 0))
+    const empty = await row(change('empty', 0, 0))
     const style = await look()
 
-    expect(empty.bar.style.transform).toBe('scaleX(0)')
-    for (const el of all(empty.root)) {
-      if (el !== empty.bar)
-        expect(colors(style(el))).not.toMatch(VIVID)
-    }
+    for (const el of all(empty.root))
+      expect(colors(style(el))).not.toMatch(VIVID)
   })
 
-  it('parked：做到一半與做完的進度、時間都是灰，名稱比進行中的暗', async () => {
-    const active = await card(change('active', 1, 2))
-    const items = [await card(parked('half', 1, 2)), await card(parked('done', 2, 2))]
+  it('parked：做到一半與做完的圖示、進度、時間都是灰，名稱比進行中的暗', async () => {
+    const active = await row(change('active', 1, 2))
+    const items = [await row(parked('half', 1, 2)), await row(parked('done', 2, 2))]
     const style = await look()
 
     expect(style(active.name).color).toEqual(token('text'))
     for (const item of items) {
-      expect(background(style(item.bar))).toEqual(token('text-3'))
       expect(style(item.number).color).toEqual(token('text-2'))
       expect(style(item.time).color).toEqual(token('text-3'))
       expect(style(item.name).color).toEqual(token('text-2'))
@@ -213,41 +207,38 @@ describe('詳情開啟中的那一筆：中性灰底，比滑鼠移上去明顯'
       expect(background(style(current, states))).toEqual(token('selected'))
       expect(colors(style(current, states))).not.toMatch(VIVID)
     }
-    expect(background(style(other))).toEqual(token('surface'))
-    expect(background(style(other, ['hover']))).toEqual(token('surface-hover'))
+    expect(background(style(other))).toBe('transparent')
+    expect(background(style(other, ['hover']))).toEqual(token('row-hover'))
     for (const row of [current, other])
       expect(borders(style(row))).toEqual([])
   }
 
   it('changes', async () => {
     void useDetailStore().show('a')
-    const a = await mounted(ChangeCard, { change: change('a', 1, 2) })
-    const b = await mounted(ChangeCard, { change: change('b', 1, 2) })
+    const a = await mounted(ChangeRow, { change: change('a', 1, 2) })
+    const b = await mounted(ChangeRow, { change: change('b', 1, 2) })
     const rows = [a, b].map(w => w.element.querySelector('article')!)
     expectSelection(await look(), rows[0]!, rows[1]!)
   })
 
-  const pages: { view: 'specs' | 'archived' | 'roadmap', component: typeof SpecsView, items: Parameters<typeof listsReturn>[0], open: () => void, rows: string }[] = [
+  const pages: { view: 'specs' | 'archived' | 'roadmap', component: typeof SpecsView, items: Parameters<typeof listsReturn>[0], open: () => void }[] = [
     {
       view: 'specs',
       component: SpecsView,
       items: { specs: [{ id: 'a', requirementCount: 1 }, { id: 'b', requirementCount: 1 }] as SpecSummary[] },
       open: () => void useSpecsStore().open('a'),
-      rows: 'button.list-row',
     },
     {
       view: 'archived',
       component: ArchivedView,
       items: { archived: [archivedItem('a', 1, 1), archivedItem('b', 1, 1)] },
       open: () => void useArchivedStore().open('2026-01-01-a'),
-      rows: 'button.list-row',
     },
     {
       view: 'roadmap',
       component: RoadmapView,
       items: { roadmap: [roadmapItem('a.md', 'other'), roadmapItem('b.md', 'other')] },
       open: () => useRoadmapStore().openFile('a.md'),
-      rows: 'article',
     },
   ]
 
@@ -258,33 +249,109 @@ describe('詳情開啟中的那一筆：中性灰底，比滑鼠移上去明顯'
     page.open()
     await flushPromises()
 
-    const rows = wrapper.element.querySelectorAll(page.rows)
+    const rows = wrapper.element.querySelectorAll('article')
     expect(rows).toHaveLength(2)
     expectSelection(await look(), rows[0]!, rows[1]!)
   })
 })
 
-describe('骨架卡片沒有外框', () => {
-  it('changes', async () => {
-    const wrapper = await mounted(ChangeCardSkeleton)
-    expect(borders((await look())(wrapper.element))).toEqual([])
-  })
-
+describe('佔位列', () => {
   it.each([
-    { view: 'specs', component: SpecsView },
-    { view: 'archived', component: ArchivedView },
-    { view: 'roadmap', component: RoadmapView },
-  ] as const)('$view', async ({ view, component }) => {
+    { view: 'changes', component: ChangeList, dots: 6 },
+    { view: 'specs', component: SpecsView, dots: 0 },
+    { view: 'archived', component: ArchivedView, dots: 6 },
+    { view: 'roadmap', component: RoadmapView, dots: 6 },
+  ] as const)('$view：6 筆、沒有外框，頁名與 Refresh 照常顯示', async ({ view, component, dots }) => {
     useProject(view)
     for (const list of [gateway.listSpecs, gateway.listArchived, gateway.listRoadmap])
       list.mockImplementation(never)
     const wrapper = await mounted(component)
     const style = await look()
 
-    const cards = wrapper.element.querySelectorAll('div[aria-hidden="true"].bg-surface')
-    expect(cards.length).toBeGreaterThan(1)
-    for (const card of cards)
-      expect(borders(style(card))).toEqual([])
+    const rows = [...wrapper.element.querySelectorAll('[data-skeleton-row]')]
+    expect(rows).toHaveLength(6)
+    expect(rows.filter(row => row.querySelector(':scope > span')).length).toBe(dots)
+    for (const row of rows)
+      expect(borders(style(row))).toEqual([])
+    expect(wrapper.get('h1').text().toLowerCase()).toBe(view)
+    expect(wrapper.find('button[aria-label="Refresh"]').exists()).toBe(true)
+  })
+})
+
+describe('不是 change 的清單：沒有可抓取的游標，按住拖動不選取文字', () => {
+  it.each([
+    { view: 'specs', component: SpecsView, items: { specs: [{ id: 'a', requirementCount: 1 }, { id: 'b', requirementCount: 1 }] as SpecSummary[] } },
+    { view: 'archived', component: ArchivedView, items: { archived: [archivedItem('a', 1, 1), archivedItem('b', 1, 1)] } },
+    { view: 'roadmap', component: RoadmapView, items: { roadmap: [roadmapItem('a.md', 'other'), roadmapItem('b.md', 'other')] } },
+  ] as const)('$view', async ({ view, component, items }) => {
+    useProject(view)
+    listsReturn(items as Parameters<typeof listsReturn>[0])
+    const wrapper = await mounted(component)
+    const style = await look()
+
+    const rows = wrapper.element.querySelectorAll('article')
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(style(row)['user-select']).toBe('none')
+      for (const el of all(row))
+        expect(style(el).cursor ?? '').not.toMatch(/grab/)
+    }
+  })
+})
+
+describe('四頁的空狀態', () => {
+  const CHANGES_BODY = 'Create one with the openspec CLI and it shows up here.'
+
+  async function empty(view: 'changes' | 'specs' | 'archived' | 'roadmap', component: typeof SpecsView, parkedItems: ParkedSummary[] = []) {
+    useProject(view)
+    listsReturn({})
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [] })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: parkedItems })
+    if (view === 'changes')
+      await useChangesStore().load()
+    return mounted(component)
+  }
+
+  it.each([
+    { view: 'changes', component: ChangeList },
+    { view: 'specs', component: SpecsView },
+    { view: 'archived', component: ArchivedView },
+    { view: 'roadmap', component: RoadmapView },
+  ] as const)('$view 的圖示是 inbox', async ({ view, component }) => {
+    const wrapper = await empty(view, component as typeof SpecsView)
+    const icons = [...wrapper.element.querySelectorAll('[class*="i-lucide-"]')]
+      .filter(el => !el.closest('header'))
+      .flatMap(el => [...el.classList].filter(name => name.startsWith('i-lucide-')))
+
+    expect(icons).toEqual(['i-lucide-inbox'])
+  })
+
+  it.each([
+    { title: '沒有 parked', parkedItems: [], body: CHANGES_BODY },
+    { title: '有 parked 時多一句拖回', parkedItems: [parked('p', 1, 2)], body: `${CHANGES_BODY} You can also drag one back from Parked.` },
+  ])('changes 的說明：$title', async ({ parkedItems, body }) => {
+    const wrapper = await empty('changes', ChangeList as typeof SpecsView, parkedItems)
+
+    expect(byText(wrapper.element, 'No active changes').nextElementSibling!.textContent!.trim()).toBe(body)
+  })
+})
+
+describe('佔位的閃爍', () => {
+  it.each([
+    { name: '清單的佔位列', component: ListSkeleton },
+    { name: '內容的佔位行', component: ArtifactSkeleton },
+  ])('$name：1.4 秒、最低不透明度 0.45；減少動態效果時停用', async ({ component }) => {
+    const wrapper = await mounted(component)
+    const css = await generate(classesIn(wrapper.element))
+    const reduced = interactions.slice(interactions.indexOf('@media (prefers-reduced-motion: reduce)'))
+    const bars = [...wrapper.element.querySelectorAll('.animate-pulse')]
+
+    expect(bars.length).toBeGreaterThan(1)
+    for (const bar of bars) {
+      expect(resolve(css, bar).animation).toBe('pulse 1.4s ease-in-out infinite')
+      expect(resolve(`${css}\n${reduced}`, bar).animation).toBe('none')
+    }
+    expect(css).toMatch(/@keyframes pulse\{50%\{opacity:\.45\}\}/)
   })
 })
 
@@ -295,29 +362,21 @@ describe('roadmap 的狀態顏色與標籤', () => {
     roadmapItem('child.md', 'other', { partOf: 'parent' }),
   ]
 
-  function expectAttentionText(style: Look, el: Element) {
-    expect(style(el).color).toEqual(token('attention'))
-    expect(background(style(el))).toBe('transparent')
-    expect(borders(style(el))).toEqual([])
-  }
-
   function expectNeutralChip(style: Look, el: Element) {
     expect(background(style(el))).toEqual(token('control'))
     expect(borders(style(el))).toEqual([])
     expect(colors(style(el))).not.toMatch(VIVID)
   }
 
-  it('清單：進度條黃、Blocked 橘字、part of 灰底無框', async () => {
+  it('清單：進行中的圖示黃、Blocked 圖示橘、part of 灰底無框', async () => {
     useProject('roadmap')
     listsReturn({ roadmap: items })
     const wrapper = await mounted(RoadmapView)
     const style = await look()
-    const bars = wrapper.element.querySelectorAll('span.origin-left')
+    const icons = [...wrapper.element.querySelectorAll('article svg')]
 
-    expect(bars).toHaveLength(1)
-    expect(background(style(bars[0]!))).toEqual(token('progress'))
+    expect(icons.map(icon => style(icon).color)).toEqual([token('progress'), token('attention')])
     expect(wrapper.text()).toContain('1/4')
-    expectAttentionText(style, byText(wrapper.element.querySelector('article span.text-attention')!.parentElement!, 'Blocked'))
     expectNeutralChip(style, [...wrapper.element.querySelectorAll('article span')].find(el => el.textContent!.trim().startsWith('part of'))!)
   })
 
@@ -329,25 +388,28 @@ describe('roadmap 的狀態顏色與標籤', () => {
     return (await mounted(RoadmapPanel)).element.parentElement!
   }
 
-  it('詳情：進行中的進度條黃', async () => {
-    const root = await panel('run.md')
-    const bar = root.querySelector('header span.origin-left')!
-    expect(background((await look())(bar))).toEqual(token('progress'))
+  it.each([
+    ['run.md', '1 of 4 done', 'progress'],
+    ['stuck.md', 'Blocked', 'attention'],
+  ])('詳情 %s：圖示有顏色，旁邊的文字 %s 不用鮮明顏色', async (file, text, color) => {
+    const status = (await panel(file)).querySelector('[data-status]')!
+    const style = await look()
+    const label = status.querySelector('svg')!.parentElement!
+    expect(label.textContent).toContain(text)
+    expect(style(status.querySelector('svg')!).color).toEqual(token(color))
+    expect(style(label).color).toEqual(token('text-2'))
   })
 
-  it('詳情：Blocked 橘字', async () => {
-    const root = await panel('stuck.md')
-    expectAttentionText(await look(), byText(root.querySelector('header')!, 'Blocked'))
-  })
-
-  it('詳情：Other 灰底無框', async () => {
-    const root = await panel('child.md')
-    expectNeutralChip(await look(), byText(root.querySelector('header')!, 'Other'))
+  it('詳情：沒有進度也沒有卡住的項目不出現鮮明顏色', async () => {
+    const status = (await panel('child.md')).querySelector('[data-status]')!
+    const style = await look()
+    for (const el of all(status))
+      expect(colors(style(el))).not.toMatch(VIVID)
   })
 })
 
 describe('封存頁', () => {
-  it('只有 7/8 那一筆是橘色且不加底，開啟詳情後仍是橘色；其餘為灰', async () => {
+  it('只有 7/8 那一筆的圖示是橘色，開啟詳情後仍是橘色；其餘為灰', async () => {
     useProject('archived')
     listsReturn({ archived: [archivedItem('short', 7, 8), archivedItem('full', 8, 8), archivedItem('other', 3, 3)] })
     const wrapper = await mounted(ArchivedView)
@@ -358,38 +420,59 @@ describe('封存頁', () => {
         await flushPromises()
       }
       const style = await look()
-      const short = byText(wrapper.element, '7/8')
-      expect(style(short).color).toEqual(token('attention'))
-      expect(background(style(short))).toBe('transparent')
-      for (const count of ['8/8', '3/3'])
-        expect(style(byText(wrapper.element, count)).color).toEqual(token('text-3'))
       const vivid = all(wrapper.element).filter(el => VIVID.test(colors(style(el))))
-      expect(vivid).toEqual([short])
+      expect(vivid).toEqual([wrapper.element.querySelector('article svg')])
+      expect(style(vivid[0]!).color).toEqual(token('attention'))
+      for (const count of ['7/8', '8/8', '3/3'])
+        expect(style(byText(wrapper.element, count)).color).toEqual(token('text-2'))
     }
   })
 })
 
-describe('詳情的 Parked 標籤與流程檔', () => {
-  it('parked · read-only 是次要文字色加灰底', async () => {
-    const detail = useDetailStore()
-    void detail.show('a', true)
+describe('詳情的 Parked 與流程檔', () => {
+  it('parked 的詳情：圖示與文字都是灰的', async () => {
+    useChangesStore().parked = [parked('a', 1, 2)]
+    void useDetailStore().show('a', true)
     const wrapper = await mounted(ArtifactPanel)
-    const label = byText(wrapper.element.parentElement!, 'Parked · read-only')
+    const status = wrapper.get('[data-status]').element
     const style = await look()
 
-    expect(style(label).color).toEqual(token('text-2'))
-    expect(background(style(label))).toEqual(token('control'))
+    expect(style(byText(status, 'Parked, read-only')).color).toEqual(token('text-2'))
+    expect(style(status.querySelector('svg')!).color).toEqual(token('ring-muted'))
+    for (const el of all(status))
+      expect(colors(style(el))).not.toMatch(VIVID)
   })
 
-  it('流程檔落後是橘色、最新是綠色，兩者旁邊都有文字', async () => {
-    for (const [status, color, text] of [['behind', 'attention', 'Behind CLI'], ['current', 'done', 'Up to date']] as const) {
-      const entry: WorkflowFilesEntry = { path: `/w/${status}`, version: '1.0.0', status }
-      const wrapper = await mounted(WorkflowFileRow, { entry })
-      const icon = wrapper.element.querySelector('span[aria-hidden="true"]')!
+  it.each([
+    ['behind', 'attention', 'Behind CLI'],
+    ['current', 'done', 'Up to date'],
+    ['ahead', 'text-3', 'Newer than CLI'],
+    ['unset', 'text-3', 'Not set up'],
+    ['missing', 'error', 'Folder not found'],
+  ] as const)('流程檔 %s：狀態文字是 %s 色，接在專案名稱後面', async (status, color, text) => {
+    const entry: WorkflowFilesEntry = { path: `/w/repo`, version: '1.0.0', status }
+    const wrapper = await mounted(WorkflowFileRow, { entry })
+    const label = byText(wrapper.element, text)
 
-      expect((await look())(icon).color).toEqual(token(color))
-      expect(wrapper.text()).toContain(text)
-    }
+    expect((await look())(label).color).toEqual(token(color))
+    expect(label.previousElementSibling!.textContent!.trim()).toBe('repo')
+  })
+
+  it('整個 Settings 只有落後那一列的 Update 是實心按鈕', async () => {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.workflowFiles = [
+      { path: '/p', version: '1.0.0', status: 'behind' },
+      { path: '/q', version: '1.0.0', status: 'current' },
+    ]
+    settings.workflowOthersOpen = true
+    useProject('changes')
+    await mounted(SettingsModal)
+    const style = await look()
+    const solid = [...document.querySelectorAll('[role="dialog"] button')].filter(button => background(style(button)).includes('--sr-primary'))
+
+    expect(solid.map(button => button.getAttribute('aria-label'))).toEqual(['Update p'])
+    expect(style(solid[0]!).color).toEqual(token('primary-ink'))
   })
 
   it('拆分表：卡著是 attention、✅ 是完成色、接下來是 accent', async () => {
@@ -432,39 +515,35 @@ describe('側欄', () => {
     await mounted(AppSidebar)
     const aside = document.querySelector('aside')!
     const wrapper = { element: aside }
-    const rows = [...wrapper.element.querySelectorAll('button.project-item')] as HTMLElement[]
+    const rows = [...wrapper.element.querySelectorAll('button[data-project-path]')] as HTMLElement[]
     return { wrapper, rows }
   }
 
-  it('底色同視窗底，除了 Add project 的虛線框以外沒有任何線', async () => {
+  it('底色同視窗底，沒有任何線', async () => {
     const { wrapper } = await sidebar()
     const style = await look()
 
     expect(background(style(wrapper.element))).toEqual(token('bg'))
-    const lined = all(wrapper.element).filter(el => borders(style(el)).length > 0)
-    expect(lined.map(el => el.textContent?.trim())).toEqual(['Add project'])
-    expect(style(lined[0]!)['--un-border-style']).toBe('dashed')
+    expect(all(wrapper.element).filter(el => borders(style(el)).length > 0)).toEqual([])
   })
 
-  it('目前的專案灰底亮字且比移上去明顯；另外兩個沒有底色、字較暗', async () => {
+  it('目前的專案字最亮且較粗、沒有底色；另外兩個字較暗，各顯示自己的數量', async () => {
     const { rows } = await sidebar()
     const style = await look()
 
     expect(rows).toHaveLength(3)
     const [a, current, c] = rows as [HTMLElement, HTMLElement, HTMLElement]
-    for (const states of [[], ['hover']] as State[][]) {
-      expect(background(style(current, states))).toEqual(token('surface-hover'))
-      expect(style(current, states).color).toEqual(token('text'))
-    }
-    for (const other of [a, c]) {
-      expect(background(style(other))).toBe('transparent')
-      expect(style(other).color).toEqual(token('text-2'))
-      expect(background(style(other, ['hover']))).toEqual(token('panel'))
-    }
     for (const row of rows) {
-      const badge = byText(row, '3')
-      expect(background(style(badge))).toEqual(token('control'))
-      expect(colors(style(badge))).not.toMatch(VIVID)
+      expect(background(style(row))).toBe('transparent')
+      expect(background(style(row, ['hover']))).toEqual(token('side-hover'))
+    }
+    expect(style(current).color).toEqual(token('text'))
+    expect(style(current)['font-weight']).toContain('semibold')
+    expect(current.textContent).not.toContain('3')
+    for (const other of [a, c]) {
+      expect(style(other).color).toEqual(token('text-3'))
+      expect(style(other)['font-weight']).toBeUndefined()
+      expect(colors(style(byText(other, '3')))).not.toMatch(VIVID)
     }
   })
 
@@ -552,7 +631,7 @@ describe('拖曳落點是灰底虛線框', () => {
       Array.from({ length: active }, (_, i) => change(`a${i}`, 1, 2)),
       Array.from({ length: parkedCount }, (_, i) => parked(`p${i}`, 1, 2)),
     )
-    const source = wrapper.findAllComponents(ChangeCard).find(card => ('parkedAt' in card.props('change')) === (from === 'parked'))!
+    const source = wrapper.findAllComponents(ChangeRow).find(card => ('parkedAt' in card.props('change')) === (from === 'parked'))!
     expect(marked(wrapper.element)).toEqual([])
 
     source.vm.$emit('dragStart', { name: source.props('change').name, from })
@@ -569,34 +648,59 @@ describe('拖曳落點是灰底虛線框', () => {
 })
 
 describe('目前的頁與 tab 不用強調色', () => {
-  it('頁面選單：目前的頁灰底（移上去不變），其餘沒有底色', async () => {
+  it('側欄的四頁：目前的頁灰底（移上去不變），其餘沒有底色', async () => {
     useProject('specs')
-    const wrapper = await mounted(PageHeader)
-    await wrapper.get('.crumb-page').trigger('click')
-    const items = wrapper.findAll('[role="menuitem"]').map(item => item.element)
+    const wrapper = await mounted(ProjectSwitcher)
+    const items = wrapper.findAll('[data-pages] button').map(item => item.element)
     const style = await look()
 
     expect(items).toHaveLength(4)
     for (const item of items) {
       const current = item.getAttribute('aria-current') === 'page'
-      expect(background(style(item))).toEqual(current ? token('selected') : 'transparent')
-      expect(background(style(item, ['hover']))).toEqual(token(current ? 'selected' : 'surface-hover'))
+      expect(background(style(item))).toEqual(current ? token('side-selected') : 'transparent')
+      expect(background(style(item, ['hover']))).toEqual(token(current ? 'side-selected' : 'side-hover'))
       expect(colors(style(item))).not.toMatch(VIVID)
     }
   })
 
-  it('詳情 tab 的底線是亮灰', async () => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-    const wrapper = await mounted(ArtifactTabs, { items: [{ id: 'proposal' }, { id: 'design' }], current: 'design', identity: 'a', idPrefix: '' })
-    const bar = wrapper.element.querySelector('.tab-indicator')!
+  it('詳情的分頁：三種外觀都不用強調色', async () => {
+    const wrapper = await mounted(ArtifactTabs, { items: [{ id: 'proposal', missing: false }, { id: 'design', missing: false }, { id: 'tasks', missing: true }], current: 'design', idPrefix: '' })
+    const style = await look()
+    for (const tab of wrapper.element.querySelectorAll('[role="tab"]')) {
+      for (const states of [[], ['hover'], ['hover', 'active']] as State[][])
+        expect(colors(style(tab, states))).not.toMatch(VIVID)
+    }
+  })
+})
 
-    expect(background((await look())(bar))).toEqual(token('text-2'))
-    vi.unstubAllGlobals()
+describe('settings 開啟檔案位置的按鈕', () => {
+  it('靜止時就有灰底與淡邊、圓形；不能按時移上去與按下維持原樣', async () => {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.diagnostics = { configPath: '/c.json', projectPath: null, watching: true, appVersion: '1', canReveal: true }
+    await mounted(SettingsModal)
+    const style = await look()
+    const reveals = [...document.querySelectorAll('dl button')]
+    expect(reveals.map(button => button.getAttribute('aria-label'))).toEqual(['Open current project folder', 'Show config file in its folder'])
+    const [project, config] = reveals
+
+    for (const button of [config!, project!]) {
+      expect(background(style(button))).toEqual(token('control'))
+      expect(style(button)['--un-shadow']).toBe('var(--sr-shadow-control)')
+      expect(style(button)['border-radius']).toBe('calc(infinity * 1px)')
+      expect(style(button).width).toBe(style(button).height)
+    }
+    expect(background(style(config!, ['hover']))).toEqual(token('control-hover'))
+    expect(project!.getAttribute('aria-disabled')).toBe('true')
+    for (const states of [['hover'], ['hover', 'active']] as State[][]) {
+      expect(background(style(project!, states))).toEqual(token('control'))
+      expect(style(project!, states).color).toEqual(token('icon'))
+    }
   })
 })
 
 describe('settings 的線條與單選鈕', () => {
-  it('區段之間沒有橫線；外框與標題列下方的線保留；單選鈕是灰色', async () => {
+  it('區段之間、標題列下方與 CLI 狀態都沒有線；只有外框；單選鈕是灰色', async () => {
     useSettingsStore().isOpen = true
     await mounted(SettingsModal)
     const dialog = document.querySelector('[role="dialog"]')!
@@ -607,11 +711,125 @@ describe('settings 的線條與單選鈕', () => {
     expect(sections).toHaveLength(3)
     for (const section of sections)
       expect(borders(style(section))).toEqual([])
-    expect(style(dialog)['border-width']).toBe('1px')
-    expect(style(dialog.querySelector('header')!)['border-bottom-width']).toBe('1px')
+    expect(borders(style(dialog))).toEqual([])
+    expect(style(dialog)['--un-shadow']).toContain('0 0 0 1px var(--un-shadow-color, var(--sr-line),')
+    expect(borders(style(dialog.querySelector('header')!))).toEqual([])
+    expect(borders(style(dialog.querySelector('[data-testid="cli-status"]')!))).toEqual([])
     expect(radios).toHaveLength(2)
     for (const radio of radios)
       expect(style(radio)['accent-color']).toEqual(token('text-2'))
+  })
+})
+
+describe('settings 的尺寸', () => {
+  async function opened() {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.diagnostics = { configPath: '/c.json', projectPath: '/p', watching: true, appVersion: '1', canReveal: true }
+    settings.workflowFiles = [
+      { path: '/p', version: '1.0.0', status: 'behind' },
+      { path: '/q', version: '1.0.0', status: 'current' },
+    ]
+    settings.workflowOthersOpen = true
+    useProject('changes')
+    await mounted(SettingsModal)
+    const dialog = document.querySelector('[role="dialog"]')!
+    const css = await generate(classesIn(document.body))
+    const style = await look()
+    return { settings, dialog, css, style }
+  }
+
+  it('寬 560、圓角 14、標題 19／600，遮罩 53% 黑、陰影 0 24px 60px', async () => {
+    const { dialog, css, style } = await opened()
+    const title = dialog.querySelector('h2')!
+
+    expect(style(dialog)['max-width']).toBe('560px')
+    expect(style(dialog)['border-radius']).toBe('var(--radius-modal)')
+    expect(css).toMatch(/--radius-modal:\s*14px/)
+    expect(style(title)['font-size']).toContain('--text-ui-page-fontSize')
+    expect(css).toMatch(/--text-ui-page-fontSize:\s*19px/)
+    expect(style(title)['font-weight']).toContain('semibold')
+    expect(style(dialog)['--un-shadow']).toContain('var(--sr-shadow-modal)')
+    expect(tokensCss).toMatch(/--sr-shadow-modal:\s*0 24px 60px /)
+    expect(background(style(dialog.previousElementSibling!))).toEqual(token('overlay'))
+    expect(tokensCss).toMatch(/--sr-overlay:\s*rgb\(0 0 0 \/ 0\.53\)/)
+  })
+
+  it('每個區段標題 13／600；每一列最小高 42', async () => {
+    const { dialog, css, style } = await opened()
+    const headings = [...dialog.querySelectorAll('section > h3')]
+    expect(headings).toHaveLength(3)
+    for (const heading of headings) {
+      expect(style(heading)['font-size']).toContain('--text-ui-sm-fontSize')
+      expect(style(heading)['font-weight']).toContain('semibold')
+    }
+    expect(css).toMatch(/--text-ui-sm-fontSize:\s*13px/)
+
+    const rows = [
+      ...dialog.querySelectorAll('dl > div'),
+      ...[...dialog.querySelectorAll('[data-testid="workflow-row"]')].map(row => row.firstElementChild!),
+      dialog.querySelector('[data-testid="cli-status"]')!,
+      dialog.querySelector('input[type="radio"]')!.closest('label')!.parentElement!,
+    ]
+    expect(rows).toHaveLength(8)
+    for (const row of rows)
+      expect(style(row)['min-height']).toBe('42px')
+  })
+
+  it('開啟位置的兩顆都是 26px，點擊範圍 42px', async () => {
+    const { dialog, css, style } = await opened()
+    const buttons = [...dialog.querySelectorAll('dl button')]
+
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) {
+      expect([style(button).width, style(button).height]).toEqual(['26px', '26px'])
+      expect(resolve(css, button, [], 'before').inset).toBe('-8px')
+    }
+  })
+
+  it('文字按鈕高 32、左右 14、字 13／500、圖示與字相距 7', async () => {
+    const { dialog, css, style } = await opened()
+    const buttons = [...dialog.querySelectorAll('button.btn')]
+
+    expect(buttons.map(b => b.textContent!.trim())).toEqual(['Detect again', 'Update'])
+    for (const button of buttons) {
+      const own = style(button)
+      expect(own.height).toBe('32px')
+      expect(own['padding-inline']).toBe('14px')
+      expect(own.gap).toBe('7px')
+      expect(own['font-size']).toContain('--text-ui-sm-fontSize')
+      expect(own['font-weight']).toContain('medium')
+    }
+    expect(css).toMatch(/--fontWeight-medium:\s*500/)
+  })
+
+  it.each([
+    ['auto', 'Detect again'],
+    ['override', 'Verify & apply'],
+  ] as const)('%s 模式忙碌中：%s 停用，移上去維持停用靜止的樣子', async (mode, label) => {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.mode = mode
+    settings.detecting = true
+    await mounted(SettingsModal)
+    const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find(b => b.textContent!.trim() === label)!
+    const style = await look()
+
+    expect(button.disabled).toBe(true)
+    for (const states of [['hover'], ['hover', 'active']] as State[][]) {
+      expect(background(style(button, states))).toBe(background(style(button)))
+      expect(style(button, states).color).toBe(style(button).color)
+    }
+  })
+
+  it('流程檔的專案名稱不撐滿整列，狀態文字才會接在名稱旁', async () => {
+    const wrapper = await mounted(WorkflowFileRow, { entry: { path: '/w/repo', version: '1.0.0', status: 'behind' } })
+    const name = byText(wrapper.element, 'repo')
+    const style = await look()
+
+    expect(style(name).flex).toBeUndefined()
+    expect(style(name)['flex-grow']).toBeUndefined()
   })
 })
 
@@ -624,7 +842,7 @@ describe('文件內容的勾選框與拆分表', () => {
     return host
   }
 
-  it('打勾的底是 done 混黑 78%、白色的勾；沒打勾的不用 done', async () => {
+  it('打勾的底是 check（#2b9c63）、白色的勾；沒打勾的不用', async () => {
     const host = await rendered('- [x] a\n- [x] b\n- [ ] c\n', {})
     const sheet = document.createElement('style')
     sheet.textContent = read('markdown.css')
@@ -632,14 +850,91 @@ describe('文件內容的勾選框與拆分表', () => {
     const css = read('markdown.css')
     const boxes = [...host.querySelectorAll('input')]
 
+    expect(tokensCss).toMatch(/--sr-check:\s*#2b9c63;/)
     expect(boxes).toHaveLength(3)
     for (const box of boxes.slice(0, 2)) {
-      expect(resolve(css, box)['background-color']).toBe('color-mix(in srgb, var(--sr-done) 78%, black)')
+      expect(resolve(css, box)['background-color']).toBe('var(--sr-check)')
       const tick = decodeURIComponent(getComputedStyle(box).backgroundImage)
       expect(tick).toContain('stroke=\'#fff\'')
     }
-    expect(resolve(css, boxes[2]!)['background-color']).toEqual(token('bg'))
+    expect(resolve(css, boxes[2]!)['background-color']).toBeUndefined()
+    expect(resolve(css, boxes[2]!).border).toEqual(token('text-3'))
     sheet.remove()
+  })
+
+  it('唯讀的勾選框較淡，可以勾選的不淡', async () => {
+    const css = read('markdown.css')
+    const opacity = async (options: Parameters<typeof renderMarkdown>[1]) => {
+      const host = await rendered('- [x] a\n- [ ] b\n', options)
+      return [...host.querySelectorAll('input')].map(box => resolve(css, box).opacity)
+    }
+
+    expect(await opacity({})).toEqual(['0.6', '0.6'])
+    expect(await opacity({ interactive: true })).toEqual([undefined, undefined])
+  })
+
+  it('標題上 1.8em 下 0.6em；任務每一項上下 5、行高 1.65；勾選框 17px、框線 1.5px', async () => {
+    const css = read('markdown.css')
+    const host = await rendered('## 標題\n\n- [ ] a\n- [ ] b\n', {})
+
+    for (const level of ['h1', 'h2', 'h3', 'h4']) {
+      const heading = host.appendChild(document.createElement(level))
+      expect(resolve(css, heading).margin, level).toBe('1.8em 0 0.6em')
+    }
+    const items = [...host.querySelectorAll('li')]
+    expect(items).toHaveLength(2)
+    for (const item of items) {
+      const own = resolve(css, item)
+      expect(own.padding).toMatch(/^5px 0 5px /)
+      expect(own['line-height']).toBe('1.65')
+      expect(own['margin-top']).toBe('0')
+      const box = resolve(css, item.querySelector('input')!)
+      expect([box.width, box.height]).toEqual(['17px', '17px'])
+      expect(box.border).toBe('1.5px solid var(--sr-text-3)')
+    }
+  })
+
+  it('粗體 700、h4 用主文字色、清單項目之間沒有額外間距', async () => {
+    const css = read('markdown.css')
+    const host = await rendered('#### 小標\n\n**一** 與 **二**\n\n- a\n- b\n\n1. c\n2. d\n', {})
+    const bold = [...host.querySelectorAll('strong')]
+    const items = [...host.querySelectorAll('li')]
+
+    expect(bold).toHaveLength(2)
+    for (const el of bold)
+      expect(resolve(css, el)['font-weight']).toBe('700')
+    expect(resolve(css, host.querySelector('h4')!).color).toEqual(token('text'))
+    expect(items).toHaveLength(4)
+    for (const item of items) {
+      const own = resolve(css, item)
+      expect([own.margin, own['margin-top'], own['margin-bottom'], own.padding]).toEqual([undefined, undefined, undefined, undefined])
+    }
+  })
+
+  it('表格：表頭 700、主文字色，每一列含最後一列都有底線', async () => {
+    const css = read('markdown.css')
+    const host = await rendered('| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n', {})
+    const heads = [...host.querySelectorAll('th')]
+    const cells = [...host.querySelectorAll('th, td')]
+
+    expect(heads).toHaveLength(2)
+    for (const head of heads) {
+      expect(resolve(css, head)['font-weight']).toBe('700')
+      expect(resolve(css, head).color ?? resolve(css, host).color).toEqual(token('text'))
+    }
+    expect(cells).toHaveLength(6)
+    for (const cell of cells)
+      expect(resolve(css, cell)['border-bottom']).toBe('1px solid var(--sr-line)')
+  })
+
+  it('表格第一欄貼齊內文左緣', async () => {
+    const css = read('markdown.css')
+    const host = await rendered('| a | b |\n| - | - |\n| 1 | 2 |\n', {})
+    const first = [...host.querySelectorAll('tr > :first-child')]
+
+    expect(first).toHaveLength(2)
+    for (const cell of first)
+      expect(resolve(css, cell).padding).toMatch(/ 0$/)
   })
 
   it('拆分表：完成列降一階、接下來列加重、卡著列不變，狀態欄不折行', async () => {
@@ -659,16 +954,13 @@ describe('文件內容的勾選框與拆分表', () => {
 })
 
 describe('詳情面板的圖示按鈕', () => {
-  it('收合、複製、刷新都是圓形、有灰底與淡邊', async () => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  it('收合與複製都是圓形、有灰底與淡邊', async () => {
     void useDetailStore().show('a')
     const wrapper = await mounted(ArtifactPanel)
     const buttons = [...wrapper.element.parentElement!.querySelectorAll('button[aria-label]')]
     const style = await look()
 
-    expect(buttons.map(b => b.getAttribute('aria-label'))).toEqual(
-      expect.arrayContaining([expect.stringMatching(/collapse/i), 'Copy change name', 'Refresh changes']),
-    )
+    expect(buttons.map(b => b.getAttribute('aria-label'))).toEqual([expect.stringMatching(/collapse/i), 'Copy change name'])
     for (const button of buttons) {
       const own = style(button)
       expect(background(own)).toEqual(token('control'))
@@ -676,6 +968,5 @@ describe('詳情面板的圖示按鈕', () => {
       expect(own['border-radius']).toBe('calc(infinity * 1px)')
       expect(own.width).toBe(own.height)
     }
-    vi.unstubAllGlobals()
   })
 })

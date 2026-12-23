@@ -2,8 +2,11 @@ import type { PickFolderOutcome, ProjectActionResult, ProjectEntry, ProjectsSnap
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { gateway } from '../api'
+import { useArchivedStore } from './archived'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
+import { useRoadmapStore } from './roadmap'
+import { useSpecsStore } from './specs'
 import { useViewStore } from './view'
 
 /**
@@ -42,7 +45,7 @@ export const useProjectsStore = defineStore('projects', () => {
    * 數字取自 `changes.changes`（真實資料）而非 `changes.visibleChanges`（含樂觀搬移層）：
    * park／unpark 進行中那一刻兩者會差 1，但 visibleChanges 只是「畫面上暫時多顯示一張卡」
    * 的呈現手法，真正落地的 change 數以伺服端資料為準——徽章若跟著樂觀層走，操作失敗、
-   * 卡片彈回原群組時徽章又要再跳一次，反而製造抖動。
+   * 項目彈回原群組時徽章又要再跳一次，反而製造抖動。
    *
    * blockingError 非空（CLI 失敗／非 openspec 專案）時徽章寫回 null，不把「取不到數字」
    * 編造成「0 個 change」。
@@ -209,7 +212,7 @@ export const useProjectsStore = defineStore('projects', () => {
 
   /**
    * 收下新的清單快照；目前專案真的換了才動其他 store——
-   * 回主頁、detail 清空、changes 全量重載，最後才在背景補徽章。
+   * 回主頁、detail 與各頁清空、changes 全量重載，最後才在背景補徽章。
    */
   async function adopt(snapshot: ProjectsSnapshot, before: string | null): Promise<void> {
     applySnapshot(snapshot)
@@ -224,6 +227,9 @@ export const useProjectsStore = defineStore('projects', () => {
     // 也可能換掉目前專案，所以攔在這個唯一的匯流點，而不是各個按鈕上
     useViewStore().show('changes')
     detail.resetForProject()
+    useSpecsStore().reset()
+    useArchivedStore().reset()
+    useRoadmapStore().reset()
     changes.invalidate()
     await changes.load()
     detail.prefetch(changes.changes.map(change => change.name))

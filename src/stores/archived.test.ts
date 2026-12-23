@@ -94,3 +94,67 @@ describe('archived store：CLI 錯誤旗標', () => {
     expect(store.cliOutdated).toBe(outdated)
   })
 })
+
+describe('archived store：refresh() 一起更新清單與開啟中的詳情', () => {
+  const list = (...dirs: string[]) => ({ ok: true, targetPath: '/p', items: dirs.map(dir => ({ ...archivedItem(dir), name: `name-${dir}` })) })
+  const answer = (content: string) => ({ ok: true, detail: { name: 'a', artifacts: [{ id: 'proposal', missing: false, files: [{ path: 'proposal.md', content }] }, { id: 'tasks', missing: false, files: [{ path: 'tasks.md', content: '' }] }] } })
+  const failed = { ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+  })
+
+  async function opened() {
+    gateway.listArchived.mockResolvedValue(list('a', 'b'))
+    gateway.getArchivedDetail.mockResolvedValue(answer('old'))
+    const store = useArchivedStore()
+    await store.load()
+    await store.open('a')
+    store.selectTab('tasks')
+    return store
+  }
+
+  const shown = (store: ReturnType<typeof useArchivedStore>) => store.artifacts[0]?.files[0]?.content
+
+  it('過程中舊內容還在，完成後換成新內容並留在同一個分頁', async () => {
+    const store = await opened()
+    let resolve!: (value: unknown) => void
+    gateway.getArchivedDetail.mockReturnValue(new Promise(done => resolve = done))
+    const running = store.refresh()
+    await vi.waitFor(() => expect(store.contentRefreshing).toBe(true))
+    expect([shown(store), store.loading, store.busy]).toEqual(['old', false, true])
+
+    resolve(answer('new'))
+    await running
+    expect([shown(store), store.currentTab, store.busy]).toEqual(['new', 'tasks', false])
+  })
+
+  it('內容沒有差異時不換掉', async () => {
+    const store = await opened()
+    const before = store.artifacts
+    await store.refresh()
+    expect(store.artifacts).toBe(before)
+  })
+
+  it('項目已不在清單時收合', async () => {
+    const store = await opened()
+    gateway.listArchived.mockResolvedValue(list('b'))
+    await store.refresh()
+    expect([store.isOpen, store.contentError]).toEqual([false, null])
+  })
+
+  it('內容讀取失敗時舊內容留著並標示沒有更新', async () => {
+    const store = await opened()
+    gateway.getArchivedDetail.mockResolvedValue(failed)
+    await store.refresh()
+    expect([shown(store), store.contentError, store.staleWarning]).toEqual(['old', null, true])
+  })
+
+  it('清單讀取失敗時詳情的內容與名稱都留著', async () => {
+    const store = await opened()
+    gateway.listArchived.mockResolvedValue(failed)
+    await store.refresh()
+    expect([shown(store), store.openName]).toEqual(['old', 'name-a'])
+  })
+})

@@ -1,7 +1,7 @@
 import type { ArtifactFile, ChangeDetail, ChangeDetailResult, GatewayError } from '../api'
 import type { TaskLineEdit } from '../utils/task-line'
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { gateway } from '../api'
 import { isCheckedLine, isTaskLine, lineTextAt, lineTexts, toggleTaskLines } from '../utils/task-line'
 import { useChangesStore } from './changes'
@@ -27,7 +27,6 @@ export const useDetailStore = defineStore('detail', () => {
   const currentTab = ref<string | null>(null)
   /** 冷路徑載入中（無內容可顯示）；暖路徑的背景重取不打開這個旗標 */
   const loading = ref(false)
-  /** 使用者主動刷新中：面板清空並改用 skeleton 回饋（與導航動作的無動畫載入刻意對比） */
   const refreshing = ref(false)
   /** 冷路徑失敗才進這裡；畫面上已有內容時的失敗走 staleWarning */
   const error = ref<GatewayError | null>(null)
@@ -49,6 +48,9 @@ export const useDetailStore = defineStore('detail', () => {
 
   /** 每次載入拿一個序號；只有最後發出的那次能寫回狀態（快速連按 ↑↓ 會有多個請求在飛） */
   let seq = 0
+  let loadUnsettled = false
+
+  let awaitingMove = false
 
   /** 同一個 change 同時只發一次請求：預載與使用者點開撞在一起時共用同一趟 CLI */
   const inflight = new Map<string, Promise<ChangeDetailResult>>()
@@ -108,6 +110,7 @@ export const useDetailStore = defineStore('detail', () => {
   async function show(name: string, parked = false): Promise<void> {
     changeName.value = name
     isParked.value = parked
+    awaitingMove = isArriving()
 
     // parked 詳情不進快取：鍵是 change 名，與 active 撞名就會互相餵錯內容，
     // 而預載的清理邏輯（不在 active 清單中就淘汰）也會把它們掃掉。冷、小、少，重取即可。
@@ -131,6 +134,7 @@ export const useDetailStore = defineStore('detail', () => {
       return
 
     const mine = ++seq
+    loadUnsettled = true
     // 有內容在畫面上＝暖路徑：不開載入態、失敗也不換錯誤畫面
     const warm = detail.value !== null
     loading.value = !warm
@@ -146,6 +150,7 @@ export const useDetailStore = defineStore('detail', () => {
     if (mine !== seq)
       return
 
+    loadUnsettled = false
     if (result.ok) {
       if (!isParked.value)
         remember(name, result.detail)
@@ -155,13 +160,20 @@ export const useDetailStore = defineStore('detail', () => {
         currentTab.value = resolveTab(result.detail, currentTab.value)
       }
     }
-    else if (warm) {
-      staleWarning.value = true
-    }
     else {
-      error.value = result.error
+      showFailure(result.error)
     }
-    loading.value = false
+    loading.value = awaitingMove && detail.value === null
+  }
+
+  function showFailure(failure: GatewayError): void {
+    if (awaitingMove)
+      return
+
+    if (detail.value === null)
+      error.value = failure
+    else
+      staleWarning.value = true
   }
 
   /**
@@ -178,8 +190,9 @@ export const useDetailStore = defineStore('detail', () => {
     if (isParked.value)
       return
 
-    if (!names.includes(name)) {
-      close()
+    if (!names.includes(name) && !useChangesStore().blockingError) {
+      if (!isArriving())
+        close()
       return
     }
 
@@ -188,7 +201,8 @@ export const useDetailStore = defineStore('detail', () => {
 
   /**
    * 背景重取當前 change：內容有變才靜默換上，失敗什麼都不做——不設 staleWarning、
-   * 不進錯誤畫面，留著舊內容等下一次通知。
+   * 不進錯誤畫面，留著舊內容等下一次通知。例外是它作廢了還沒寫回的 load()：
+   * 那次的結果改由這裡寫回，失敗照 load() 的方式呈現。
    */
   async function loadSilently(): Promise<void> {
     const name = changeName.value
@@ -197,9 +211,22 @@ export const useDetailStore = defineStore('detail', () => {
 
     const mine = ++seq
     const result = await fetchDetail(name)
-    if (mine !== seq || !result.ok)
+    if (mine !== seq)
       return
 
+    const takesOverLoad = loadUnsettled
+    loadUnsettled = false
+    if (!result.ok) {
+      if (takesOverLoad) {
+        showFailure(result.error)
+        loading.value = awaitingMove && detail.value === null
+      }
+      return
+    }
+
+    loading.value = false
+    error.value = null
+    staleWarning.value = false
     remember(name, result.detail)
     if (!isSameDetail(detail.value, result.detail)) {
       detail.value = result.detail
@@ -207,16 +234,57 @@ export const useDetailStore = defineStore('detail', () => {
     }
   }
 
-  /**
-   * 手動刷新：清空面板＋skeleton。刷新是「我要等新資料」的明示，
-   * 這裡刻意不吃快取墊底——留著舊內容就看不出資料到底換過沒有。
-   */
+  function isArriving(): boolean {
+    const { moving } = useChangesStore()
+    return moving?.name === changeName.value && (moving.direction === 'park') === isParked.value
+  }
+
+  function isMissing(): boolean {
+    const name = changeName.value
+    if (!name || isArriving())
+      return false
+
+    const changes = useChangesStore()
+    return isParked.value
+      ? !changes.parked.some(item => item.name === name)
+      : !changes.blockingError && !changes.changes.some(change => change.name === name)
+  }
+
+  watch(() => useChangesStore().parkedLandSeq, () => {
+    if (isParked.value && isMissing())
+      close()
+  })
+
+  watch(() => useChangesStore().changesLandSeq, () => {
+    if (!isParked.value && isMissing())
+      close()
+  })
+
+  watch(() => useChangesStore().moveResult, (move) => {
+    const name = changeName.value
+    if (!awaitingMove || !name || move?.name !== name || (move.direction === 'park') !== isParked.value)
+      return
+
+    awaitingMove = false
+    if (!move.ok) {
+      close()
+      return
+    }
+
+    inflight.delete(name)
+    load()
+  })
+
   async function refresh(): Promise<void> {
     if (!changeName.value)
       return
 
+    if (isMissing()) {
+      close()
+      return
+    }
+
     refreshing.value = true
-    detail.value = null
     try {
       await load()
     }
@@ -227,12 +295,14 @@ export const useDetailStore = defineStore('detail', () => {
 
   function close(): void {
     seq++ // 讓飛在路上的請求作廢，免得關掉後才回來寫狀態
+    awaitingMove = false
     changeName.value = null
     isParked.value = false
     detail.value = null
     error.value = null
     staleWarning.value = false
     loading.value = false
+    refreshing.value = false
   }
 
   function selectTab(id: string): void {
@@ -338,7 +408,7 @@ export const useDetailStore = defineStore('detail', () => {
 
   /** 換上新的 tasks 內容；`onlyIf` 有值時只在目前內容與它相符才動（彈回用） */
   function setTasksContent(name: string, content: string, onlyIf?: string): void {
-    if (changeName.value !== name)
+    if (changeName.value !== name || isParked.value)
       return
 
     const current = detail.value

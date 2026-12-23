@@ -17,7 +17,7 @@
 #### Scenario: 記號呈現
 
 - **WHEN** 使用者開啟 App
-- **THEN** 側欄最上方一列由左至右為：一個帶終端機提示符號的點環，以及 wordmark "specrun"
+- **THEN** 側欄品牌列由左至右為：一個帶終端機提示符號的點環，以及 wordmark "specrun"
 
 #### Scenario: 記號不旋轉
 
@@ -30,12 +30,12 @@
 
 #### Scenario: 外部改動不影響記號
 
-- **WHEN** watcher 偵測到外部改檔，清單靜默重載、變更卡片高亮、進度條補間
+- **WHEN** watcher 偵測到外部改檔，清單靜默重載、變更的那一筆高亮、狀態圖示的扇形補間
 - **THEN** 記號的動態完全不變
 
 #### Scenario: 載入中不影響記號
 
-- **WHEN** 首次載入顯示 skeleton，或使用者按下手動刷新
+- **WHEN** 首次載入顯示佔位列，或使用者按下手動刷新
 - **THEN** 記號的動態完全不變
 
 #### Scenario: 錯誤狀態不影響記號
@@ -115,14 +115,14 @@
 
 ### Requirement: 記號的尺寸與它對側欄版面的影響
 
-記號 SHALL 佔 50×50px。此尺寸高於 wordmark 的行盒，側欄品牌列 SHALL 因此加高，其下的專案清單段與 Settings 段整批下移。
+記號 SHALL 佔 50×50px。此尺寸高於 wordmark 的行盒，側欄品牌列的高度 SHALL 由記號決定，MUST NOT 被壓縮。
 
 側欄寬度 MUST NOT 因記號而改變，品牌列 MUST NOT 換行，記號與 wordmark MUST NOT 被裁切。
 
 #### Scenario: 品牌列加高
 
 - **WHEN** 側欄呈現
-- **THEN** 品牌列高度為 85px（原為 68.6px），PROJECTS 段起點較原本下移 16.4px
+- **THEN** 品牌列高度為 70px（記號 50px，上 6px、下 14px），專案清單緊接在下
 
 #### Scenario: 一列放得下
 

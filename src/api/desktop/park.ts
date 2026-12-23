@@ -35,7 +35,7 @@ export async function parkChange(changeName: string): Promise<ParkActionResult> 
   }
   catch (error) {
     // 通道本身出事（外殼拒絕 invoke）時的兜底：這條路對外只回結果、不丟例外，
-    // 例外逸出的後果是卡片停在搬移中的樂觀狀態
+    // 例外逸出的後果是那一筆停在搬移中的樂觀狀態
     return fail('Could not park this change.', describe(error))
   }
 }

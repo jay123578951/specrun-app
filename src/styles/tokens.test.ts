@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { parseHexColor } from '../utils/orb-color'
 import { contrast, luminance, token, tokensCss } from './uno-styles'
 
 const raised = ['panel', 'surface', 'surface-hover', 'selected']
@@ -24,6 +25,39 @@ describe('tokens.css 色票', () => {
 
   it.each(['text', 'text-2', 'text-3', 'progress', 'done', 'attention'])('%s 在主區、卡片、移上去、選中的底色上不低於 4.5:1', (name) => {
     expectReadable(name, raised)
+  })
+
+  it.each(['text', 'text-2', 'text-3'])('%s 在清單列移上去、側欄目前的頁、詳情分頁的底色上不低於 4.5:1', (name) => {
+    expectReadable(name, ['row-hover', 'side-selected', 'tab'])
+  })
+
+  it.each(['progress', 'done', 'attention'])('%s 在清單列移上去的底色上不低於 4.5:1', (name) => {
+    expectReadable(name, ['row-hover'])
+  })
+
+  it('選中的底色比同一處滑鼠移上去的更亮，分頁由一般、移上去到目前逐階變亮', () => {
+    for (const levels of [['panel', 'row-hover', 'selected'], ['bg', 'side-hover', 'side-selected'], ['tab', 'tab-hover', 'tab-active']]) {
+      const values = levels.map(name => luminance(token(name)))
+      expect(values, levels.join('、')).toEqual([...values].sort((a, b) => a - b))
+      expect(new Set(values).size).toBe(values.length)
+    }
+  })
+
+  it.each([
+    ['side-hover', '#141416'],
+    ['side-selected', '#29292d'],
+    ['row-hover', '#232327'],
+    ['tab', '#242428'],
+    ['tab-hover', '#303035'],
+    ['tab-active', '#45454c'],
+    ['ring', '#7b7b84'],
+    ['ring-muted', '#8b8b95'],
+    ['ring-done-old', '#4b4b52'],
+    ['ring-tick', '#06170d'],
+    ['ring-tick-old', '#e0e0e5'],
+    ['ring-bar', '#2a0f05'],
+  ])('新增的 %s 是 design D1 的 %s', (name, hex) => {
+    expect(token(name)).toEqual(parseHexColor(hex))
   })
 
   it('error 在 bg、panel、surface 上不低於 4.5:1', () => {

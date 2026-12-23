@@ -73,7 +73,7 @@ async function readCreatedAt(dir: string): Promise<number | null> {
   }
 }
 
-/** 讀不到就是沒有：卡片退回「No tasks」與空摘錄，不是錯誤（spec 目錄為準） */
+/** 讀不到就是沒有：清單退回「No tasks」與空摘錄，不是錯誤（spec 目錄為準） */
 async function readOptional(dir: string, relative: string): Promise<string | null> {
   const file = path.resolve(dir, relative)
   // 快照來自本 App 自己寫的 metadata，仍擋一次逃出 parked 目錄的路徑

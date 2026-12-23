@@ -14,6 +14,7 @@ const props = defineProps<{
   pendingLines?: number[]
   /** Roadmap 面板專用：引用連結解析與拆分表圖示；不傳時輸出與現況逐字相同（design D4） */
   roadmap?: RoadmapRenderOptions
+  itemName?: string
 }>()
 
 const emit = defineEmits<{
@@ -27,9 +28,9 @@ const html = shallowRef('')
 // 只認最後一次發出的，避免舊內容後到覆蓋新的
 let seq = 0
 
-watch([() => props.source, () => props.interactive, () => props.roadmap], async ([source, interactive, roadmap]) => {
+watch([() => props.source, () => props.interactive, () => props.roadmap, () => props.itemName], async ([source, interactive, roadmap, itemName]) => {
   const mine = ++seq
-  const rendered = await renderMarkdown(source, { interactive, roadmap })
+  const rendered = await renderMarkdown(source, { interactive, roadmap, itemName })
   if (mine === seq)
     html.value = rendered
 }, { immediate: true })

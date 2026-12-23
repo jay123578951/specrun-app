@@ -5,3 +5,7 @@
 export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
+
+export function isMacDesktopApp(): boolean {
+  return isTauri() && navigator.userAgent.includes('Macintosh')
+}

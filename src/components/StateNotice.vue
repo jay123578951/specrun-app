@@ -7,8 +7,8 @@ withDefaults(defineProps<{
   detail?: string
   tone?: 'neutral' | 'error'
   /**
-   * 空群組作為拖曳目的地：由自身的邊框與底色表達標示。
-   * 呼叫端 MUST NOT 在外層另加 outline——這個區塊已經有一圈實線框，外加即成雙層框。
+   * 空群組作為拖曳目的地：由自身的虛線框與底色表達標示。
+   * 呼叫端 MUST NOT 在外層另加 outline，否則會出現兩圈框。
    */
   target?: boolean
 }>(), { tone: 'neutral', target: false })
@@ -17,26 +17,24 @@ withDefaults(defineProps<{
 <template>
   <!-- 空狀態與區塊級錯誤共用：圖示＋一句原因＋一句怎麼辦，四種文案互不重複 -->
   <div
-    class="border rounded-lg px-6 py-10 text-center transition-[background-color,border-color] duration-150 ease-[var(--sr-ease-out)]"
-    :class="tone === 'error'
-      ? 'border-error/40 bg-error/5'
-      : (target ? 'border-line border-dashed bg-control' : 'border-line bg-surface')"
+    class="grid justify-items-center gap-[6px] rounded px-[24px] py-[44px] text-center transition-[background-color] duration-150 ease-[var(--sr-ease-out)]"
+    :class="target ? 'bg-control outline-1 outline-text-3 outline-dashed -outline-offset-1' : ''"
   >
     <span
-      class="mx-auto block h-6 w-6"
-      :class="[icon, tone === 'error' ? 'text-error' : 'text-text-3']"
+      class="h-[22px] w-[22px]"
+      :class="[icon, tone === 'error' ? 'text-error' : 'text-text-2']"
+      aria-hidden="true"
     />
-    <p class="mt-3 text-ui-base text-text">
+    <p class="mt-[4px] text-ui-base text-text font-semibold leading-[1.5]">
       {{ title }}
     </p>
-    <!-- 成為落點時整塊提亮：只動文字階，不加第二種顏色 -->
-    <p class="mx-auto mt-1 max-w-[52ch] text-ui-sm text-pretty" :class="target ? 'text-text-2' : 'text-text-3'">
+    <p class="max-w-[46ch] text-pretty text-ui-sm leading-[1.5]" :class="target ? 'text-text' : 'text-text-2'">
       {{ body }}
     </p>
-    <p v-if="detail" class="mx-auto mt-3 max-w-full truncate text-ui-sm text-text-3 font-mono" :title="detail">
+    <p v-if="detail" class="max-w-full min-w-0 truncate text-ui-sm text-text-3 font-mono" :title="detail">
       {{ detail }}
     </p>
-    <div v-if="$slots.default" class="mt-5 flex justify-center">
+    <div v-if="$slots.default" class="mt-[10px]">
       <slot />
     </div>
   </div>
