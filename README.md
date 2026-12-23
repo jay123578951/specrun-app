@@ -35,6 +35,18 @@ xattr -d com.apple.quarantine /Applications/specrun.app
 
 同理，macOS 15 之後 Finder 裡右鍵點 App 再選「打開」這條路也已經失效，不必嘗試。目前唯一的方式就是上面那行指令。
 
+## 更新
+
+specrun 不會自己更新，要手動換成新版。
+
+1. 關掉 specrun
+2. 到 [Releases](https://github.com/jay123578951/specrun-app/releases) 頁面下載新版的 dmg
+3. 開啟 dmg，把 `specrun.app` 拖進「應用程式」資料夾。系統詢問時選「取代」。選「保留兩者」的話，舊版不會被換掉，還會多出一份 `specrun 2.app`
+4. 再執行一次 `xattr -d com.apple.quarantine /Applications/specrun.app`。新下載的這份一樣會被系統擋下
+5. 退出 dmg，把下載資料夾裡的 dmg 丟到垃圾桶。macOS 不會自動刪安裝檔，不丟的話每更新一次就多留一份
+
+你的設定與已加入的專案不受影響，新版會接著用。
+
 ## 開發
 
 ```sh
