@@ -1,6 +1,6 @@
 /**
  * 品牌記號的染色：把 orb-engine 幾何算出的明暗值映射到
- * `--sr-surface` 與 `--sr-accent-bright` 之間，不墊下限——墊下限會壓縮深淺差距，
+ * `--sr-bg` 與 `--sr-accent-bright` 之間，不墊下限——墊下限會壓縮深淺差距，
  * 點會失去前後層次、糊成短橫槓——這是打樣時實際踩到的。
  *
  * 純函式、不碰 DOM：呼叫端自行用 getComputedStyle 讀兩個色票、parseHexColor 轉成 RgbColor 再傳入。
@@ -32,14 +32,14 @@ export function parseHexColor(hex: string): RgbColor {
 /**
  * `white` 是 orb-engine 座標系的墨色值（0 最亮、1 最暗，見 engine 內 `Dot.white` 的用法）；
  * 套件原本在深色底下會鏡射成 `1 - white` 再轉灰階，這裡同樣先鏡射成亮度，
- * 再以亮度在 surface（最暗）與 accentBright（最亮）之間線性內插。
+ * 再以亮度在 bg（最暗）與 accentBright（最亮）之間線性內插。
  */
-export function orbDotColor(white: number, surface: RgbColor, accentBright: RgbColor): RgbColor {
+export function orbDotColor(white: number, bg: RgbColor, accentBright: RgbColor): RgbColor {
   const brightness = 1 - Math.min(1, Math.max(0, white))
   return {
-    r: lerp(surface.r, accentBright.r, brightness),
-    g: lerp(surface.g, accentBright.g, brightness),
-    b: lerp(surface.b, accentBright.b, brightness),
+    r: lerp(bg.r, accentBright.r, brightness),
+    g: lerp(bg.g, accentBright.g, brightness),
+    b: lerp(bg.b, accentBright.b, brightness),
   }
 }
 

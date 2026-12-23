@@ -36,7 +36,7 @@ const splitOptions = computed(() => ({ resolveRef: roadmap.resolveRef, splitTabl
       <!-- 不可互動：取不到（updatedAt 為 null）整個不渲染、不留佔位（Requirement 詳情 header） -->
       <time
         v-if="roadmap.openItem?.updatedAt !== null && roadmap.openItem?.updatedAt !== undefined"
-        class="shrink-0 font-mono text-ui-xs tabular-nums text-text-3"
+        class="shrink-0 text-ui-xs tabular-nums text-text-3"
         :datetime="new Date(roadmap.openItem.updatedAt).toISOString()"
         :title="formatCreatedAtFull(roadmap.openItem.updatedAt)"
       >
@@ -81,7 +81,7 @@ const splitOptions = computed(() => ({ resolveRef: roadmap.resolveRef, splitTabl
         >
           <span class="h-1.5 w-24 overflow-hidden rounded-full bg-line">
             <span
-              class="block h-full origin-left rounded-full bg-accent transition-transform duration-300 ease-[var(--sr-ease-out)]"
+              class="block h-full origin-left rounded-full bg-progress transition-transform duration-300 ease-[var(--sr-ease-out)]"
               :style="{ transform: `scaleX(${Math.min(1, Math.max(0, roadmap.openItem.progress.completed / roadmap.openItem.progress.total))})` }"
             />
           </span>
@@ -89,13 +89,13 @@ const splitOptions = computed(() => ({ resolveRef: roadmap.resolveRef, splitTabl
         </span>
         <span
           v-else-if="roadmap.openItem?.group === 'blocked'"
-          class="shrink-0 whitespace-nowrap border border-parked/45 rounded-full px-2 py-0.5 text-ui-xs text-parked"
+          class="shrink-0 whitespace-nowrap text-ui-xs text-attention"
         >
           Blocked
         </span>
         <span
           v-else-if="roadmap.openItem?.group === 'other'"
-          class="shrink-0 whitespace-nowrap border border-line rounded-full px-2 py-0.5 text-ui-xs text-text-3"
+          class="shrink-0 whitespace-nowrap rounded-full bg-control px-2 py-0.5 text-ui-xs text-text-3"
         >
           Other
         </span>

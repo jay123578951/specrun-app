@@ -7,7 +7,7 @@ defineProps<{ entry: WorkflowFilesEntry }>()
 const settings = useSettingsStore()
 
 const WORKFLOW_STATUS = {
-  behind: { label: 'Behind CLI', icon: 'i-lucide-circle-arrow-up text-accent-bright' },
+  behind: { label: 'Behind CLI', icon: 'i-lucide-circle-arrow-up text-attention' },
   current: { label: 'Up to date', icon: 'i-lucide-circle-check text-done' },
   ahead: { label: 'Newer than CLI', icon: 'i-lucide-circle-arrow-down text-text-3' },
   unset: { label: 'Not set up', icon: 'i-lucide-circle-dashed text-text-3' },
@@ -18,10 +18,10 @@ function projectName(entry: WorkflowFilesEntry): string {
   return entry.path.split(/[\\/]/).filter(Boolean).pop() ?? entry.path
 }
 
-function rowNote(path: string): { failed: boolean, text: string } | null {
+function rowNote(path: string): { failed: boolean, prefix?: string, text: string } | null {
   const op = settings.workflowOps[path]
   if (op?.kind === 'failed')
-    return { failed: true, text: `Update failed: ${op.message}` }
+    return { failed: true, prefix: 'Update failed: ', text: op.message }
   if (op?.kind === 'done' && op.warning)
     return { failed: false, text: op.warning }
   return null
@@ -72,7 +72,7 @@ function rowNote(path: string): { failed: boolean, text: string } | null {
         :class="rowNote(entry.path)!.failed ? 'i-lucide-triangle-alert text-error' : 'i-lucide-info'"
         aria-hidden="true"
       />
-      <span class="min-w-0 font-mono text-pretty">{{ rowNote(entry.path)!.text }}</span>
+      <span class="min-w-0 text-pretty">{{ rowNote(entry.path)!.prefix }}<span class="font-mono">{{ rowNote(entry.path)!.text }}</span></span>
     </p>
   </li>
 </template>

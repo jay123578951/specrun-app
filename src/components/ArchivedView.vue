@@ -88,7 +88,7 @@ function progressTitle(completed: number, total: number): string {
           <div
             v-for="n in 4"
             :key="n"
-            class="border border-line rounded bg-surface px-4.5 py-3"
+            class="rounded bg-surface px-4.5 py-3"
             aria-hidden="true"
           >
             <div class="h-7 flex items-center gap-3">
@@ -160,26 +160,26 @@ function progressTitle(completed: number, total: number): string {
           :key="item.dir"
           type="button"
           class="list-row"
-          :class="archived.openDir === item.dir ? 'bg-accent/25 hover:bg-accent/35' : 'card-lift bg-surface'"
+          :class="archived.openDir === item.dir ? 'bg-selected' : 'card-lift bg-surface'"
           :aria-current="archived.openDir === item.dir ? 'true' : undefined"
           :aria-label="archived.openDir === item.dir ? `Collapse ${item.name}` : `Open ${item.name}`"
           @click="toggle(item.dir)"
         >
           <span
-            class="h-7 min-w-0 flex flex-1 items-center truncate text-ui-title text-text font-mono"
+            class="h-7 min-w-0 flex flex-1 items-center truncate text-ui-title text-text font-medium"
             :title="item.name"
           >
             {{ item.name }}
           </span>
 
           <div class="h-7 shrink-0 flex items-center gap-2">
-            <!-- 全完成淡化、未完成醒目：歸檔時沒做完值得一眼看到，所以那一種才給暖色 chip -->
+            <!-- 全完成淡化、未完成醒目：歸檔時沒做完值得一眼看到，所以那一種才給橘字 -->
             <span
               v-if="item.totalTasks > 0"
-              class="inline-flex items-center gap-1 text-ui-sm font-mono tabular-nums"
+              class="inline-flex items-center gap-1 text-ui-sm tabular-nums"
               :class="item.status === 'complete'
                 ? 'text-text-3'
-                : 'rounded-full bg-parked/12 px-2 py-0.5 text-parked'"
+                : 'text-attention'"
               :title="progressTitle(item.completedTasks, item.totalTasks)"
             >
               <span v-if="item.status === 'complete'" class="i-lucide-check h-3 w-3" aria-hidden="true" />

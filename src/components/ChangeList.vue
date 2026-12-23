@@ -69,10 +69,8 @@ const markParkedGroup = computed(() => dropTarget.value === 'parked' && store.pa
 
 /**
  * 群組標示用 outline 不用 border／padding：outline 不參與佈局，標示出現與消失都不推動任何卡片。
- * 框線用 line 而非 accent——accent/25 已經是「詳情開啟中的那張卡」
- * 的既有語意，同時出現兩種 accent 底就分不清哪個是什麼。
  */
-const GROUP_MARK = 'rounded bg-accent/5 outline-1 outline-dashed outline-line outline-offset-8'
+const GROUP_MARK = 'rounded bg-control outline-1 outline-dashed outline-line outline-offset-8'
 
 const activeZone = ref<HTMLElement | null>(null)
 const parkedZone = ref<HTMLElement | null>(null)

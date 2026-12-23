@@ -168,7 +168,7 @@ onBeforeUnmount(() => {
          transition-transform 就是 transform／translate／scale／rotate 一整組
          （preset-wind4 不收 transition-[translate,scale] 這種寫法） -->
     <span
-      class="tab-indicator absolute bottom-0 left-0 h-[2px] w-px origin-left bg-accent-bright"
+      class="tab-indicator absolute bottom-0 left-0 h-[2px] w-px origin-left bg-text-2"
       :class="animated
         ? 'transition-transform duration-180 ease-[var(--sr-ease-in-out)]'
         : 'transition-none'"

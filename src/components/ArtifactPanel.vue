@@ -80,7 +80,7 @@ const checkAllTitle = computed(() => {
            不留佔位——沒有建立時刻可顯示時，留白位置沒有意義 -->
       <time
         v-if="createdAt !== null"
-        class="shrink-0 font-mono text-ui-xs tabular-nums text-text-3"
+        class="shrink-0 text-ui-xs tabular-nums text-text-3"
         :datetime="new Date(createdAt).toISOString()"
         :title="formatCreatedAtFull(createdAt)"
       >
@@ -111,15 +111,14 @@ const checkAllTitle = computed(() => {
            padding 抵掉那一段，標題到按鈕與標題到 tabs 的「看起來」才等距。
            tab 高一改，這裡的 pb 就得跟著重算（ArchivedPanel 的頭部同構、必須同值） -->
       <div class="flex items-center gap-3 pb-[2px] pt-4.5">
-        <!-- font-medium 是 Plex Mono 目前載入的最重字重（400／500 兩檔，見 main.ts） -->
-        <h2 class="truncate text-ui-lg text-text font-mono font-medium" :title="detail.changeName ?? ''">
+        <h2 class="truncate text-ui-lg text-text font-medium" :title="detail.changeName ?? ''">
           {{ detail.changeName }}
         </h2>
 
         <!-- 唯讀不是壞掉：講清楚「這是 parked 的樣貌」比讓人納悶 checkbox 為何點不動好 -->
         <span
           v-if="detail.isParked"
-          class="shrink-0 flex items-center gap-1.5 rounded-full bg-parked/12 px-2 py-0.5 text-ui-xs text-parked"
+          class="shrink-0 flex items-center gap-1.5 rounded-full bg-control px-2 py-0.5 text-ui-xs text-text-2"
         >
           <span class="i-lucide-pause h-3 w-3" aria-hidden="true" />
           Parked · read-only

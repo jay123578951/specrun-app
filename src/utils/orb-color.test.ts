@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { orbDotColor, parseHexColor } from './orb-color'
 
-// 用 tokens.css 實際的兩個色票，驗證映射兩端各自到底：最暗端就落在 surface、不墊下限
-const surface = parseHexColor('#1a1f27')
+// 用 tokens.css 實際的兩個色票，驗證映射兩端各自到底：最暗端就落在側欄底色 bg、不墊下限
+const bg = parseHexColor('#060607')
 const accentBright = parseHexColor('#82b4c9')
 
 describe('orbDotColor', () => {
-  it('最暗端（white = 1）落在 surface', () => {
-    expect(orbDotColor(1, surface, accentBright)).toEqual(surface)
+  it('最暗端（white = 1）落在 bg', () => {
+    expect(orbDotColor(1, bg, accentBright)).toEqual(bg)
   })
 
   it('最亮端（white = 0）落在 accent-bright', () => {
-    expect(orbDotColor(0, surface, accentBright)).toEqual(accentBright)
+    expect(orbDotColor(0, bg, accentBright)).toEqual(accentBright)
   })
 
   it('中間值單調遞增（white 越小、每個色版都越接近 accent-bright）', () => {
-    const samples = [1, 0.8, 0.6, 0.4, 0.2, 0].map(white => orbDotColor(white, surface, accentBright))
+    const samples = [1, 0.8, 0.6, 0.4, 0.2, 0].map(white => orbDotColor(white, bg, accentBright))
     for (let i = 1; i < samples.length; i++) {
       expect(samples[i]!.r).toBeGreaterThanOrEqual(samples[i - 1]!.r)
       expect(samples[i]!.g).toBeGreaterThanOrEqual(samples[i - 1]!.g)
@@ -26,29 +26,29 @@ describe('orbDotColor', () => {
   })
 
   it('超出 [0, 1] 的 white 會被夾住，不外插', () => {
-    expect(orbDotColor(-0.5, surface, accentBright)).toEqual(accentBright)
-    expect(orbDotColor(1.5, surface, accentBright)).toEqual(surface)
+    expect(orbDotColor(-0.5, bg, accentBright)).toEqual(accentBright)
+    expect(orbDotColor(1.5, bg, accentBright)).toEqual(bg)
   })
 
   it('white = 0.5 精確落在線性中點（直接內插、不套曲線，也不四捨五入）', () => {
-    // surface #1a1f27＝(26,31,39)、accentBright #82b4c9＝(130,180,201)，中點＝算術平均
-    expect(orbDotColor(0.5, surface, accentBright)).toEqual({ r: 78, g: 105.5, b: 120 })
+    // bg #060607＝(6,6,7)、accentBright #82b4c9＝(130,180,201)，中點＝算術平均
+    expect(orbDotColor(0.5, bg, accentBright)).toEqual({ r: 68, g: 93, b: 104 })
   })
 
-  it('顏色由傳入的 surface/accent 決定，不寫死色票（spec：記號 MUST NOT 引入新色票）', () => {
-    const altSurface = parseHexColor('#000000')
+  it('顏色由傳入的 bg/accent 決定，不寫死色票（spec：記號 MUST NOT 引入新色票）', () => {
+    const altBg = parseHexColor('#000000')
     const altAccent = parseHexColor('#ff8800')
-    expect(orbDotColor(1, altSurface, altAccent)).toEqual(altSurface)
-    expect(orbDotColor(0, altSurface, altAccent)).toEqual(altAccent)
-    // 換一組色票，結果不能巧合等於本檔其他測試寫死的 surface/accentBright
-    expect(orbDotColor(1, altSurface, altAccent)).not.toEqual(surface)
-    expect(orbDotColor(0, altSurface, altAccent)).not.toEqual(accentBright)
+    expect(orbDotColor(1, altBg, altAccent)).toEqual(altBg)
+    expect(orbDotColor(0, altBg, altAccent)).toEqual(altAccent)
+    // 換一組色票，結果不能巧合等於本檔其他測試寫死的 bg/accentBright
+    expect(orbDotColor(1, altBg, altAccent)).not.toEqual(bg)
+    expect(orbDotColor(0, altBg, altAccent)).not.toEqual(accentBright)
   })
 })
 
 describe('parseHexColor', () => {
   it('解析 #rrggbb', () => {
-    expect(parseHexColor('#1a1f27')).toEqual({ r: 26, g: 31, b: 39 })
+    expect(parseHexColor('#060607')).toEqual({ r: 6, g: 6, b: 7 })
   })
 
   it('去掉前後空白（getComputedStyle().getPropertyValue() 對 CSS 自訂屬性常回傳帶空白的值）', () => {

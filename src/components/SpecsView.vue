@@ -111,7 +111,7 @@ function toggle(id: string): void {
           <div
             v-for="n in 4"
             :key="n"
-            class="border border-line rounded bg-surface px-4.5 py-3"
+            class="rounded bg-surface px-4.5 py-3"
             aria-hidden="true"
           >
             <div class="h-7 flex items-center gap-3">
@@ -155,12 +155,12 @@ function toggle(id: string): void {
           :key="spec.id"
           type="button"
           class="list-row"
-          :class="specs.openId === spec.id ? 'bg-accent/25 hover:bg-accent/35' : 'card-lift bg-surface'"
+          :class="specs.openId === spec.id ? 'bg-selected' : 'card-lift bg-surface'"
           :aria-current="specs.openId === spec.id ? 'true' : undefined"
           :aria-label="specs.openId === spec.id ? `Collapse ${spec.id}` : `Open ${spec.id}`"
           @click="toggle(spec.id)"
         >
-          <span class="h-7 min-w-0 flex flex-1 items-center truncate text-ui-title text-text font-mono" :title="spec.id">
+          <span class="h-7 min-w-0 flex flex-1 items-center truncate text-ui-title text-text font-medium" :title="spec.id">
             {{ spec.id }}
           </span>
           <span class="shrink-0 text-ui-sm text-text-3 tabular-nums">

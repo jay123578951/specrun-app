@@ -51,13 +51,13 @@ const noFiles = computed(() =>
     <template #header>
       <!-- 上下留白與 ArtifactPanel 的頭部同構，pb 必須同值（抵消 h-12 tabs 自帶的 ~10.6px 上方空白） -->
       <div class="flex items-center gap-3 pb-[2px] pt-4.5">
-        <h2 class="truncate text-ui-lg text-text font-mono font-medium" :title="archived.openDir ?? ''">
+        <h2 class="truncate text-ui-lg text-text font-medium" :title="archived.openDir ?? ''">
           {{ archived.openName }}
         </h2>
 
         <!-- 唯讀不是壞掉：講清楚「這是歸檔後的樣貌」比讓人納悶 checkbox 為何點不動好 -->
         <span
-          class="shrink-0 flex items-center gap-1.5 rounded-full bg-surface-hover px-2 py-0.5 text-ui-xs text-text-2"
+          class="shrink-0 flex items-center gap-1.5 rounded-full bg-control px-2 py-0.5 text-ui-xs text-text-2"
         >
           <span class="i-lucide-archive h-3 w-3" aria-hidden="true" />
           Archived · read-only

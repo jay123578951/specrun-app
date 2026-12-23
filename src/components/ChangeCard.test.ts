@@ -67,6 +67,13 @@ describe('changeCard 時間欄位隨時間更新', () => {
     expect(wrapper.find('time').attributes('title')).toBe(title)
   })
 
+  it('parked 且做到一半時不使用進行中的顏色', () => {
+    const change: ParkedSummary = { ...parkedChange(Date.now()), completedTasks: 1, totalTasks: 2, status: 'in-progress' }
+    const wrapper = mount(ChangeCard, { props: { change } })
+    expect(wrapper.html()).not.toContain('bg-progress')
+    expect(wrapper.get('[role="progressbar"] > div').classes()).toContain('bg-text-3')
+  })
+
   it('視窗切回可見時立即重算，且每張卡片都更新（不等例行計時）', async () => {
     vi.setSystemTime(new Date(2026, 5, 10, 23, 59, 30))
     const a = mount(ChangeCard, { props: { change: activeChange(new Date(2026, 5, 10, 18, 38).getTime()) } })

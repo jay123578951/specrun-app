@@ -37,7 +37,7 @@ const store = useChangesStore()
               {{ toast.detail }}
             </p>
           </div>
-          <!-- 視覺刻意比 icon-btn 小一階且無邊框——浮層上的次要動作不該與面板工具列同份量；
+          <!-- 視覺刻意比 icon-btn 小一階且無底色——浮層上的次要動作不該與面板工具列同份量；
                點擊面積則靠 ::before 補到 44px 與 icon-btn 同級。toast 卡片本體不可點，外擴不會偷走任何點擊。
                -2px 是光學補償：items-start 下 24.5px 的方框中心會落在 13px 標題行的中心下方 1.85px -->
           <button

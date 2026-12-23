@@ -141,7 +141,7 @@ function onPointerDown(event: PointerEvent): void {
       <!-- 專案段是純標籤：專案切換的唯一入口是側欄的專案清單 -->
       <template v-if="projects.currentProject">
         <span
-          class="truncate text-ui-sm text-text-3 font-mono"
+          class="truncate text-ui-sm text-text-3 font-medium"
           :title="projects.currentProject.path"
         >{{ projects.currentProject.name }}</span>
         <span class="shrink-0 text-ui-sm text-text-3" aria-hidden="true">/</span>
@@ -167,7 +167,6 @@ function onPointerDown(event: PointerEvent): void {
             role="menu"
             class="absolute left-0 top-full mt-1 min-w-36 origin-top-left border border-line rounded bg-surface p-1 shadow-[var(--sr-shadow-overlay)] z-menu"
           >
-            <!-- 當前項的 accent 底沿用側欄 nav 段原本的高亮，語意直接延續過來 -->
             <button
               v-for="page in PAGES"
               :key="page.value"
@@ -175,7 +174,7 @@ function onPointerDown(event: PointerEvent): void {
               role="menuitem"
               class="menu-item"
               :class="page.value === view.currentView
-                ? 'bg-accent/15 text-accent-bright hover:bg-accent/15 hover:text-accent-bright'
+                ? 'bg-selected text-text hover:bg-selected'
                 : ''"
               :aria-current="page.value === view.currentView ? 'page' : undefined"
               @click="select(page.value)"

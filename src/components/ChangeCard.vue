@@ -204,15 +204,15 @@ function runAction(): void {
   >
     <!-- 卡片是詳情的入口；hover 抬升並浮現單一動作按鈕（Park／Restore）。
          role=button 而非 <button>：卡片內含 progressbar 等流內容，塞進 button 不合法。
-         開啟中的那張改掛 accent 底、拿掉 card-lift——它已經是當前項，不再是入口。
+         開啟中的那張改掛 selected 底、拿掉 card-lift——它已經是當前項，不再是入口。
          拖曳中同樣拿掉 card-lift：它的 :active { transform: none } 會把拿起來的卡片壓回去。
          cursor 走 grab 而非 pointer：卡片同時是入口與可拖曳物件，而拖曳是這裡唯一「指標形狀才講得出來」
          的能力——點擊入口另有整片 hover 抬升在說。拿起後由 .card-dragging 接手 grabbing -->
     <article
       ref="root"
-      class="group cursor-grab border border-line rounded px-4.5 py-4 transition-[transform,background-color] duration-150 ease-[var(--sr-ease-out)] kbd-focus"
+      class="group cursor-grab rounded px-4.5 py-4 transition-[transform,background-color] duration-150 ease-[var(--sr-ease-out)] kbd-focus"
       :class="[
-        current ? 'bg-accent/25 hover:bg-accent/35' : 'bg-surface',
+        current ? 'bg-selected' : 'bg-surface',
         floating ? 'absolute inset-x-0 top-0 select-none card-dragging' : (current ? '' : 'card-lift'),
         returning ? 'card-returning' : '',
       ]"
@@ -230,22 +230,16 @@ function runAction(): void {
       @keydown.space.prevent="open()"
     >
       <div class="h-7 flex items-center gap-3">
-        <h3 class="truncate text-ui-title text-text font-mono" :title="change.name">
+        <h3 class="truncate text-ui-title font-medium" :class="parked ? 'text-text-2' : 'text-text'" :title="change.name">
           {{ change.name }}
         </h3>
 
         <!-- 與 park 鈕同一套 hover 浮現節奏：靜置的卡片只留標題與數字。
-             transition 與 hover:bg-line/70、active:bg-line 都要合併寫在同一個 class 字串裡：icon-btn
-             shortcut 產在 shortcuts layer、這裡的 utility 產在 default layer（後產生），同 property 才會
-             是這條蓋過 icon-btn 而非互相打斷——分開寫容易漏帶其中一顆。
-             hover:bg-line/70 蓋掉 icon-btn 的 hover:bg-surface-hover：卡片 hover 時底色已經是
-             surface-hover，這兩顆鈕只在那之後才浮現，同色會讓底色回饋整個消失。
-             active:bg-line 另補：icon-btn 的 active:bg-line/50 也在 shortcuts layer，若這裡只補
-             hover 不補 active，default layer 的 hover 規則會在按下時繼續生效、蓋掉 icon-btn 的
-             press 態——hover／press 要用同一層的兩條規則才能維持正確的遞亮階梯 -->
+             transition 要合併寫在同一個 class 字串裡：icon-btn shortcut 產在 shortcuts layer、
+             這裡的 utility 產在 default layer（後產生），分開寫會互相打斷 -->
         <CopyNameButton
           :name="change.name"
-          class="ml-0.5 opacity-0 transition-[opacity,background-color,color] duration-150 ease-[var(--sr-ease-out)] hover:bg-line/70 active:bg-line focus-visible:opacity-100 group-hover:opacity-100"
+          class="ml-0.5 h-[26px] w-[26px] opacity-0 transition-[opacity,background-color,color] duration-150 ease-[var(--sr-ease-out)] before:-inset-[9px] focus-visible:opacity-100 group-hover:opacity-100"
           @keydown.stop
         />
 
@@ -256,8 +250,8 @@ function runAction(): void {
         <div class="ml-auto flex shrink-0 items-center gap-4">
           <span
             v-if="hasTasks"
-            class="inline-flex items-center gap-1.5 text-ui-sm font-mono tabular-nums"
-            :class="isComplete ? 'text-done' : 'text-text-2'"
+            class="inline-flex items-center gap-1.5 text-ui-sm tabular-nums"
+            :class="isComplete && !parked ? 'text-done' : 'text-text-2'"
           >
             <span
               class="h-[13px] w-[13px]"
@@ -270,7 +264,7 @@ function runAction(): void {
 
           <span
             class="inline-flex items-center gap-1.5 text-ui-sm"
-            :class="parked ? 'text-parked' : 'text-text-2'"
+            :class="parked ? 'text-text-3' : 'text-text-2'"
           >
             <span class="i-lucide-clock h-[13px] w-[13px]" aria-hidden="true" />
             <time
@@ -289,16 +283,14 @@ function runAction(): void {
              background-color／color 的補間整個消失，只剩 opacity 在補間 -->
         <button
           type="button"
-          class="icon-btn ml-1 transition-[opacity,background-color,color] duration-150 ease-[var(--sr-ease-out)]"
+          class="icon-btn ml-1 h-[26px] w-[26px] transition-[opacity,background-color,color] duration-150 ease-[var(--sr-ease-out)] before:-inset-[9px]"
           :class="[
             // 透明度只由一個分支決定：與 opacity-0 對打的 utility 會依 CSS 順序勝出，
             // 導致「不能 park 的專案反而每張卡都常駐一顆按鈕」
             pending ? 'opacity-100' : 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100',
             // 禁用走 aria-disabled 而非 disabled 屬性：原生 disabled 收不到 hover，
-            // 「為什麼不能 park」的 tooltip 就永遠沒機會出現。
-            // hover／press 底色同理只由一個分支決定（層順序理由同上方 CopyNameButton 註解）：
-            // 同時存在會讓「禁用時不換色」與「可用時遞亮」互搶同一個 property
-            disabled ? 'cursor-not-allowed text-text-3 hover:bg-transparent hover:text-text-3' : 'hover:bg-line/70 active:bg-line',
+            // 「為什麼不能 park」的 tooltip 就永遠沒機會出現
+            disabled ? 'cursor-not-allowed text-text-3 hover:bg-control hover:text-text-3 active:bg-control' : '',
           ]"
           :aria-disabled="disabled"
           :aria-label="actionTitle"
@@ -335,7 +327,7 @@ function runAction(): void {
         <!-- scaleX 而非 width：watcher 進度補間時才有便宜的 GPU 動畫可用 -->
         <div
           class="h-full origin-left rounded-full transition-transform duration-300 ease-[var(--sr-ease-out)]"
-          :class="isComplete ? 'bg-done' : 'bg-accent'"
+          :class="parked ? 'bg-text-3' : (isComplete ? 'bg-done' : 'bg-progress')"
           :style="{ transform: `scaleX(${ratio})` }"
         />
       </div>

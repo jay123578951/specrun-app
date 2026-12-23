@@ -1,5 +1,5 @@
 /**
- * Design tokens（色板 v2 ＋ 字體家族）
+ * Design tokens（色票 ＋ 字體家族）
  *
  * 值的權威來源：docs/ui-structure-decisions.md「風格層決策」段落，改值請兩邊同步。
  * uno.config.ts 的 theme 以 var() 引用這裡，元件只寫語意 utility（bg-surface、text-text-2、border-line），
@@ -7,9 +7,10 @@
  *
  * 前綴 --sr-：避開 UnoCSS Wind4 自己產生的 --colors-* / --font-* / --text-* / --radius-* 變數空間。
  *
- * Elevation 規範：層次靠 surface 色階＋1px 邊框做，全域禁用 box-shadow；
- * 唯一例外是浮層（dropdown、toast、Settings modal）用的 --sr-shadow-overlay。
- * modal 是第三個適用者，且是唯一帶遮罩的一個（--sr-overlay）。
+ * Elevation 規範：層次靠底色階＋1px 邊框做，卡片與面板不用 box-shadow。
+ * 例外只有兩種：浮層（dropdown、toast、Settings modal）用的 --sr-shadow-overlay，
+ * 與按鈕的淡邊、輕陰影 --sr-shadow-control。
+ * modal 是唯一帶遮罩的浮層（--sr-overlay）。
  * 適用範圍到此為止：MUST NOT 擴及 slideover——PanelShell 的「無陰影、無 backdrop、
  * 露出區的清單不變暗也不被攔截」，不受本例外影響。
  */
@@ -17,26 +18,37 @@
 :root {
   color-scheme: dark;
 
-  /* 色彩：微藍冷底、飽和度鎖同一低水位，accent 是唯一「顏色」 */
-  --sr-bg: #11151a; /* 視窗底 */
-  --sr-surface: #1a1f27; /* 卡片、側欄 */
-  --sr-surface-hover: #222834; /* hover 抬升 */
-  --sr-line: #323b48; /* 分隔線與卡片輪廓 */
-  --sr-text: #dfe5ed; /* 主文字 */
-  --sr-text-2: #a7b0bd; /* 次要：時間、n/m */
-  --sr-text-3: #6c7583; /* 摘錄、佔位 */
-  --sr-accent: #3a7791; /* 品牌色：進度條填色、選中底、chip 底 */
-  --sr-accent-bright: #82b4c9; /* active 文字、focus ring、圖示高亮 */
+  /* 底色：由深到淺，順序與文字對比由 tokens.test.ts 檢查 */
+  --sr-bg: #060607; /* 視窗底、側欄，以及面板裡往下凹的區塊（程式碼、輸入框） */
+  --sr-panel: #1a1a1d; /* 主區圓角面板；側欄項目 hover */
+  --sr-surface: #222226; /* 卡片、詳情面板、Settings、選單、toast */
+  --sr-surface-hover: #2a2a2e; /* 卡片與選單項目 hover；側欄目前的專案 */
+  --sr-selected: #35353b; /* 詳情開啟中的清單項、選單中目前的頁 */
+  --sr-line: #3a3a40; /* 保留的線條、進度條軌道 */
 
-  /* Markdown 行內 code：沿用 chip 的語彙（色相低比例底＋亮字）。
-     辨識度由字扛（字對底 7.87:1），底只做極輕的襯——底對面板僅 1.13:1，
-     單獨看等於沒有，這是刻意的：句子不該被一排色塊切斷。
-     字色比 --sr-accent-bright 更亮、彩度更低，才不會跟同色的連結認錯 */
-  --sr-code-bg: #1e2a34; /* accent 12% 疊在 surface 上 */
-  --sr-code-text: #a8c2d1;
-  --sr-parked: #c4956b; /* 霧橙 */
-  --sr-done: #6bafa3; /* 霧青綠 */
-  --sr-error: #c07886; /* 霧紅 */
+  /* 文字三階 */
+  --sr-text: #f4f4f6; /* 主文字 */
+  --sr-text-2: #c4c4cb; /* 次要：時間、n/m */
+  --sr-text-3: #a1a1aa; /* 摘錄、佔位 */
+
+  /* 強調色：連結、選取框、品牌記號、提示 */
+  --sr-accent: #3a7791;
+  --sr-accent-bright: #82b4c9;
+
+  /* Markdown 行內 code：中性底＋亮字 */
+  --sr-code-bg: #2b2b30;
+  --sr-code-text: #dcdce1;
+
+  /* 狀態 */
+  --sr-progress: #f5c542; /* 進行中 */
+  --sr-done: #34c77b; /* 完成 */
+  --sr-attention: #ff7a45; /* 需要處理 */
+  --sr-error: #ff5c6c; /* 錯誤 */
+
+  /* 按鈕底色：半透明的白，疊在任何底色上都比周圍亮一階 */
+  --sr-control: rgb(255 255 255 / 0.07);
+  --sr-control-hover: rgb(255 255 255 / 0.13);
+  --sr-control-active: rgb(255 255 255 / 0.17);
 
   /* 字體：Manrope 不含中文字形，鏈尾接 TC 讓中英混排自然 fallback */
   --sr-font-ui: 'Manrope', 'IBM Plex Sans TC', 'PingFang TC', system-ui, sans-serif;
@@ -44,8 +56,11 @@
   --sr-font-tc: 'IBM Plex Sans TC', 'PingFang TC', system-ui, sans-serif;
   --sr-font-serif: 'Lora', Georgia, serif; /* 僅 wordmark */
 
-  /* 浮層陰影：全 App 唯一允許的 box-shadow */
+  /* 浮層陰影 */
   --sr-shadow-overlay: 0 8px 24px -8px rgb(0 0 0 / 0.55);
+
+  /* 按鈕的淡邊與輕陰影：用 box-shadow 畫邊，不佔版面 */
+  --sr-shadow-control: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 1px 3px rgb(0 0 0 / 0.45);
 
   /* modal 遮罩：極輕壓暗。深色主題下 modal 與背後卡片同為 --sr-surface，
      不壓暗的話邊界只剩 1px 線在撐；壓到標準的 0.55 又會把一個九行的設定盒演成重大中斷 */

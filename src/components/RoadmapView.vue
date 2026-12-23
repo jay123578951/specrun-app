@@ -105,7 +105,7 @@ function plainTitle(item: RoadmapSummary): string {
           <div
             v-for="n in 4"
             :key="n"
-            class="border border-line rounded bg-surface px-4.5 py-3"
+            class="rounded bg-surface px-4.5 py-3"
             aria-hidden="true"
           >
             <div class="h-7 flex items-center gap-3">
@@ -164,8 +164,8 @@ function plainTitle(item: RoadmapSummary): string {
             <article
               v-for="item in group.items"
               :key="item.file"
-              class="group relative border border-line rounded px-4.5 py-3 transition-[transform,background-color] duration-150 ease-[var(--sr-ease-out)] kbd-focus"
-              :class="roadmap.openFileName === item.file ? 'bg-accent/25 hover:bg-accent/35' : 'card-lift bg-surface'"
+              class="group relative rounded px-4.5 py-3 transition-[transform,background-color] duration-150 ease-[var(--sr-ease-out)] kbd-focus"
+              :class="roadmap.openFileName === item.file ? 'bg-selected' : 'card-lift bg-surface'"
               role="button"
               tabindex="0"
               :aria-current="roadmap.openFileName === item.file ? 'true' : undefined"
@@ -188,14 +188,14 @@ function plainTitle(item: RoadmapSummary): string {
                 <CopyNameButton
                   :name="plainTitle(item)"
                   label="title"
-                  class="ml-0.5 shrink-0 opacity-0 transition-[opacity,background-color,color] duration-150 ease-[var(--sr-ease-out)] hover:bg-line/70 active:bg-line focus-visible:opacity-100 group-hover:opacity-100"
+                  class="ml-0.5 h-[26px] w-[26px] shrink-0 opacity-0 transition-[opacity,background-color,color] duration-150 ease-[var(--sr-ease-out)] before:-inset-[9px] focus-visible:opacity-100 group-hover:opacity-100"
                   @keydown.stop
                 />
 
                 <div class="ml-auto flex shrink-0 items-center gap-3">
                   <span
                     v-if="item.partOf"
-                    class="whitespace-nowrap border border-line rounded-full px-2 py-0.5 text-ui-xs text-text-2"
+                    class="whitespace-nowrap rounded-full bg-control px-2 py-0.5 text-ui-xs text-text-2"
                   >
                     part of <template v-for="(seg, i) in splitInlineCode(item.partOf)" :key="i">
                       <code v-if="seg.code" class="font-mono">{{ seg.text }}</code>
@@ -211,7 +211,7 @@ function plainTitle(item: RoadmapSummary): string {
                   >
                     <span class="h-1.5 w-24 overflow-hidden rounded-full bg-line">
                       <span
-                        class="block h-full origin-left rounded-full bg-accent transition-transform duration-300 ease-[var(--sr-ease-out)]"
+                        class="block h-full origin-left rounded-full bg-progress transition-transform duration-300 ease-[var(--sr-ease-out)]"
                         :style="{ transform: `scaleX(${Math.min(1, Math.max(0, item.progress.completed / item.progress.total))})` }"
                       />
                     </span>
@@ -219,7 +219,7 @@ function plainTitle(item: RoadmapSummary): string {
                   </span>
                   <span
                     v-else-if="group.key === 'blocked'"
-                    class="whitespace-nowrap border border-parked/45 rounded-full px-2 py-0.5 text-ui-xs text-parked"
+                    class="whitespace-nowrap text-ui-xs text-attention"
                   >
                     Blocked
                   </span>

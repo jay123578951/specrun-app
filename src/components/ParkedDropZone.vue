@@ -29,7 +29,7 @@ const body = computed(() => {
     class="border rounded border-dashed px-6 py-7 text-center text-ui-sm transition-[background-color,border-color,color] duration-150 ease-[var(--sr-ease-out)]"
     :class="unavailable
       ? 'border-line text-text-3/60'
-      : (active ? 'border-text-3 bg-accent/6 text-text-2' : 'border-text-3/50 text-text-3')"
+      : (active ? 'border-text-3 bg-control text-text-2' : 'border-text-3/50 text-text-3')"
     :aria-disabled="unavailable"
   >
     {{ body }}

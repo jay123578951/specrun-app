@@ -219,7 +219,7 @@ function focusable(): HTMLElement[] {
             </button>
           </header>
 
-          <div class="overflow-y-auto px-6 py-5 space-y-6">
+          <div class="overflow-y-auto px-6 py-5 space-y-8">
             <section>
               <h3 class="text-ui-xs text-text-3 uppercase tracking-wider">
                 openspec CLI
@@ -235,7 +235,7 @@ function focusable(): HTMLElement[] {
                   class="flex items-center gap-2 text-ui-base text-text-2 transition-opacity duration-150 ease-[var(--sr-ease-out)] has-[:disabled]:opacity-55 has-[:enabled]:hover:text-text"
                 >
                   <input
-                    class="kbd-focus h-4 w-4 accent-accent-bright disabled:cursor-not-allowed"
+                    class="kbd-focus h-4 w-4 accent-text-2 disabled:cursor-not-allowed"
                     type="radio"
                     name="cli-mode"
                     :checked="isAuto"
@@ -248,7 +248,7 @@ function focusable(): HTMLElement[] {
                   class="flex items-center gap-2 text-ui-base text-text-2 transition-opacity duration-150 ease-[var(--sr-ease-out)] has-[:disabled]:opacity-55 has-[:enabled]:hover:text-text"
                 >
                   <input
-                    class="kbd-focus h-4 w-4 accent-accent-bright disabled:cursor-not-allowed"
+                    class="kbd-focus h-4 w-4 accent-text-2 disabled:cursor-not-allowed"
                     type="radio"
                     name="cli-mode"
                     :checked="!isAuto"
@@ -260,7 +260,7 @@ function focusable(): HTMLElement[] {
               </div>
 
               <div v-if="isAuto" class="mt-3 flex items-center gap-3">
-                <p class="min-w-0 flex-1 truncate text-ui-sm text-text-2 font-mono" :title="settings.settings?.bin ?? ''">
+                <p class="min-w-0 flex-1 truncate text-ui-sm text-text-2" :class="{ 'font-mono': settings.settings?.bin }" :title="settings.settings?.bin ?? ''">
                   {{ settings.settings?.bin ?? 'Nothing detected' }}
                 </p>
                 <button
@@ -338,7 +338,7 @@ function focusable(): HTMLElement[] {
                   <!-- 成功態只講版本：路徑在上面那一區已經看得到（自動模式一行、手動模式在輸入欄裡），
                        在這裡再貼一次是同一個值佔兩個位置 -->
                   <p v-if="settings.status.kind === 'ok'" class="text-ui-sm text-text">
-                    Working — openspec {{ settings.status.version }}
+                    Working — openspec <span class="font-mono">{{ settings.status.version }}</span>
                   </p>
                   <template v-else-if="settings.status.kind === 'failed'">
                     <p class="text-ui-sm text-text">
@@ -369,7 +369,7 @@ function focusable(): HTMLElement[] {
                 <template v-else-if="settings.updateCheck?.status === 'available'">
                   <span class="i-lucide-circle-arrow-up h-4 w-4 shrink-0 text-accent-bright" aria-hidden="true" />
                   <p class="shrink-0 text-text">
-                    openspec {{ settings.updateCheck.latest }} is available
+                    openspec <span class="font-mono">{{ settings.updateCheck.latest }}</span> is available
                   </p>
                   <template v-if="settings.updateCheck.command">
                     <code class="min-w-0 flex-1 truncate text-text-2 font-mono" :title="settings.updateCheck.command">
@@ -399,7 +399,7 @@ function focusable(): HTMLElement[] {
               </div>
             </section>
 
-            <section class="border-t border-line pt-5" data-testid="workflow-files">
+            <section data-testid="workflow-files">
               <h3 class="text-ui-xs text-text-3 uppercase tracking-wider">
                 Project workflow files
               </h3>
@@ -417,7 +417,7 @@ function focusable(): HTMLElement[] {
               </p>
               <p v-else-if="settings.workflowFilesError !== null" class="mt-3 flex items-start gap-2 text-ui-sm text-text-2" role="status">
                 <span class="i-lucide-triangle-alert mt-0.5 h-4 w-4 shrink-0 text-error" aria-hidden="true" />
-                <span class="min-w-0 text-pretty">Can't read project workflow files: {{ settings.workflowFilesError }}</span>
+                <span class="min-w-0 text-pretty">Can't read project workflow files: <span class="font-mono">{{ settings.workflowFilesError }}</span></span>
               </p>
               <p v-else-if="settings.workflowFiles?.length === 0" class="mt-3 text-ui-sm text-text-2">
                 No projects added yet.
@@ -453,7 +453,7 @@ function focusable(): HTMLElement[] {
               </template>
             </section>
 
-            <section class="border-t border-line pt-5">
+            <section>
               <h3 class="text-ui-xs text-text-3 uppercase tracking-wider">
                 Environment
               </h3>

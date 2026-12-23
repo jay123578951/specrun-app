@@ -176,7 +176,7 @@ watch(() => [detail.changeName, specs.openId, archived.openDir, roadmap.openFile
 
     <!-- 清單是常駐層、詳情是覆蓋層：面板以容器內絕對定位蓋上來（不蓋 sidebar），
          清單本身不變形也不移位，所以只有面板需要進出場動畫 -->
-    <div ref="main" class="relative min-w-0 overflow-hidden">
+    <div ref="main" class="relative my-[8px] mr-[8px] min-w-0 overflow-hidden rounded-lg bg-panel">
       <ChangeList v-if="onChanges" />
       <SpecsView v-else-if="onSpecs" />
       <ArchivedView v-else-if="onArchived" />

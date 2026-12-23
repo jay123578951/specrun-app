@@ -231,7 +231,7 @@ async function confirmRemove(path: string): Promise<void> {
 
 <template>
   <!-- 佔滿品牌列與 Settings 之間：清單段自己捲，Add project 留在捲動範圍外、貼底 -->
-  <div class="min-h-0 flex flex-1 flex-col border-t border-line">
+  <div class="min-h-0 flex flex-1 flex-col">
     <!-- 清單長到擠壓側欄其他段時自己捲，不把 Add project／Settings 推出畫面 -->
     <nav class="min-h-0 overflow-y-auto px-3 pt-4" aria-label="Projects">
       <p class="px-2.5 text-ui-xs text-text-3 uppercase tracking-wider">
@@ -265,10 +265,10 @@ async function confirmRemove(path: string): Promise<void> {
           <!-- 移除確認就地取代該列：側欄 224px 放不下對話框，而且確認的對象就在這一行 -->
           <div
             v-if="confirming === project.path"
-            class="border border-line rounded bg-surface-hover px-2.5 py-2"
+            class="border border-line rounded bg-panel px-2.5 py-2"
           >
             <p class="text-ui-sm text-text-2 text-pretty">
-              Remove <span class="text-text font-mono">{{ project.name }}</span> from this list? Nothing on disk is deleted.
+              Remove <span class="text-text font-medium">{{ project.name }}</span> from this list? Nothing on disk is deleted.
             </p>
             <div class="mt-2 flex gap-1.5">
               <button type="button" class="btn-sm btn-danger flex-1" @click="confirmRemove(project.path)">
@@ -285,7 +285,7 @@ async function confirmRemove(path: string): Promise<void> {
               type="button"
               class="project-item"
               :class="project.current
-                ? 'bg-accent/15 text-accent-bright hover:bg-accent/15'
+                ? 'bg-surface-hover text-text hover:bg-surface-hover'
                 : 'text-text-2 hover:text-text'"
               :aria-current="project.current ? 'true' : undefined"
               :disabled="projects.busy && !project.current"
@@ -301,7 +301,7 @@ async function confirmRemove(path: string): Promise<void> {
                 :class="project.current ? 'i-lucide-folder-open' : 'i-lucide-folder'"
                 aria-hidden="true"
               />
-              <span class="min-w-0 flex-1 truncate text-ui-base font-mono">{{ project.name }}</span>
+              <span class="min-w-0 flex-1 truncate text-ui-base font-medium">{{ project.name }}</span>
 
               <!-- 暫時項（env／cwd 決定、未寫入設定）要看得出來，否則使用者會以為它已被記住。
                  與 badge 一起在 hover 時淡出，把右側讓給 ✕ -->
@@ -313,8 +313,8 @@ async function confirmRemove(path: string): Promise<void> {
 
               <span
                 v-if="project.badge !== null"
-                class="shrink-0 rounded-full px-1.5 text-ui-xs font-mono tabular-nums transition-opacity duration-150 ease-[var(--sr-ease-out)] group-hover:opacity-0"
-                :class="project.current ? 'bg-accent/25' : 'bg-line/60 text-text-3'"
+                class="shrink-0 rounded-full bg-control px-1.5 text-ui-xs tabular-nums transition-opacity duration-150 ease-[var(--sr-ease-out)] group-hover:opacity-0"
+                :class="project.current ? '' : 'text-text-3'"
               >{{ project.badge }}</span>
 
               <!-- 右側空無一物的專案照樣要預留 ✕ 的位置，否則只有它的名稱會被 ✕ 蓋掉尾巴——
@@ -326,12 +326,12 @@ async function confirmRemove(path: string): Promise<void> {
                落在 badge 原本佔的那一格內，長專案名不會因此被多遮一個字。right-2.5 是對齊
                project-item 的水平 padding——badge 走 flex 流、✕ 走絕對定位，右緣要自己對上。
                底色不透明是為了鍵盤 focus 這條路——那時列沒有 hover、下層 badge 還在，半透明
-               會疊字。中性起手、滑上去才轉 error，銜接確認態的 btn-danger -->
+               會疊字。移上去與按下只把中性灰底提亮、字轉亮：紅色留給確認框裡的移除鈕 -->
             <button
               v-if="!dragging"
               type="button"
               data-remove
-              class="absolute right-2.5 top-1/2 h-5 w-5 flex items-center justify-center rounded bg-line text-text-2 opacity-0 transition-[opacity,color,background-color] duration-150 ease-[var(--sr-ease-out)] -translate-y-1/2 hover:bg-error/20 hover:text-error active:bg-error/30 group-hover:opacity-100 disabled:cursor-not-allowed focus-visible:opacity-100 kbd-focus"
+              class="absolute right-2.5 top-1/2 h-5 w-5 flex items-center justify-center rounded bg-line text-text-2 opacity-0 transition-[opacity,color,background-color] duration-150 ease-[var(--sr-ease-out)] -translate-y-1/2 hover:bg-[color-mix(in_srgb,var(--sr-text)_15%,var(--sr-line))] hover:text-text active:bg-[color-mix(in_srgb,var(--sr-text)_25%,var(--sr-line))] group-hover:opacity-100 disabled:cursor-not-allowed focus-visible:opacity-100 kbd-focus"
               :disabled="projects.busy"
               :aria-label="`Remove ${project.name} from the list`"
               :title="`Remove ${project.name} from the list`"

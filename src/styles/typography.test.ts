@@ -1,0 +1,281 @@
+// @vitest-environment jsdom
+import type { ChangeSummary, RoadmapSummary } from '../api'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+import ArchivedPanel from '../components/ArchivedPanel.vue'
+import ArchivedView from '../components/ArchivedView.vue'
+import ArtifactPanel from '../components/ArtifactPanel.vue'
+import ChangeCard from '../components/ChangeCard.vue'
+import PageHeader from '../components/PageHeader.vue'
+import ProjectSwitcher from '../components/ProjectSwitcher.vue'
+import RoadmapPanel from '../components/RoadmapPanel.vue'
+import SettingsModal from '../components/SettingsModal.vue'
+import SpecPanel from '../components/SpecPanel.vue'
+import SpecsView from '../components/SpecsView.vue'
+import StateNotice from '../components/StateNotice.vue'
+import ToastStack from '../components/ToastStack.vue'
+import WorkflowFileRow from '../components/WorkflowFileRow.vue'
+import { useArchivedStore } from '../stores/archived'
+import { useChangesStore } from '../stores/changes'
+import { useDetailStore } from '../stores/detail'
+import { useProjectsStore } from '../stores/projects'
+import { useRoadmapStore } from '../stores/roadmap'
+import { useSettingsStore } from '../stores/settings'
+import { useSpecsStore } from '../stores/specs'
+import { useViewStore } from '../stores/view'
+import { classesIn, generate, resolve } from './uno-styles'
+
+const gateway = vi.hoisted(() => ({
+  listSpecs: vi.fn(),
+  listArchived: vi.fn(),
+  getChangeDetail: vi.fn(),
+  getSpecContent: vi.fn(),
+  getArchivedDetail: vi.fn(),
+}))
+vi.mock('../api', () => ({ gateway }))
+
+enableAutoUnmount(afterEach)
+
+const never = () => new Promise<never>(() => {})
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.resetAllMocks()
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  })
+  for (const content of [gateway.getChangeDetail, gateway.getSpecContent, gateway.getArchivedDetail])
+    content.mockImplementation(never)
+})
+
+afterEach(() => {
+  document.body.replaceChildren()
+  vi.unstubAllGlobals()
+})
+
+async function mounted(component: Parameters<typeof mount>[0], props: Record<string, unknown> = {}) {
+  const wrapper = mount(component, { props, attachTo: document.body })
+  await flushPromises()
+  return wrapper
+}
+
+function holding(text: string): Element {
+  const found = [...document.body.querySelectorAll('*')].filter(el => el.textContent?.replace(/\s+/g, ' ').trim() === text).at(-1)
+  if (!found)
+    throw new Error(`找不到文字：${text}`)
+  return found
+}
+
+async function typography() {
+  const css = await generate(classesIn(document.body))
+  const inherited = (el: Element, property: string) => {
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const value = resolve(css, node)[property]
+      if (value && value !== 'inherit')
+        return value
+    }
+    return ''
+  }
+  return {
+    mono: (el: Element) => inherited(el, 'font-family').includes('mono'),
+    weight: (el: Element) => inherited(el, 'font-weight'),
+    tabular: (el: Element) => inherited(el, '--un-numeric-spacing') === 'tabular-nums',
+  }
+}
+
+async function expectNames(...texts: string[]) {
+  const type = await typography()
+  for (const text of texts) {
+    expect(type.mono(holding(text)), text).toBe(false)
+    expect(type.weight(holding(text)), text).toContain('medium')
+  }
+}
+
+async function expectAlignedNumbers(...texts: string[]) {
+  const type = await typography()
+  for (const text of texts) {
+    expect(type.mono(holding(text)), text).toBe(false)
+    expect(type.tabular(holding(text)), text).toBe(true)
+  }
+}
+
+async function expectMono(...texts: string[]) {
+  const type = await typography()
+  for (const text of texts)
+    expect(type.mono(holding(text)), text).toBe(true)
+}
+
+function useProjects(...names: string[]) {
+  const projects = useProjectsStore()
+  projects.loaded = true
+  projects.currentPath = `/${names[0]}`
+  projects.projects = names.map((name, index) => ({ path: `/${name}`, name, current: index === 0, temporary: false, badge: 3 }))
+}
+
+function change(name: string, createdAt: number | null = null): ChangeSummary {
+  return { name, completedTasks: 1, totalTasks: 2, status: 'in-progress', lastModified: Date.now(), createdAt, summary: '' }
+}
+
+describe('名稱與數量用一般介面字體', () => {
+  it('changes 卡片：名稱與 n/m', async () => {
+    await mounted(ChangeCard, { change: change('add-thing') })
+    await expectNames('add-thing')
+    await expectAlignedNumbers('1/2')
+  })
+
+  it('change 詳情：名稱與建立時刻', async () => {
+    useChangesStore().changes = [change('add-thing', Date.UTC(2026, 0, 2))]
+    void useDetailStore().show('add-thing')
+    await mounted(ArtifactPanel)
+
+    await expectNames('add-thing')
+    const type = await typography()
+    const created = document.body.querySelector('time')!
+    expect(type.mono(created)).toBe(false)
+    expect(type.tabular(created)).toBe(true)
+  })
+
+  it('側欄：每個專案的名稱與數量、移除確認句裡的名稱', async () => {
+    useProjects('alpha', 'beta')
+    await mounted(ProjectSwitcher)
+
+    await expectNames('alpha', 'beta')
+    const type = await typography()
+    for (const row of document.body.querySelectorAll('button.project-item')) {
+      const badge = [...row.querySelectorAll('span')].find(el => el.textContent === '3')!
+      expect(type.mono(badge)).toBe(false)
+      expect(type.tabular(badge)).toBe(true)
+    }
+
+    document.body.querySelector<HTMLButtonElement>('button[aria-label^="Remove beta"]')!.click()
+    await nextTick()
+    await expectNames('beta')
+  })
+
+  it('頁首：專案名稱與數量', async () => {
+    useProjects('alpha')
+    useViewStore().currentView = 'specs'
+    await mounted(PageHeader, { count: 4 })
+
+    await expectNames('alpha')
+    expect((await typography()).mono(holding('(4)'))).toBe(false)
+  })
+
+  it('specs 清單：每一筆的 id 與需求數', async () => {
+    useProjects('alpha')
+    gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '/alpha', specs: [{ id: 'one-spec', requirementCount: 2 }, { id: 'two-spec', requirementCount: 5 }] })
+    await mounted(SpecsView)
+
+    await expectNames('one-spec', 'two-spec')
+    await expectAlignedNumbers('2 requirements', '5 requirements')
+  })
+
+  it('archived 清單：每一筆的名稱、n/m 與日期', async () => {
+    useProjects('alpha')
+    gateway.listArchived.mockResolvedValue({
+      ok: true,
+      targetPath: '/alpha',
+      items: [
+        { dir: '2026-01-01-short', name: 'short', archivedAt: '2026-01-01', completedTasks: 7, totalTasks: 8, status: 'incomplete' },
+        { dir: '2026-01-02-full', name: 'full', archivedAt: '2026-01-02', completedTasks: 3, totalTasks: 3, status: 'complete' },
+      ],
+    })
+    await mounted(ArchivedView)
+
+    await expectNames('short', 'full')
+    await expectAlignedNumbers('7/8', '3/3', '2026-01-01', '2026-01-02')
+  })
+
+  it('spec 詳情的標題', async () => {
+    void useSpecsStore().open('one-spec')
+    await mounted(SpecPanel)
+    await expectNames('one-spec')
+  })
+
+  it('archived 詳情的標題', async () => {
+    void useArchivedStore().open('2026-01-01-short')
+    await mounted(ArchivedPanel)
+    await expectNames(useArchivedStore().openName!)
+  })
+
+  it('roadmap 詳情：標題、更新時刻與 n/m；標題裡的行內 code 仍是等寬', async () => {
+    const item: RoadmapSummary = { name: 'a', file: 'a.md', title: 'Ship `gateway` now', statusText: '', group: 'in-progress', progress: { completed: 1, total: 4 }, next: null, needs: null, partOf: null, updatedAt: Date.UTC(2026, 0, 2), readFailed: false, body: '' }
+    const store = useRoadmapStore()
+    store.items = [item]
+    store.firstLoadPending = false
+    store.openFile('a.md')
+    await mounted(RoadmapPanel)
+
+    const type = await typography()
+    const title = document.body.querySelector('h2')!
+    expect(type.mono(title)).toBe(false)
+    expect(type.weight(title)).toContain('medium')
+    await expectMono('gateway')
+    await expectAlignedNumbers('1/4')
+    const updated = document.body.querySelector('time')!
+    expect(type.mono(updated)).toBe(false)
+    expect(type.tabular(updated)).toBe(true)
+  })
+})
+
+describe('要照抄的文字維持等寬字體', () => {
+  it('settings 的執行檔路徑、更新指令與設定檔路徑', async () => {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.settings = { bin: '/usr/local/bin/openspec' } as never
+    settings.updateCheck = { status: 'available', latest: '9.9.9', command: 'npm i -g openspec' } as never
+    settings.diagnostics = { configPath: '/Users/x/config.json', projectPath: '/Users/x/repo', appVersion: '0.7.1', watching: true, canReveal: true } as never
+    await mounted(SettingsModal)
+
+    await expectMono('/usr/local/bin/openspec', 'npm i -g openspec', '/Users/x/config.json', '/Users/x/repo', '0.7.1')
+  })
+
+  it('流程檔的版本號與更新失敗訊息；專案名稱不是等寬', async () => {
+    useSettingsStore().workflowOps = { '/w/repo': { kind: 'failed', message: 'EACCES' } }
+    await mounted(WorkflowFileRow, { entry: { path: '/w/repo', version: '1.2.3', status: 'behind' } })
+
+    await expectMono('1.2.3', 'EACCES')
+    const type = await typography()
+    expect(type.mono(holding('Update failed: EACCES'))).toBe(false)
+    expect(type.mono(holding('repo'))).toBe(false)
+  })
+
+  it('settings 的 CLI 版本、有新版本的版本號與讀不到流程檔的原文；前後的句子不是', async () => {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.settings = { bin: '/usr/local/bin/openspec', version: '1.6.0' } as never
+    settings.updateCheck = { status: 'available', latest: '9.9.9' } as never
+    settings.workflowFilesError = 'EACCES: permission denied'
+    await mounted(SettingsModal)
+
+    await expectMono('1.6.0', '9.9.9', 'EACCES: permission denied')
+    const type = await typography()
+    for (const sentence of ['Working — openspec 1.6.0', 'openspec 9.9.9 is available', 'Can\'t read project workflow files: EACCES: permission denied'])
+      expect(type.mono(holding(sentence)), sentence).toBe(false)
+  })
+
+  it('settings 自動模式沒偵測到執行檔時的字不是等寬，偵測到的路徑是', async () => {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.settings = { bin: null, version: null } as never
+    await mounted(SettingsModal)
+
+    expect((await typography()).mono(holding('Nothing detected'))).toBe(false)
+
+    settings.settings = { bin: '/usr/local/bin/openspec', version: null } as never
+    await nextTick()
+    await expectMono('/usr/local/bin/openspec')
+  })
+
+  it('狀態提示與 toast 的錯誤原文', async () => {
+    await mounted(StateNotice, { icon: 'i-lucide-inbox', title: 'Title', body: 'Body', detail: 'ENOENT: /tmp/x' })
+    useChangesStore().toasts = [{ id: 1, tone: 'error', message: 'Failed', detail: 'exit code 1' } as never]
+    await mounted(ToastStack)
+
+    await expectMono('ENOENT: /tmp/x', 'exit code 1')
+  })
+})

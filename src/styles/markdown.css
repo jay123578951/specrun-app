@@ -83,7 +83,7 @@
    那一階是給 hover 用的「動起來才看得到」的差，靜態擺著等於不存在 */
 .md-body code {
   padding: 0.12em 0.36em;
-  border-radius: 3px;
+  border-radius: 5px;
   background-color: var(--sr-code-bg);
   color: var(--sr-code-text);
   font-family: var(--sr-font-mono);
@@ -93,7 +93,7 @@
 .md-body pre {
   padding: 0.9em 1.1em;
   border: 1px solid var(--sr-line);
-  border-radius: 5px;
+  border-radius: 8px;
   overflow-x: auto;
   font-size: 14px;
   line-height: 1.65;
@@ -201,7 +201,7 @@
   height: 17px;
   margin-right: 0.75em;
   border: 1px solid var(--sr-line);
-  border-radius: 3px;
+  border-radius: 5px;
   background-color: var(--sr-bg);
   /* -3px：框從 13px 放大到 17px（+4），沿用原本的視覺中心，位移量同步加深 (-1 - 4/2) 以維持與文字大寫字高置中的關係 */
   vertical-align: -3px;
@@ -231,9 +231,9 @@
 /* pending 鎖定不做視覺暗示：狀態已是樂觀後的目標值，變暗／progress 游標會被讀成「載入等待」 */
 
 .md-body .task-list-item-checkbox:checked {
-  border-color: var(--sr-done);
-  background-color: var(--sr-done);
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%2311151a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M2.5 6.2 4.8 8.5 9.5 3.8'/%3E%3C/svg%3E");
+  border-color: color-mix(in srgb, var(--sr-done) 78%, black);
+  background-color: color-mix(in srgb, var(--sr-done) 78%, black);
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M2.5 6.2 4.8 8.5 9.5 3.8'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: center;
   /* 15px＝框內側可用空間（17px 邊框盒 － 1px 邊框×2），維持打勾圖示貼滿內緣的既有比例 */
@@ -257,12 +257,6 @@
 .md-body .task-list-item:has(> .task-list-item-checkbox:checked) strong,
 .md-body .task-list-item:has(> p > .task-list-item-checkbox:checked) strong {
   color: var(--sr-text-3);
-}
-
-/* code 的底帶 accent 色相，只降字色會剩「灰字配彩底」——正是上面那條在防的半截效果 */
-.md-body .task-list-item:has(> .task-list-item-checkbox:checked) code,
-.md-body .task-list-item:has(> p > .task-list-item-checkbox:checked) code {
-  background-color: var(--sr-surface-hover);
 }
 
 /**
@@ -329,7 +323,7 @@
 .md-relations {
   margin: 1.1em 0 0;
   border: 1px solid var(--sr-line);
-  border-radius: 5px;
+  border-radius: 8px;
   background-color: var(--sr-bg);
   font-size: 14px;
   line-height: 1.7;
@@ -396,10 +390,10 @@
   background-color: var(--sr-accent);
 }
 
-/* 卡著：淡底圓點，parked 色 */
+/* 卡著：淡底圓點，attention 色 */
 .md-status-icon-blocked {
-  color: var(--sr-parked);
-  background-color: color-mix(in srgb, var(--sr-parked) 15%, transparent);
+  color: var(--sr-attention);
+  background-color: color-mix(in srgb, var(--sr-attention) 15%, transparent);
 }
 
 /* 列狀態字色：完成降階、接下來加重、卡著維持不變（Requirement 表格「該列文字」欄） */

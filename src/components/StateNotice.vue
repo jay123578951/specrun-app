@@ -20,7 +20,7 @@ withDefaults(defineProps<{
     class="border rounded-lg px-6 py-10 text-center transition-[background-color,border-color] duration-150 ease-[var(--sr-ease-out)]"
     :class="tone === 'error'
       ? 'border-error/40 bg-error/5'
-      : (target ? 'border-line border-dashed bg-accent/6' : 'border-line bg-surface')"
+      : (target ? 'border-line border-dashed bg-control' : 'border-line bg-surface')"
   >
     <span
       class="mx-auto block h-6 w-6"

@@ -24,7 +24,7 @@ const frameFn = MODE_FRAMES[mode as keyof typeof MODE_FRAMES]
 const effectiveSpeed = speed * SPEED_MULTIPLIER
 
 let ctx: CanvasRenderingContext2D | null = null
-let surfaceRgb: RgbColor = { r: 0, g: 0, b: 0 }
+let bgRgb: RgbColor = { r: 0, g: 0, b: 0 }
 let accentBrightRgb: RgbColor = { r: 0, g: 0, b: 0 }
 
 let rafId = 0
@@ -42,7 +42,7 @@ function drawAt(t: number): void {
   const frame = frameFn(DESIGN_SIZE, t, opts)
   ctx.clearRect(0, 0, DESIGN_SIZE, DESIGN_SIZE)
   for (const dot of frame.dots) {
-    const color = orbDotColor(dot.white, surfaceRgb, accentBrightRgb)
+    const color = orbDotColor(dot.white, bgRgb, accentBrightRgb)
     // orbDotColor 刻意不四捨五入（見 orb-color.test.ts），fillStyle 收到小數時會
     // 靜默沿用前一個顏色而非報錯，四捨五入放在組字串這一步做
     ctx.fillStyle = `rgba(${Math.round(color.r)}, ${Math.round(color.g)}, ${Math.round(color.b)}, ${dot.a ?? 1})`
@@ -102,7 +102,7 @@ onMounted(() => {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
   const styles = getComputedStyle(document.documentElement)
-  surfaceRgb = parseHexColor(styles.getPropertyValue('--sr-surface'))
+  bgRgb = parseHexColor(styles.getPropertyValue('--sr-bg'))
   accentBrightRgb = parseHexColor(styles.getPropertyValue('--sr-accent-bright'))
 
   // 無條件先畫一幀，再判斷要不要進迴圈：停止不等於空白

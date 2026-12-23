@@ -87,11 +87,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 底色抬一階＋左緣一條線就是全部的層次：無陰影、無 backdrop，
+  <!-- 底色抬一階＋左緣一條線（左側兩角 12px 圓角）就是全部的層次：無陰影、無 backdrop，
        露出區的清單不變暗也不被攔截 -->
-  <section class="min-w-0 flex flex-col overflow-hidden border-l border-line bg-surface">
+  <section class="min-w-0 flex flex-col overflow-hidden rounded-l-lg border-l border-line bg-surface">
     <header class="shrink-0 border-b border-line px-8 pt-4">
-      <!-- 控制列自成一條：標題放大後與 28px 的 icon-btn 並排會比例打架，
+      <!-- 控制列自成一條：標題放大後與 32px 的 icon-btn 並排會比例打架，
            所以按鈕收在上方兩端，標題獨佔下一列 -->
       <div class="flex items-center">
         <!-- 收合不是關閉：面板是滑回右邊，圖示用箭頭而非 ✕ -->
