@@ -371,11 +371,16 @@ export const webGateway: OpenSpecGateway = {
    * 等待都會被彈窗攔截擋下（design 的 Risks 第二項）。`window.open` 開不起來
    * 時回傳 `null`，不會拋錯；仍包一層 try/catch，收住萬一拋出的例外，兩者
    * 都收成失敗而不是未處理的例外。
+   *
+   * `window.open` 帶 `noopener` 或 `noreferrer` 時，分頁開成功也一律回傳
+   * `null`，分不出有沒有被擋下，所以改成開好之後自己清掉 `opener`。
    */
   openUrl(url: string): Promise<OpenUrlOutcome> {
     let opened: Window | null = null
     try {
-      opened = window.open(url, '_blank', 'noopener,noreferrer')
+      opened = window.open(url, '_blank')
+      if (opened)
+        opened.opener = null
     }
     catch {
       opened = null

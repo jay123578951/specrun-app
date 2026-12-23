@@ -102,7 +102,7 @@ describe('webGateway.openUrl: 開新分頁的時序與失敗收束', () => {
   })
 
   it('開新分頁是同步呼叫，發生在回傳的 promise 尚未 settle 之前', () => {
-    const fakeWindow = {} as Window
+    const fakeWindow = { opener: {} } as Window
     openMock.mockReturnValue(fakeWindow)
 
     const pending = webGateway.openUrl('https://example.com')
@@ -110,9 +110,17 @@ describe('webGateway.openUrl: 開新分頁的時序與失敗收束', () => {
     // 斷言發生在 await 之前、與 openUrl() 呼叫同一個同步區段內——
     // 若 window.open 被排到任何等待之後，這裡讀到的會是尚未呼叫。
     expect(openMock).toHaveBeenCalledTimes(1)
-    expect(openMock).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer')
+    expect(openMock).toHaveBeenCalledWith('https://example.com', '_blank')
+    expect(fakeWindow.opener).toBeNull()
 
     return expect(pending).resolves.toEqual({ status: 'opened' })
+  })
+
+  it('不帶 noopener 與 noreferrer：帶了的話分頁開成功也回傳 null，會誤報成打不開', async () => {
+    openMock.mockImplementation((_url: string, _target: string, features = '') =>
+      /noopener|noreferrer/.test(features) ? null : { opener: {} })
+
+    await expect(webGateway.openUrl('https://example.com')).resolves.toEqual({ status: 'opened' })
   })
 
   it('window.open 回傳 null（例如被瀏覽器擋下）時回報失敗，不拋出例外', async () => {
