@@ -392,14 +392,16 @@ export const useDetailStore = defineStore('detail', () => {
 
     try {
       const result = await gateway.toggleTask(name, { edits, checked })
-      if (result.ok)
+      if (result.ok) {
+        useChangesStore().resolveToasts(`task:${name}`)
         return // 成功路徑靜默：畫面已是目標狀態，後續刷新交給變動通知
+      }
 
       setTasksContent(name, before, optimistic.content)
       const toast = result.kind === 'conflict'
         ? { message: conflictMessage(edits.length) }
         : { message: result.message, detail: result.detail }
-      useChangesStore().notify(toast.message, toast.detail)
+      useChangesStore().notify(toast.message, toast.detail, `task:${name}`)
     }
     finally {
       pendingTaskLines.value = pendingTaskLines.value.filter(pending => !lines.includes(pending))

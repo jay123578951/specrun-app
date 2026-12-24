@@ -64,6 +64,12 @@ describe('tokens.css 色票', () => {
     expectReadable('error', ['bg', 'panel', 'surface'])
   })
 
+  it('toast 底色上，三階文字不低於 4.5:1，error 不低於 3:1', () => {
+    for (const name of ['text', 'text-2', 'text-3'])
+      expectReadable(name, ['toast'])
+    expect(contrast(token('error'), token('toast'))).toBeGreaterThanOrEqual(3)
+  })
+
   it('沒有 --sr-parked', () => {
     expect(tokensCss).not.toContain('--sr-parked')
   })

@@ -171,6 +171,7 @@ watch(() => [detail.changeName && `${detail.isParked}/${detail.changeName}`, spe
 </script>
 
 <template>
+  <!-- 側欄寬 224px 與右邊距 8px 在 ToastStack.vue 也寫了一份，改的時候一起改 -->
   <div class="grid grid-cols-[224px_1fr] h-screen" data-tauri-drag-region>
     <AppSidebar />
 

@@ -1,55 +1,106 @@
 <script setup lang="ts">
+import type { Toast } from '../stores/changes'
+import { ref, shallowRef, watch } from 'vue'
 import { useChangesStore } from '../stores/changes'
+import ToastDetails from './ToastDetails.vue'
 
 const store = useChangesStore()
+const opened = shallowRef<Toast>()
+
+const stack = ref<HTMLElement>()
+let hovered = false
+let focused = false
+
+function syncHold(): void {
+  if (hovered || focused)
+    store.holdToasts()
+  else
+    store.releaseToasts()
+}
+
+function setHovered(value: boolean): void {
+  hovered = value
+  syncHold()
+}
+
+function setFocused(value: boolean): void {
+  focused = value
+  syncHold()
+}
+
+function onFocusOut(event: FocusEvent): void {
+  setFocused(stack.value!.contains(event.relatedTarget as Node | null))
+}
+
+// 提示連同指標或焦點一起消失時，瀏覽器不保證送出離開事件
+watch(() => store.toasts.map(toast => toast.id), (ids, previous) => {
+  if (previous.every(id => ids.includes(id)))
+    return
+
+  // TransitionGroup 退場中的元素還在 DOM 裡
+  const alive = [...stack.value!.querySelectorAll<HTMLElement>('[data-toast-id]')]
+    .filter(el => ids.includes(Number(el.dataset.toastId)))
+  hovered = alive.some(el => el.matches(':hover'))
+  focused = alive.some(el => el.contains(document.activeElement))
+  syncHold()
+}, { flush: 'post' })
 </script>
 
 <template>
   <Teleport to="body">
-    <div class="z-toast pointer-events-none fixed bottom-5 right-5 w-80 flex flex-col gap-2">
-      <!-- 位移進場、淡出退場（退場較短）；reduced motion 由 .sr-motion 降成純淡入淡出 -->
+    <!-- 左右界是主區：側欄寬 224px 與右邊距 8px 跟 App.vue 一致，改的時候一起改。
+         用 pointerover 而非 pointerenter：版面移動讓另一則滑到靜止的指標下時，容器未必算離開過 -->
+    <div
+      ref="stack"
+      class="z-toast pointer-events-none fixed bottom-[28px] left-[224px] right-[8px] flex flex-col items-center gap-[8px] px-[24px]"
+      data-test="toast-stack"
+      @pointerover="setHovered(true)"
+      @pointerleave="setHovered(false)"
+      @focusin="setFocused(true)"
+      @focusout="onFocusOut"
+    >
       <TransitionGroup
         enter-active-class="transition-[opacity,transform] duration-200 ease-[var(--sr-ease-out)]"
-        enter-from-class="opacity-0 translate-y-2"
-        leave-active-class="transition-[opacity,transform] duration-150 ease-[var(--sr-ease-out)]"
-        leave-to-class="opacity-0 translate-y-1"
-        move-class="transition-transform duration-200 ease-[var(--sr-ease-out)]"
+        enter-from-class="opacity-0 translate-y-[8px]"
+        leave-active-class="transition-opacity duration-150 ease-[ease] !pointer-events-none"
+        leave-to-class="opacity-0"
       >
         <div
           v-for="toast in store.toasts"
           :key="toast.id"
-          class="sr-motion pointer-events-auto flex items-start gap-2.5 border border-line rounded bg-surface px-3.5 py-3 shadow-[var(--sr-shadow-overlay)]"
-          role="status"
+          class="sr-motion pointer-events-auto min-h-[42px] max-w-[560px] min-w-0 flex items-center gap-[10px] rounded-toast bg-toast py-[9px] pl-[17px] pr-[9px] text-ui-count leading-[1.45] shadow-[var(--sr-shadow-toast)]"
+          :role="toast.tone === 'info' ? 'status' : 'alert'"
+          :data-toast-id="toast.id"
         >
           <!-- 告知型不掛警示圖示：驚嘆號用在沒出錯的事情上，久了整個 stack 都不再被當真 -->
           <span
-            class="mt-0.5 h-4 w-4 shrink-0"
-            :class="toast.tone === 'info'
-              ? 'i-lucide-info text-accent-bright'
-              : 'i-lucide-triangle-alert text-error'"
+            class="h-[15px] w-[15px] shrink-0"
+            :class="toast.tone === 'info' ? 'i-lucide-info text-text-3' : 'i-lucide-triangle-alert text-error'"
             aria-hidden="true"
           />
-          <div class="min-w-0">
-            <p class="text-ui-sm text-text">
-              {{ toast.message }}
-            </p>
-            <p v-if="toast.detail" class="mt-0.5 truncate text-ui-sm text-text-3 font-mono" :title="toast.detail">
-              {{ toast.detail }}
-            </p>
-          </div>
-          <!-- 視覺刻意比 icon-btn 小一階且無底色——浮層上的次要動作不該與面板工具列同份量；
-               點擊面積則靠 ::before 補到 44px 與 icon-btn 同級。toast 本體不可點，外擴不會偷走任何點擊。
-               -2px 是光學補償：items-start 下 24.5px 的方框中心會落在 13px 標題行的中心下方 1.85px -->
+          <span class="min-w-0 text-text font-medium [overflow-wrap:anywhere]">{{ toast.message }}</span>
+          <button
+            v-if="toast.detail"
+            type="button"
+            class="kbd-focus relative ml-[6px] shrink-0 text-text-2 underline decoration-toast-underline underline-offset-[3px] before:absolute before:inset-x-0 before:content-[''] before:-inset-y-[12px] hover:text-text active:decoration-current"
+            data-test="details"
+            @click="opened = toast"
+          >
+            Show details
+          </button>
           <button
             type="button"
-            class="kbd-focus relative ml-auto mt-[-2px] h-7 w-7 flex shrink-0 items-center justify-center rounded text-text-3 transition-colors duration-150 ease-[var(--sr-ease-out)] before:absolute before:-inset-[10px] before:content-[''] hover:text-text"
+            class="kbd-focus relative h-[24px] w-[24px] flex shrink-0 items-center justify-center rounded-full text-text-3 before:absolute before:-inset-[10px] before:content-[''] hover:bg-control-hover hover:text-text active:bg-control-active"
             aria-label="Dismiss"
+            title="Dismiss"
             @click="store.dismissToast(toast.id)"
           >
-            <span class="i-lucide-x h-4 w-4" aria-hidden="true" />
+            <span class="i-lucide-x h-[14px] w-[14px]" aria-hidden="true" />
           </button>
         </div>
       </TransitionGroup>
     </div>
+
+    <ToastDetails v-if="opened" :toast="opened" @close="opened = undefined" />
   </Teleport>
 </template>

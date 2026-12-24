@@ -467,3 +467,59 @@ describe('detail store：開著的那一筆換組或離開清單', () => {
     expect(state()).toEqual(['a', true, '- [x] x'])
   })
 })
+
+describe('detail store：勾選任務的失敗提示', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.getChangeDetail.mockImplementation(async (name: string) => ({
+      ok: true,
+      detail: { name, artifacts: [{ id: 'tasks', missing: false, files: [{ path: 'tasks.md', content: '- [ ] one\n- [ ] two\n' }] }] },
+    }))
+  })
+
+  const writeFails = () => gateway.toggleTask.mockResolvedValueOnce({ ok: false, kind: 'failed', message: 'Could not update this task.', detail: 'why' })
+  const messages = () => useChangesStore().toasts.map(toast => toast.message)
+  const writes = {
+    單顆: () => useDetailStore().toggleTask(0),
+    批次: () => useDetailStore().checkAllTasks(),
+  }
+
+  it.each(['單顆', '批次'] as const)('%s寫入失敗後再試一次成功，提示消失', async (kind) => {
+    await useDetailStore().show('a')
+    writeFails()
+    await writes[kind]()
+    expect(messages()).toEqual(['Could not update this task.'])
+
+    gateway.toggleTask.mockResolvedValueOnce({ ok: true })
+    await writes[kind]()
+    expect(messages()).toEqual([])
+  })
+
+  it('別的 change 勾選成功不影響', async () => {
+    await useDetailStore().show('a')
+    writeFails()
+    await writes.單顆()
+
+    await useDetailStore().show('b')
+    gateway.toggleTask.mockResolvedValueOnce({ ok: true })
+    await writes.單顆()
+
+    expect(gateway.toggleTask).toHaveBeenLastCalledWith('b', expect.anything())
+    expect(messages()).toEqual(['Could not update this task.'])
+  })
+
+  it('沒附原因的衝突提示，同一個 change 批次勾選成功後也收掉', async () => {
+    await useDetailStore().show('a')
+    gateway.toggleTask.mockResolvedValueOnce({ ok: false, kind: 'conflict' })
+    await writes.單顆()
+    writeFails()
+    await writes.單顆()
+    expect(messages()).toHaveLength(2)
+
+    gateway.toggleTask.mockResolvedValueOnce({ ok: true })
+    await writes.批次()
+    expect(messages()).toEqual([])
+  })
+})

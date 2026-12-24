@@ -18,6 +18,7 @@ const text = {
   'ui-side': { fontSize: '14.5px' },
   'ui-base': { fontSize: '15px', lineHeight: '1.6' }, // 狀態畫面與 CLI 提示的標題
   'ui-name': { fontSize: '15.5px' },
+  'ui-dialog': { fontSize: '16px' },
   'ui-page': { fontSize: '19px' },
   'ui-lg': { fontSize: '21px' }, // 側欄 wordmark
   'ui-detail-sm': { fontSize: '22px' },
@@ -30,6 +31,8 @@ const radius = {
   row: '10px',
   lg: '12px', // 清單與詳情的面板
   modal: '14px',
+  toast: '21px',
+  dialog: '16px',
 }
 
 export default defineConfig<Theme>({
@@ -142,6 +145,10 @@ export default defineConfig<Theme>({
       'primary-active': 'var(--sr-primary-active)',
       'primary-ink': 'var(--sr-primary-ink)',
       'overlay': 'var(--sr-overlay)',
+      'dialog': 'var(--sr-dialog)',
+      'reason': 'var(--sr-reason)',
+      'toast': 'var(--sr-toast)',
+      'toast-underline': 'var(--sr-toast-underline)',
       // Roadmap 清單與詳情標題的行內 code（真 DOM 節點，非 v-html）沿用 markdown 行內 code 同一色板
       'code-bg': 'var(--sr-code-bg)',
       'code-text': 'var(--sr-code-text)',

@@ -15,7 +15,7 @@ import SettingsModal from '../components/SettingsModal.vue'
 import SpecPanel from '../components/SpecPanel.vue'
 import SpecsView from '../components/SpecsView.vue'
 import StateNotice from '../components/StateNotice.vue'
-import ToastStack from '../components/ToastStack.vue'
+import ToastDetails from '../components/ToastDetails.vue'
 import WorkflowFileRow from '../components/WorkflowFileRow.vue'
 import { useArchivedStore } from '../stores/archived'
 import { useChangesStore } from '../stores/changes'
@@ -284,10 +284,13 @@ describe('要照抄的文字維持等寬字體', () => {
     await expectMono('/usr/local/bin/openspec')
   })
 
-  it('狀態提示與 toast 的錯誤原文', async () => {
+  it('狀態提示與 toast 彈窗的錯誤原文', async () => {
     await mounted(StateNotice, { icon: 'i-lucide-inbox', title: 'Title', body: 'Body', detail: 'ENOENT: /tmp/x' })
-    useChangesStore().toasts = [{ id: 1, tone: 'error', message: 'Failed', detail: 'exit code 1' } as never]
-    await mounted(ToastStack)
+    // jsdom 沒有實作 showModal()
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    await mounted(ToastDetails, { toast: { id: 1, tone: 'error', message: 'Failed', detail: 'exit code 1' } })
 
     await expectMono('ENOENT: /tmp/x', 'exit code 1')
   })

@@ -16,6 +16,8 @@ const gateway = vi.hoisted(() => ({
   pickFolder: vi.fn(),
   reorderProjects: vi.fn(),
   switchProject: vi.fn(),
+  addProject: vi.fn(),
+  removeProject: vi.fn(),
   listSpecs: vi.fn(),
   listArchived: vi.fn(),
   listRoadmap: vi.fn(),
@@ -459,5 +461,84 @@ describe('projects store：換專案時作廢前一個專案還在讀的清單',
     expect([specs.count, specs.targetPath], 'specs').toEqual([0, ''])
     expect([archived.count, archived.targetPath], 'archived').toEqual([0, ''])
     expect([roadmap.count, roadmap.targetPath], 'roadmap').toEqual([0, ''])
+  })
+})
+
+describe('projects store：換專案時清掉提示', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/other', changes: [] })
+  })
+
+  const snapshot = (currentPath: string) => ({
+    ok: true,
+    snapshot: {
+      projects: ['/current', '/other'].map(path => project(path, { current: path === currentPath })),
+      currentPath,
+      badgesIncluded: true,
+    },
+  })
+  const messages = () => useChangesStore().toasts.map(toast => toast.message)
+
+  async function withOldToast() {
+    gateway.listProjects.mockResolvedValue(snapshot('/current'))
+    const projects = useProjectsStore()
+    await projects.load()
+    useChangesStore().notify('Refresh failed.', 'why', 'refresh')
+    gateway.listProjects.mockResolvedValue(snapshot('/other'))
+    return projects
+  }
+
+  it('換專案後舊提示消失', async () => {
+    const projects = await withOldToast()
+    gateway.switchProject.mockResolvedValue(snapshot('/other'))
+    await projects.switchTo('/other')
+
+    expect(messages()).toEqual([])
+  })
+
+  it('切換失敗時舊提示保留並多一則失敗', async () => {
+    const projects = await withOldToast()
+    gateway.switchProject.mockResolvedValue({ ok: false, message: 'Could not switch projects.' })
+    await projects.switchTo('/other')
+
+    expect(messages()).toEqual(['Refresh failed.', 'Could not switch projects.'])
+  })
+
+  it('重複加入專案的告知沒有被清掉', async () => {
+    const projects = await withOldToast()
+    gateway.pickFolder.mockResolvedValue({ status: 'picked', path: '/other' })
+    gateway.addProject.mockResolvedValue({ ...snapshot('/other'), alreadyExisted: true })
+    await projects.startAdd()
+
+    expect(messages()).toEqual(['That project is already in the list. Switched to it.'])
+  })
+
+  it('加入新專案而換了目前專案：有沒有附原因的提示都清掉', async () => {
+    const projects = await withOldToast()
+    useChangesStore().notify('Could not open this link.')
+    gateway.pickFolder.mockResolvedValue({ status: 'picked', path: '/other' })
+    gateway.addProject.mockResolvedValue(snapshot('/other'))
+    await projects.startAdd()
+
+    expect(messages()).toEqual([])
+  })
+
+  it('移除目前專案而換到別的專案：舊提示消失', async () => {
+    const projects = await withOldToast()
+    gateway.removeProject.mockResolvedValue(snapshot('/other'))
+    await projects.remove('/current')
+
+    expect(messages()).toEqual([])
+  })
+
+  it('移除別的專案、目前專案沒換：提示保留', async () => {
+    const projects = await withOldToast()
+    gateway.removeProject.mockResolvedValue(snapshot('/current'))
+    await projects.remove('/other')
+
+    expect(messages()).toEqual(['Refresh failed.'])
   })
 })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { RoadmapRefKind } from '../api/types'
 import type { RoadmapRenderOptions } from '../markdown/render'
-import { shallowRef, useTemplateRef, watch } from 'vue'
+import { nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { gateway } from '../api'
 import { renderMarkdown } from '../markdown/render'
 import { useChangesStore } from '../stores/changes'
@@ -23,19 +23,51 @@ const emit = defineEmits<{
   ref: [payload: { kind: RoadmapRefKind, target: string }]
 }>()
 
+const TASK_BOX = '.task-list-item-checkbox[data-line]'
+
 const html = shallowRef('')
+const root = useTemplateRef<HTMLElement>('root')
+let shownItem: string | undefined
 // 渲染是 async（highlighter 首次要載語言），快速切 tab 會有多個 render 在飛：
 // 只認最後一次發出的，避免舊內容後到覆蓋新的
 let seq = 0
 
+function taskBoxes(): HTMLInputElement[] {
+  return [...root.value?.querySelectorAll<HTMLInputElement>(TASK_BOX) ?? []]
+}
+
+function taskText(box: HTMLInputElement): string {
+  return box.closest('li')?.textContent?.trim() ?? ''
+}
+
+function indexOfSameTask(text: string, before: string[], after: string[]): number {
+  const isUnique = (tasks: string[]): boolean => tasks.indexOf(text) === tasks.lastIndexOf(text)
+  return isUnique(before) && isUnique(after) ? after.indexOf(text) : -1
+}
+
 watch([() => props.source, () => props.interactive, () => props.roadmap, () => props.itemName], async ([source, interactive, roadmap, itemName]) => {
   const mine = ++seq
   const rendered = await renderMarkdown(source, { interactive, roadmap, itemName })
-  if (mine === seq)
-    html.value = rendered
-}, { immediate: true })
+  if (mine !== seq)
+    return
 
-const root = useTemplateRef<HTMLElement>('root')
+  const focusedIndex = itemName === shownItem
+    ? taskBoxes().findIndex(box => box === document.activeElement)
+    : -1
+  const shownText = root.value?.textContent
+  const shownTasks = taskBoxes().map(taskText)
+  shownItem = itemName
+  html.value = rendered
+  if (focusedIndex === -1)
+    return
+
+  await nextTick()
+  const boxes = taskBoxes()
+  const index = root.value?.textContent === shownText
+    ? focusedIndex
+    : indexOfSameTask(shownTasks[focusedIndex]!, shownTasks, boxes.map(taskText))
+  boxes[index]?.focus({ preventScroll: true })
+}, { immediate: true })
 
 /**
  * pending 是短暫的 in-flight 記號，走 DOM 屬性而非重渲染——
@@ -46,7 +78,7 @@ watch([html, () => props.pendingLines], () => {
   if (!el)
     return
   const pending = props.pendingLines ?? []
-  for (const box of el.querySelectorAll<HTMLInputElement>('.task-list-item-checkbox[data-line]'))
+  for (const box of el.querySelectorAll<HTMLInputElement>(TASK_BOX))
     box.toggleAttribute('data-pending', pending.includes(Number(box.dataset.line)))
 }, { flush: 'post' })
 
@@ -90,7 +122,7 @@ function onClick(event: MouseEvent): void {
   if (!props.interactive)
     return
 
-  const box = target?.closest<HTMLInputElement>('.task-list-item-checkbox[data-line]')
+  const box = target?.closest<HTMLInputElement>(TASK_BOX)
   if (!box)
     return
 

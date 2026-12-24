@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import type { VueWrapper } from '@vue/test-utils'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderMarkdown } from '../markdown/render'
 import { useChangesStore } from '../stores/changes'
 import MarkdownView from './MarkdownView.vue'
@@ -26,6 +27,11 @@ const gateway = vi.hoisted(() => ({
 }))
 
 vi.mock('../api', () => ({ gateway }))
+
+vi.mock('../markdown/render', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../markdown/render')>()
+  return { ...actual, renderMarkdown: vi.fn(actual.renderMarkdown) }
+})
 
 const EXTERNAL_LINK_SOURCE = '[link](https://example.com)'
 const RELATIVE_LINK_SOURCE = '[relative](./design.md)'
@@ -369,5 +375,175 @@ describe('roadmap prop 轉傳給 renderMarkdown（design D4）', () => {
     await waitForRender()
 
     expect(wrapper.find('.md-ref').exists()).toBe(true)
+  })
+})
+
+describe('重畫後的任務 checkbox 焦點', () => {
+  const UNCHECKED = '- [ ] task one\n- [ ] task two'
+  const SECOND_CHECKED = '- [ ] task one\n- [x] task two'
+  let wrapper: VueWrapper
+  let outside: HTMLButtonElement
+
+  async function mountTasks(): Promise<void> {
+    wrapper = mount(MarkdownView, {
+      props: { source: UNCHECKED, interactive: true, itemName: 'add-login' },
+      attachTo: document.body,
+    })
+    await waitForRender()
+  }
+
+  function box(line: number): HTMLInputElement {
+    return wrapper.get<HTMLInputElement>(`.task-list-item-checkbox[data-line="${line}"]`).element
+  }
+
+  function boxes(): HTMLInputElement[] {
+    return wrapper.findAll<HTMLInputElement>('.task-list-item-checkbox').map(each => each.element)
+  }
+
+  function focusedTask(): string | null {
+    const active = document.activeElement
+    return active?.matches('.task-list-item-checkbox') ? active.closest('li')!.textContent!.trim() : null
+  }
+
+  async function redraw(source: string): Promise<void> {
+    await wrapper.setProps({ source })
+    await waitForRender()
+  }
+
+  beforeEach(() => {
+    outside = document.createElement('button')
+    document.body.appendChild(outside)
+  })
+
+  afterEach(() => {
+    wrapper.unmount()
+    outside.remove()
+  })
+
+  it('內容翻轉再彈回，兩次重畫後焦點都在同一行的新 checkbox 上', async () => {
+    await mountTasks()
+    const original = box(1)
+    original.focus()
+
+    await wrapper.setProps({ source: SECOND_CHECKED })
+    await waitForRender()
+    const flipped = box(1)
+    expect(flipped).not.toBe(original)
+    expect(flipped.checked).toBe(true)
+    expect(document.activeElement).toBe(flipped)
+
+    await wrapper.setProps({ source: UNCHECKED })
+    await waitForRender()
+    const reverted = box(1)
+    expect(reverted).not.toBe(flipped)
+    expect(reverted.checked).toBe(false)
+    expect(document.activeElement).toBe(reverted)
+  })
+
+  it('焦點在外面的按鈕上時，重畫後焦點不動', async () => {
+    await mountTasks()
+    outside.focus()
+
+    await wrapper.setProps({ source: SECOND_CHECKED })
+    await waitForRender()
+
+    expect(box(1).checked).toBe(true)
+    expect(document.activeElement).toBe(outside)
+  })
+
+  it('換到另一份內容時，不把焦點帶到同一行號的 checkbox', async () => {
+    await mountTasks()
+    box(1).focus()
+
+    await wrapper.setProps({ source: SECOND_CHECKED, itemName: 'fix-header' })
+    await waitForRender()
+
+    expect(box(1).checked).toBe(true)
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('渲染還沒完成時焦點移走，重畫後不搶回來', async () => {
+    const actual = await vi.importActual<typeof import('../markdown/render')>('../markdown/render')
+    await mountTasks()
+    box(1).focus()
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    vi.mocked(renderMarkdown).mockImplementationOnce(async (...args) => {
+      await gate
+      return actual.renderMarkdown(...args)
+    })
+
+    await wrapper.setProps({ source: SECOND_CHECKED })
+    await waitForRender()
+    expect(box(1).checked).toBe(false)
+
+    outside.focus()
+    release()
+    await waitForRender()
+
+    expect(box(1).checked).toBe(true)
+    expect(document.activeElement).toBe(outside)
+  })
+
+  it('上方插入一行且勾選狀態也變時，焦點跟著同一項任務到新的位置', async () => {
+    await mountTasks()
+    box(1).focus()
+
+    await redraw('- [ ] task zero\n- [ ] task one\n- [x] task two')
+
+    expect(focusedTask()).toBe('task two')
+    expect(boxes().indexOf(document.activeElement as HTMLInputElement)).toBe(2)
+  })
+
+  it.each([
+    ['被刪掉', '- [ ] task one\n- [ ] task three'],
+    ['文字被改', '- [ ] task one\n- [ ] task two renamed\n- [ ] task three'],
+  ])('焦點所在的任務%s時，焦點不放到任何 checkbox 上', async (_case, next) => {
+    await mountTasks()
+    await redraw('- [ ] task one\n- [ ] task two\n- [ ] task three')
+    box(1).focus()
+
+    await redraw(next)
+
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('兩筆同名任務只翻勾選時，焦點留在原本那一筆', async () => {
+    await mountTasks()
+    await redraw('- [ ] write tests\n- [ ] write tests')
+    box(1).focus()
+
+    await redraw('- [ ] write tests\n- [x] write tests')
+
+    expect(document.activeElement).toBe(boxes()[1])
+    expect(boxes()[1]!.checked).toBe(true)
+  })
+
+  it.each([
+    ['兩筆同名、上方插入其他任務', '- [ ] write tests\n- [ ] write tests', '- [ ] task zero\n- [ ] write tests\n- [ ] write tests'],
+    ['換之前唯一、換之後變兩筆', '- [ ] task one\n- [ ] write tests', '- [ ] write tests\n- [ ] task one\n- [ ] write tests'],
+    ['換之前兩筆、換之後變唯一', '- [ ] write tests\n- [ ] write tests', '- [ ] task zero\n- [ ] write tests'],
+  ])('同名任務無法分辨（%s）時，焦點不放到任何 checkbox 上', async (_case, before, after) => {
+    await mountTasks()
+    await redraw(before)
+    box(1).focus()
+
+    await redraw(after)
+
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('放回焦點時不捲動畫面', async () => {
+    await mountTasks()
+    box(1).focus()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+    await redraw(SECOND_CHECKED)
+
+    expect(focus.mock.contexts).toEqual([box(1)])
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    focus.mockRestore()
   })
 })

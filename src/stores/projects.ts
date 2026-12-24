@@ -231,6 +231,7 @@ export const useProjectsStore = defineStore('projects', () => {
     useArchivedStore().reset()
     useRoadmapStore().reset()
     changes.invalidate()
+    changes.clearToasts()
     await changes.load()
     detail.prefetch(changes.changes.map(change => change.name))
 

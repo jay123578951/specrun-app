@@ -1,7 +1,7 @@
 import type { ChangeSummary, ParkActionResult, ParkedSummary } from '../api'
 import type { MoveCard } from './changes'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useChangesStore } from './changes'
 
 const gateway = vi.hoisted(() => ({
@@ -347,5 +347,317 @@ describe('樂觀搬移', () => {
     expect(store.moving).toBeNull()
     expect(names(store.visibleChanges)).toEqual(['b'])
     expect(names(store.visibleParked)).toEqual(['a'])
+  })
+})
+
+const messages = () => useChangesStore().toasts.map(toast => toast.message)
+
+describe('提示停留多久', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('沒附原因的 6 秒後消失', () => {
+    const store = useChangesStore()
+    store.notify('Failed.')
+    store.notifyInfo('Info.')
+
+    vi.advanceTimersByTime(5999)
+    expect(messages()).toEqual(['Failed.', 'Info.'])
+    vi.advanceTimersByTime(1)
+    expect(messages()).toEqual([])
+  })
+
+  it('有附原因的 60 秒後仍在', () => {
+    const store = useChangesStore()
+    store.notify('Failed.', 'exit code 1')
+
+    vi.advanceTimersByTime(60_000)
+    expect(messages()).toEqual(['Failed.'])
+  })
+
+  it('暫停期間不消失，放開後重新計 6 秒', () => {
+    const store = useChangesStore()
+    store.notify('a')
+    vi.advanceTimersByTime(3000)
+    store.holdToasts()
+    store.notify('added while held')
+
+    vi.advanceTimersByTime(10_000)
+    expect(messages()).toEqual(['a', 'added while held'])
+
+    store.releaseToasts()
+    vi.advanceTimersByTime(5999)
+    expect(messages()).toEqual(['a', 'added while held'])
+    vi.advanceTimersByTime(1)
+    expect(messages()).toEqual([])
+  })
+
+  it('沒有暫停時呼叫放開，不重新計時', () => {
+    const store = useChangesStore()
+    store.notify('a')
+    vi.advanceTimersByTime(3000)
+    store.releaseToasts()
+
+    vi.advanceTimersByTime(3000)
+    expect(messages()).toEqual([])
+  })
+
+  it('手動關閉只影響那一則', () => {
+    const store = useChangesStore()
+    store.notify('a')
+    store.notify('b')
+    store.dismissToast(store.toasts[0]!.id)
+
+    expect(messages()).toEqual(['b'])
+    expect(vi.getTimerCount()).toBe(1)
+  })
+})
+
+describe('提示的取代、上限與收掉', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+  })
+
+  const refreshFailsWith = (detail: string) => gateway.listChanges.mockResolvedValue({
+    ok: false,
+    targetPath: '/p',
+    error: { kind: 'call-failed', message: 'x', detail },
+  })
+
+  async function loaded(changes = [active('add-login'), active('fix-header')], items: ParkedSummary[] = []) {
+    serverSays(changes, items)
+    const store = useChangesStore()
+    await store.load()
+    return store
+  }
+
+  it('重新整理連續失敗兩次只有一則，原因是第二次的', async () => {
+    const store = await loaded()
+    refreshFailsWith('first')
+    await store.load()
+    refreshFailsWith('second')
+    await store.load()
+
+    expect(store.toasts.map(toast => [toast.message, toast.detail])).toEqual([['Refresh failed.', 'second']])
+  })
+
+  it('第四則擠掉最舊的', () => {
+    const store = useChangesStore()
+    for (const message of ['a', 'b', 'c', 'd'])
+      store.notify(message, 'why')
+
+    expect(messages()).toEqual(['b', 'c', 'd'])
+  })
+
+  it.each(['load', 'loadSilently'] as const)('%s 成功後 Refresh failed. 消失', async (method) => {
+    const store = await loaded()
+    refreshFailsWith('why')
+    await store.load()
+    store.notify('other', 'why')
+
+    serverSays([active('add-login')])
+    await store[method]()
+
+    expect(messages()).toEqual(['other'])
+  })
+
+  it('別的 change Park 成功，add-login 的失敗仍在', async () => {
+    const store = await loaded()
+    gateway.parkChange.mockResolvedValueOnce({ ok: false, message: 'Could not park this change.', detail: 'why' })
+    await store.park('add-login')
+    gateway.parkChange.mockResolvedValueOnce({ ok: true })
+    await store.park('fix-header')
+
+    expect(messages()).toEqual(['Could not park this change.'])
+  })
+
+  it('同一筆 Restore 成功後失敗提示消失', async () => {
+    const store = await loaded([], [parkedItem('add-login')])
+    gateway.unparkChange.mockResolvedValueOnce({ ok: false, message: 'Could not restore this change.', detail: 'why' })
+    await store.unpark('add-login')
+    expect(messages()).toEqual(['Could not restore this change.'])
+
+    gateway.unparkChange.mockResolvedValueOnce({ ok: true })
+    await store.unpark('add-login')
+    expect(messages()).toEqual([])
+  })
+})
+
+describe('第一次載入失敗', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+  })
+
+  const failure = { ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x', detail: 'why' } }
+
+  it('清單是空的：只設 blockingError，不發提示', async () => {
+    serverSays([])
+    gateway.listChanges.mockResolvedValue(failure)
+    const store = useChangesStore()
+    await store.load()
+
+    expect(store.blockingError).toEqual(failure.error)
+    expect(store.toasts).toEqual([])
+  })
+
+  it('清單有內容：保留清單並發一則提示', async () => {
+    serverSays([active('a')])
+    const store = useChangesStore()
+    await store.load()
+    gateway.listChanges.mockResolvedValue(failure)
+    await store.load()
+
+    expect(names(store.changes)).toEqual(['a'])
+    expect(store.blockingError).toBeNull()
+    expect(messages()).toEqual(['Refresh failed.'])
+  })
+
+  it('只有 Parked 有內容時重新整理失敗：保留 Parked 並發一則提示', async () => {
+    serverSays([], [parkedItem('a'), parkedItem('b')])
+    const store = useChangesStore()
+    await store.load()
+    gateway.listChanges.mockResolvedValue(failure)
+    await store.load()
+
+    expect(names(store.visibleParked)).toEqual(['a', 'b'])
+    expect(store.blockingError).toBeNull()
+    expect(messages()).toEqual(['Refresh failed.'])
+  })
+
+  it('首載時 Parked 先到、change 清單才失敗：只設 blockingError，重試又失敗仍不發提示', async () => {
+    serverSays([], [parkedItem('a')])
+    const stuck = makeDeferred<typeof failure>()
+    gateway.listChanges.mockReturnValueOnce(stuck.promise).mockResolvedValue(failure)
+    const store = useChangesStore()
+    const first = store.load()
+    await vi.waitFor(() => expect(names(store.parked)).toEqual(['a']))
+    stuck.resolve(failure)
+    await first
+
+    expect(store.blockingError).toEqual(failure.error)
+    expect(store.toasts).toEqual([])
+
+    await store.load()
+
+    expect(store.blockingError).toEqual(failure.error)
+    expect(store.toasts).toEqual([])
+  })
+})
+
+describe('提示的取代、順序與計時器清理', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('同一句話再出現：只剩一則、移到最下面、6 秒重新起算', () => {
+    const store = useChangesStore()
+    store.notify('Could not open this link.')
+    store.notify('b', 'why')
+    vi.advanceTimersByTime(4000)
+    store.notify('Could not open this link.')
+
+    expect(messages()).toEqual(['b', 'Could not open this link.'])
+    vi.advanceTimersByTime(5999)
+    expect(messages()).toEqual(['b', 'Could not open this link.'])
+    vi.advanceTimersByTime(1)
+    expect(messages()).toEqual(['b'])
+  })
+
+  it('已有三則時重複其中一則，不擠掉別則', () => {
+    const store = useChangesStore()
+    for (const message of ['a', 'b', 'c', 'b'])
+      store.notify(message, 'why')
+
+    expect(messages()).toEqual(['a', 'c', 'b'])
+  })
+
+  it('被擠掉與被清掉的提示不留計時器', () => {
+    const store = useChangesStore()
+    for (const message of ['a', 'b', 'c', 'd'])
+      store.notify(message)
+
+    expect(vi.getTimerCount()).toBe(3)
+    store.clearToasts()
+    expect([messages(), vi.getTimerCount()]).toEqual([[], 0])
+  })
+
+  it('重複暫停後放開一次就恢復；有附原因的放開後仍不計時', () => {
+    const store = useChangesStore()
+    store.notify('plain')
+    store.notify('with reason', 'why')
+    store.holdToasts()
+    store.holdToasts()
+    store.releaseToasts()
+
+    vi.advanceTimersByTime(60_000)
+    expect(messages()).toEqual(['with reason'])
+  })
+
+  it('兩個 change 的 Park 失敗文字相同，兩則都留著；同一個再失敗一次只換掉它自己的', async () => {
+    serverSays([active('add-login'), active('fix-header')])
+    const store = useChangesStore()
+    await store.load()
+    const fail = async (name: string, detail: string) => {
+      gateway.parkChange.mockResolvedValueOnce({ ok: false, message: 'Could not park this change.', detail })
+      await store.park(name)
+    }
+
+    await fail('add-login', 'first')
+    await fail('fix-header', 'other')
+    await fail('add-login', 'second')
+    vi.advanceTimersByTime(60_000)
+
+    expect(store.toasts.map(toast => toast.detail)).toEqual(['other', 'second'])
+  })
+
+  it('同一筆 Park 再試一次成功，失敗提示消失', async () => {
+    serverSays([active('add-login')])
+    const store = useChangesStore()
+    await store.load()
+    gateway.parkChange.mockResolvedValueOnce({ ok: false, message: 'Could not park this change.', detail: 'why' })
+    await store.park('add-login')
+    expect(messages()).toEqual(['Could not park this change.'])
+
+    gateway.parkChange.mockResolvedValueOnce({ ok: true })
+    await store.park('add-login')
+    expect(messages()).toEqual([])
+  })
+
+  it('自動重載失敗：不收掉、不新增、原因維持原本那次', async () => {
+    serverSays([active('a')])
+    const store = useChangesStore()
+    await store.load()
+    const failure = (detail: string) => ({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x', detail } })
+    gateway.listChanges.mockResolvedValue(failure('manual'))
+    await store.load()
+    gateway.listChanges.mockResolvedValue(failure('silent'))
+    await store.loadSilently()
+
+    expect(store.toasts.map(toast => toast.detail)).toEqual(['manual'])
+  })
+
+  it('首載失敗後按重試又失敗，仍然不發提示', async () => {
+    serverSays([])
+    gateway.listChanges.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x', detail: 'why' } })
+    const store = useChangesStore()
+    await store.load()
+    await store.load()
+
+    expect(store.blockingError?.kind).toBe('call-failed')
+    expect(messages()).toEqual([])
   })
 })

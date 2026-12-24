@@ -114,7 +114,7 @@ parked 卡片 SHALL 可點擊開啟詳情檢視；artifact tabs SHALL 依 park �
 - **THEN** park 呈禁用狀態，提示陳述為非 git repository，MUST NOT 出現第三種說法
 
 ### Requirement: 操作失敗呈現
-park／unpark 因檔案系統錯誤失敗時 SHALL 顯示自動消失的 toast。
+park／unpark 因檔案系統錯誤失敗時 SHALL 顯示附有錯誤原因的 toast，停留多久見 `toast-notices`。
 
 清單 SHALL 不留下任何無標示的半完成狀態。操作進行中允許呈現樂觀狀態——卡片先行呈現於目的地群組——但該狀態 SHALL 帶可辨識的進行中標示，且其存續 SHALL 限於操作進行期間。操作失敗時 SHALL 撤回樂觀狀態，卡片回到操作前的群組與位置；操作成功後 SHALL 以重新列舉的實際目錄狀態取代樂觀狀態。無論成功或失敗，操作結束後清單 MUST NOT 保留任何樂觀或進行中狀態。
 

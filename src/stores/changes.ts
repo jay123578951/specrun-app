@@ -7,11 +7,13 @@ export interface Toast {
   id: number
   message: string
   detail?: string
+  source?: string
   /** 'info' 是純告知（做成了、已經有了），不掛錯誤圖示與色；預設是失敗 */
   tone: 'error' | 'info'
 }
 
 const TOAST_TTL_MS = 6000
+const TOAST_LIMIT = 3
 
 /** 合成項目取材用的快照：兩種清單項目型別的共同欄位（不含 lastModified／parkedAt，由呈現端補時間） */
 export interface MoveCard {
@@ -175,6 +177,8 @@ export const useChangesStore = defineStore('changes', () => {
   const busy = computed(() => firstLoadPending.value || refreshing.value)
 
   let toastSeq = 0
+  const toastTimers = new Map<number, ReturnType<typeof setTimeout>>()
+  let toastsHeld = false
 
   /**
    * 載入序號防護（對照 detail.ts 的 seq）：loadSilently／load 共用同一顆計數器，
@@ -206,6 +210,7 @@ export const useChangesStore = defineStore('changes', () => {
     targetPath.value = result.targetPath
     blockingError.value = null
     changesLandSeq.value++
+    resolveToasts('refresh')
     // 這次搶號可能正是撤走 moving 所需要的那筆落地資料：見 settleMove 註解
     settleMove()
   }
@@ -263,13 +268,16 @@ export const useChangesStore = defineStore('changes', () => {
         targetPath.value = result.targetPath
         blockingError.value = null
         changesLandSeq.value++
+        resolveToasts('refresh')
         return
       }
 
       if (result.error.kind === 'call-failed') {
-        // 暫時性失敗：既有清單留著，只丟 toast；首載沒有舊資料可留才佔住清單區
-        pushToast(result.error)
-        if (!changes.value.length)
+        const listShown = !firstLoadPending.value && !blockingError.value
+          && (changes.value.length || parked.value.length)
+        if (listShown)
+          pushToast(result.error)
+        else
           blockingError.value = result.error
         return
       }
@@ -340,6 +348,7 @@ export const useChangesStore = defineStore('changes', () => {
       const result = await call()
       moveResult.value = { name, direction, ok: result.ok }
       if (result.ok) {
+        resolveToasts(`move:${name}`)
         // 行動成功：記下此刻的兩側落地水位，settleMove 的外部刪除判定以此為時間基準
         // （行動在飛時 moving 可能已被提早反映結果的落地資料收掉，故需判空）
         if (moving.value?.name === name) {
@@ -358,7 +367,7 @@ export const useChangesStore = defineStore('changes', () => {
       }
       else {
         // 失敗立即撤回：不必等任何資料落地，維持既有行為
-        notify(result.message, result.detail)
+        notify(result.message, result.detail, `move:${name}`)
         moving.value = null
       }
     }
@@ -371,8 +380,8 @@ export const useChangesStore = defineStore('changes', () => {
   }
 
   /** 全 App 共用的非阻斷失敗提示；detail store 的寫入失敗也走這裡 */
-  function notify(message: string, detail?: string): void {
-    push({ message, tone: 'error', ...(detail ? { detail } : {}) })
+  function notify(message: string, detail?: string, source?: string): void {
+    push({ message, tone: 'error', ...(detail ? { detail } : {}), ...(source ? { source } : {}) })
   }
 
   /** 沒出錯、只是要讓使用者知道發生了什麼（如專案已在清單中）——同一個 stack，不同語氣 */
@@ -382,16 +391,61 @@ export const useChangesStore = defineStore('changes', () => {
 
   function push(toast: Omit<Toast, 'id'>): void {
     const entry: Toast = { id: ++toastSeq, ...toast }
+    removeToasts(each => each.message === entry.message && each.source === entry.source)
     toasts.value = [...toasts.value, entry]
-    setTimeout(dismissToast, TOAST_TTL_MS, entry.id)
+    const overflow = toasts.value.slice(0, -TOAST_LIMIT)
+    removeToasts(each => overflow.includes(each))
+    startTimer(entry)
   }
 
   function pushToast(error: GatewayError): void {
-    notify('Refresh failed.', error.detail)
+    notify('Refresh failed.', error.detail, 'refresh')
+  }
+
+  function startTimer(toast: Toast): void {
+    if (!toast.detail && !toastsHeld)
+      toastTimers.set(toast.id, setTimeout(dismissToast, TOAST_TTL_MS, toast.id))
+  }
+
+  function stopTimer(id: number): void {
+    clearTimeout(toastTimers.get(id))
+    toastTimers.delete(id)
+  }
+
+  function holdToasts(): void {
+    toastsHeld = true
+    for (const id of [...toastTimers.keys()])
+      stopTimer(id)
+  }
+
+  function releaseToasts(): void {
+    if (!toastsHeld)
+      return
+
+    toastsHeld = false
+    toasts.value.forEach(startTimer)
+  }
+
+  function removeToasts(matches: (toast: Toast) => boolean): void {
+    const removed = toasts.value.filter(matches)
+    if (!removed.length)
+      return
+
+    for (const toast of removed)
+      stopTimer(toast.id)
+    toasts.value = toasts.value.filter(toast => !removed.includes(toast))
   }
 
   function dismissToast(id: number): void {
-    toasts.value = toasts.value.filter(toast => toast.id !== id)
+    removeToasts(toast => toast.id === id)
+  }
+
+  function resolveToasts(source: string): void {
+    removeToasts(toast => toast.source === source)
+  }
+
+  function clearToasts(): void {
+    removeToasts(() => true)
   }
 
   return {
@@ -424,5 +478,9 @@ export const useChangesStore = defineStore('changes', () => {
     notify,
     notifyInfo,
     dismissToast,
+    resolveToasts,
+    clearToasts,
+    holdToasts,
+    releaseToasts,
   }
 })

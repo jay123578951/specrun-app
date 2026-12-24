@@ -8,9 +8,10 @@
  * 前綴 --sr-：避開 UnoCSS Wind4 自己產生的 --colors-* / --font-* / --text-* / --radius-* 變數空間。
  *
  * Elevation 規範：層次靠底色階做，清單列與面板不用 box-shadow。
- * 例外只有兩種：浮層（toast、拖曳中的那一筆、升級指令的提示框用 --sr-shadow-overlay，Settings 用 --sr-shadow-modal），
+ * 例外只有兩種：浮層（拖曳中的那一筆、升級指令的提示框用 --sr-shadow-overlay，Settings 用 --sr-shadow-modal，
+ * toast 用 --sr-shadow-toast，錯誤原因彈窗用 --sr-shadow-dialog），
  * 與按鈕的淡邊、輕陰影 --sr-shadow-control。
- * modal 是唯一帶遮罩的浮層（--sr-overlay）。
+ * 帶遮罩的浮層只有 Settings（--sr-overlay）與錯誤原因彈窗（--sr-dialog-backdrop）。
  */
 
 :root {
@@ -19,11 +20,15 @@
   /* 底色：由深到淺，順序與文字對比由 tokens.test.ts 檢查 */
   --sr-bg: #060607; /* 視窗底、側欄，以及面板裡往下凹的區塊（程式碼、輸入框） */
   --sr-panel: #1a1a1d; /* 清單與詳情的圓角面板；側欄項目按下 */
-  --sr-surface: #222226; /* Settings、toast */
+  --sr-surface: #222226; /* Settings */
   --sr-surface-hover: #2a2a2e; /* 行內動作 hover */
   --sr-skeleton: #26262a;
   --sr-selected: #35353b; /* 詳情開啟中的清單項 */
   --sr-line: #3a3a40; /* 保留的線條 */
+  --sr-dialog: #212125;
+  --sr-reason: #19191c;
+  --sr-toast: #35353b;
+  --sr-toast-underline: #5a5a62;
 
   --sr-side-hover: #141416;
   --sr-side-selected: #29292d;
@@ -88,6 +93,8 @@
   /* 浮層陰影 */
   --sr-shadow-overlay: 0 8px 24px -8px rgb(0 0 0 / 0.55);
   --sr-shadow-modal: 0 24px 60px rgb(0 0 0 / 0.47);
+  --sr-shadow-toast: inset 0 0 0 1px rgb(255 255 255 / 0.07), var(--sr-shadow-overlay);
+  --sr-shadow-dialog: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 32px 80px -16px rgb(0 0 0 / 0.8);
 
   /* 按鈕的淡邊與輕陰影：用 box-shadow 畫邊，不佔版面 */
   --sr-shadow-control: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 1px 3px rgb(0 0 0 / 0.45);
@@ -97,6 +104,7 @@
 
   /* modal 遮罩 */
   --sr-overlay: rgb(0 0 0 / 0.53);
+  --sr-dialog-backdrop: rgb(0 0 0 / 0.5);
 
   /* 曲線：ui-motion skill 的固定值，內建 easing 對 UI 太軟；元件寫 ease-[var(--sr-ease-out)] */
   --sr-ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* 進出場、預設 */
