@@ -347,3 +347,68 @@ describe('webGateway.reorderProjects: 請求與回應', () => {
     })
   })
 })
+
+describe('webGateway.getGitState／mergeBranch／pushBranch: 請求與回應', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const respond = (body: unknown, status = 200) => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }))
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+  const merge = { branch: 'feat/x', head: 'a', target: 'dev', targetSha: 'b', deleteBranch: true }
+  const push = { branch: 'dev', destination: { remote: 'origin', branch: 'dev', setUpstream: false } }
+
+  it('讀取狀態：路徑放在 query，要算全部分支時帶 compare=all，記住的合併目標放在 target', async () => {
+    const fetchMock = respond({ kind: 'not-a-repo' })
+
+    expect(await webGateway.getGitState('/a b')).toEqual({ kind: 'not-a-repo' })
+    await webGateway.getGitState('/a b', { compareAll: true, rememberedTarget: null })
+    await webGateway.getGitState('/a b', { rememberedTarget: 'feat/a&b' })
+
+    expect(fetchMock.mock.calls).toEqual([['/api/git?path=%2Fa+b'], ['/api/git?path=%2Fa+b&compare=all'], ['/api/git?path=%2Fa+b&target=feat%2Fa%26b']])
+  })
+
+  it('合併與推送：POST 專案路徑與請求內容，400 的失敗 body 原樣回傳', async () => {
+    const failure = { ok: false, failure: { action: 'push', reason: 'The remote has new commits.', output: 'x' } }
+    const fetchMock = respond(failure, 400)
+
+    await webGateway.mergeBranch('/a', merge)
+    expect(await webGateway.pushBranch('/a', push)).toEqual(failure)
+
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+    expect(calls.map(([url]) => url)).toEqual(['/api/git/merge', '/api/git/push'])
+    expect(calls.map(([, init]) => JSON.parse(String(init.body)))).toEqual([{ path: '/a', ...merge }, { path: '/a', ...push }])
+    for (const [, init] of calls)
+      expect(init).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/json' } })
+  })
+
+  it('事前檢查衝突：POST 兩個 commit 編號；連不到或形狀不對就是檢查不出來', async () => {
+    const commits = { head: 'a', targetSha: 'b' }
+    const fetchMock = respond({ kind: 'conflicts', files: ['a.ts'] })
+
+    expect(await webGateway.previewMerge('/a', commits)).toEqual({ kind: 'conflicts', files: ['a.ts'] })
+
+    const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0]!
+    expect(url).toBe('/api/git/merge-preview')
+    expect(init).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/json' } })
+    expect(JSON.parse(String(init.body))).toEqual({ path: '/a', ...commits })
+
+    respond({ statusMessage: 'Server Error' }, 500)
+    expect(await webGateway.previewMerge('/a', commits)).toEqual({ kind: 'unknown' })
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))
+    expect(await webGateway.previewMerge('/a', commits)).toEqual({ kind: 'unknown' })
+  })
+
+  it('連不到 route 或回應形狀不對：不外洩例外', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))
+    expect(await webGateway.getGitState('/a')).toEqual({ kind: 'read-failed', output: 'fetch failed' })
+    expect(await webGateway.mergeBranch('/a', merge)).toMatchObject({ ok: false, failure: { action: 'merge', output: 'fetch failed' } })
+
+    respond({ statusMessage: 'Server Error' }, 500)
+    expect(await webGateway.getGitState('/a')).toMatchObject({ kind: 'read-failed' })
+    expect(await webGateway.pushBranch('/a', push)).toMatchObject({ ok: false, failure: { action: 'push' } })
+  })
+})

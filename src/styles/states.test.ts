@@ -328,7 +328,7 @@ describe('四頁的空狀態', () => {
   ] as const)('$view 的圖示是 inbox', async ({ view, component }) => {
     const wrapper = await empty(view, component as typeof SpecsView)
     const icons = [...wrapper.element.querySelectorAll('[class*="i-lucide-"]')]
-      .filter(el => !el.closest('header'))
+      .filter(el => !el.closest('header, aside'))
       .flatMap(el => [...el.classList].filter(name => name.startsWith('i-lucide-')))
 
     expect(icons).toEqual(['i-lucide-inbox'])

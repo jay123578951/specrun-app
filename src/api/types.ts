@@ -1,3 +1,5 @@
+import type { GitActionResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateOptions, GitStateResult } from './git/types'
+
 /** CLI `status` 的三值；進度語意由引擎（schema-aware）決定，App 不自行推導 */
 export type ChangeStatus = 'no-tasks' | 'in-progress' | 'complete'
 
@@ -347,6 +349,11 @@ export interface OpenSpecGateway {
 
   listWorkflowFiles: () => Promise<WorkflowFilesListResult>
   updateWorkflowFiles: (path: string) => Promise<WorkflowFilesUpdateResult>
+
+  getGitState: (projectPath: string, options?: GitStateOptions) => Promise<GitStateResult>
+  previewMerge: (projectPath: string, commits: GitMergeCommits) => Promise<GitMergePreview>
+  mergeBranch: (projectPath: string, request: GitMergeRequest) => Promise<GitActionResult>
+  pushBranch: (projectPath: string, request: GitPushRequest) => Promise<GitActionResult>
 
   checkAppUpdate: () => Promise<AppUpdateCheck>
   installAppUpdate: (onProgress: (progress: AppUpdateProgress) => void) => Promise<AppUpdateInstallResult>

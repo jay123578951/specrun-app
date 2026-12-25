@@ -5,6 +5,7 @@ import { gateway } from '../api'
 import { useArchivedStore } from './archived'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
+import { useGitStore } from './git'
 import { useRoadmapStore } from './roadmap'
 import { useSpecsStore } from './specs'
 import { useViewStore } from './view'
@@ -123,6 +124,8 @@ export const useProjectsStore = defineStore('projects', () => {
     const result = await mutate(() => gateway.removeProject(path), () => ({ ok: true as const, alreadyExisted: false }))
     if (!result.ok)
       useChangesStore().notify(result.message)
+    else if (!projects.value.some(each => each.path === path))
+      useGitStore().forget(path)
   }
 
   async function switchTo(path: string): Promise<void> {
@@ -235,6 +238,7 @@ export const useProjectsStore = defineStore('projects', () => {
     // 也可能換掉目前專案，所以攔在這個唯一的匯流點，而不是各個按鈕上
     useViewStore().pendingOpen = null
     useViewStore().show('changes')
+    void useGitStore().refresh(snapshot.currentPath)
     await changes.load()
     detail.reselect()
     void changes.checkLive()

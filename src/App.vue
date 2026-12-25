@@ -15,6 +15,7 @@ import { useAppUpdateStore } from './stores/app-update'
 import { useArchivedStore } from './stores/archived'
 import { useChangesStore } from './stores/changes'
 import { useDetailStore } from './stores/detail'
+import { useGitStore } from './stores/git'
 import { useProjectsStore } from './stores/projects'
 import { useRoadmapStore } from './stores/roadmap'
 import { useSettingsStore } from './stores/settings'
@@ -30,6 +31,7 @@ const roadmap = useRoadmapStore()
 const view = useViewStore()
 const settings = useSettingsStore()
 const appUpdate = useAppUpdateStore()
+const git = useGitStore()
 
 const DETAIL_MOTION = {
   'enter-active-class': 'detail-enter sr-motion',
@@ -69,6 +71,7 @@ onMounted(async () => {
 
   // 專案清單先到位：主區才知道現在是「無目標專案」還是「這個專案讀不到」
   await projects.load()
+  void git.refresh(projects.currentPath)
   await store.load()
   detail.reselect()
   void store.checkLive()
@@ -89,6 +92,7 @@ onUnmounted(() => {
  * ——未開啟 change 的快取過期交給點開時的既有重取，這裡不重跑預載。
  */
 async function syncFromWatcher(options?: Parameters<typeof detail.syncWithChanges>[0]): Promise<void> {
+  void git.refresh(projects.currentPath)
   await store.loadSilently()
   await detail.syncWithChanges(options)
   if (onRoadmap.value)
@@ -98,8 +102,12 @@ async function syncFromWatcher(options?: Parameters<typeof detail.syncWithChange
 let rereadAt = -Infinity
 
 async function onFocus(): Promise<void> {
-  if (store.firstLoadPending || Date.now() - rereadAt < REREAD_GAP_MS)
+  if (store.firstLoadPending)
     return
+  if (Date.now() - rereadAt < REREAD_GAP_MS) {
+    void git.refresh(projects.currentPath)
+    return
+  }
   rereadAt = Date.now()
   void projects.refreshBadgesInPlace()
   void store.checkLive()

@@ -4,6 +4,7 @@ import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useViewStore } from '../stores/view'
 import ProjectSwitcher from './ProjectSwitcher.vue'
@@ -30,6 +31,49 @@ const paths = (...names: string[]) => names.map(each => `/p/${each}`)
 function key(wrapper: ReturnType<typeof setup>['wrapper'], name: string, k: string) {
   return wrapper.get(`button[data-project-path="/p/${name}"]`).trigger('keydown', { key: k, altKey: true })
 }
+
+describe('projectSwitcher 的 Git 失敗記號', () => {
+  const failed = (action: 'push' | 'delete-branch') => ({ state: null, running: null, failure: { action, reason: 'r', output: 'o', branch: 'dev', seenAt: null } })
+  const badge = [{ completedTasks: 1, totalTasks: 2 }] as ProjectEntry['badge']
+
+  it('只標非目前專案，跟狀態圖示並存，說明寫出哪一種失敗', async () => {
+    const { wrapper } = setup([entry('A'), entry('B', { badge }), entry('C')])
+    const git = useGitStore()
+    git.entries['/p/A'] = failed('push')
+    git.entries['/p/B'] = failed('delete-branch')
+    await nextTick()
+    const marks = wrapper.findAll('[data-test="git-failure"]')
+    expect(marks.map(mark => mark.attributes('title'))).toEqual(['Branch not deleted'])
+    const row = wrapper.get('button[data-project-path="/p/B"]')
+    expect(row.text()).toContain('Branch not deleted')
+    expect(row.text()).toContain('1 active change')
+
+    git.dismiss('/p/B')
+    await nextTick()
+    expect(wrapper.find('[data-test="git-failure"]').exists()).toBe(false)
+  })
+})
+
+describe('projectSwitcher 的 Git 失敗記號位置', () => {
+  it('每個失敗的非目前專案各有紅色記號，排在右側最左邊（temp 與狀態圖示之前）', async () => {
+    const badge = [{ completedTasks: 1, totalTasks: 2 }] as ProjectEntry['badge']
+    const { wrapper } = setup([entry('A'), entry('B', { badge, temporary: true }), entry('C', { badge })])
+    const git = useGitStore()
+    for (const [path, action] of [['/p/B', 'merge'], ['/p/C', 'push']] as const)
+      git.entries[path] = { state: null, running: null, failure: { action, reason: 'r', output: 'o', branch: 'dev', seenAt: null } }
+    await nextTick()
+
+    const right = (name: string) => [...wrapper.get(`button[data-project-path="/p/${name}"]`).element.children].slice(2)
+    for (const [name, title] of [['B', 'Merge failed'], ['C', 'Push failed']] as const) {
+      const [first, ...rest] = right(name)
+      expect(first!.getAttribute('title')).toBe(title)
+      expect(first!.classList).toContain('text-error')
+      expect(first!.querySelector('.i-lucide-triangle-alert')).not.toBeNull()
+      expect(rest.some(each => each.querySelector('svg'))).toBe(true)
+    }
+    expect(right('B')[1]!.textContent!.trim()).toBe('temp')
+  })
+})
 
 describe('projectSwitcher 鍵盤排序', () => {
   beforeEach(() => {

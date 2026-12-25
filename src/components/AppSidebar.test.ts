@@ -14,6 +14,7 @@ import { classesIn, generate, resolve } from '../styles/uno-styles'
 import AppSidebar from './AppSidebar.vue'
 
 const gateway = vi.hoisted(() => ({
+  getGitState: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
   checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
   listChanges: vi.fn(),
   listParked: vi.fn(),

@@ -1,0 +1,452 @@
+// @vitest-environment jsdom
+import type { GitActionResult, GitRepoState, GitStateResult } from '../api/git/types'
+import { flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useGitStore } from './git'
+
+const gateway = vi.hoisted(() => ({
+  getGitState: vi.fn(),
+  mergeBranch: vi.fn(),
+  pushBranch: vi.fn(),
+}))
+
+vi.mock('../api', () => ({ gateway }))
+
+function ready(overrides: Partial<GitRepoState> = {}, ahead = 1): GitStateResult {
+  return {
+    kind: 'ready',
+    state: {
+      branch: 'dev',
+      head: 'a1',
+      branches: [{ name: 'dev', sha: 'a1', worktreePath: null, upstream: { remote: 'origin', branch: 'dev', ahead, behind: 0, gone: false } }],
+      remotes: ['origin'],
+      remoteDefaultBranches: [],
+      mergeTarget: null,
+      uncommittedCount: 0,
+      conflicts: [],
+      operation: null,
+      operationBranch: null,
+      ...overrides,
+    },
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+function failed(action: 'push' | 'delete-branch' = 'push'): GitActionResult {
+  return { ok: false, failure: { action, reason: 'nope', output: 'out' } }
+}
+
+describe('git store', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.getGitState.mockResolvedValue(ready())
+  })
+
+  it('同時多次重讀只多跑一次', async () => {
+    const first = deferred<GitStateResult>()
+    gateway.getGitState.mockReturnValueOnce(first.promise)
+    const git = useGitStore()
+    const all = [git.refresh('/a'), git.refresh('/a'), git.refresh('/a')]
+    first.resolve(ready())
+    await Promise.all(all)
+    expect(gateway.getGitState).toHaveBeenCalledTimes(2)
+  })
+
+  it('晚到的結果只記在原本的專案', async () => {
+    const late = deferred<GitStateResult>()
+    gateway.getGitState.mockReturnValueOnce(late.promise)
+    const git = useGitStore()
+    const first = git.refresh('/a')
+    await git.refresh('/b')
+    late.resolve(ready({ branch: 'old' }))
+    await first
+    expect(git.stateOf('/b')).toEqual(ready())
+    expect(git.stateOf('/a')).toEqual(ready({ branch: 'old' }))
+  })
+
+  it('進行中不能再按，期間不重讀，切到別的專案不受影響', async () => {
+    const git = useGitStore()
+    await git.refresh('/a')
+    const pushing = deferred<GitActionResult>()
+    gateway.pushBranch.mockReturnValueOnce(pushing.promise)
+    const done = git.push('/a')
+    void git.push('/a')
+    await git.refresh('/a')
+    await git.refresh('/b')
+    expect(git.runningOf('/a')).toBe('push')
+    expect(git.runningOf('/b')).toBeNull()
+    expect(gateway.getGitState).toHaveBeenCalledTimes(2)
+    pushing.resolve(failed())
+    await done
+    expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
+    expect(gateway.getGitState).toHaveBeenCalledTimes(3)
+    expect(git.runningOf('/a')).toBeNull()
+    expect(git.failureOf('/a')).toMatchObject({ action: 'push', branch: 'dev' })
+  })
+
+  it.each([
+    ['分支', ready({ branch: 'main' })],
+    ['commit', ready({ head: 'b2' })],
+    ['領先的數字', ready({}, 0)],
+  ])('%s改變後失敗消失', async (_, changed) => {
+    const git = useGitStore()
+    await git.refresh('/a')
+    gateway.pushBranch.mockResolvedValue(failed())
+    await git.push('/a')
+    await git.refresh('/a')
+    expect(git.failureOf('/a')).not.toBeNull()
+    gateway.getGitState.mockResolvedValue(changed)
+    await git.refresh('/a')
+    expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('動作後讀取失敗時保留訊息', async () => {
+    const git = useGitStore()
+    await git.refresh('/a')
+    gateway.pushBranch.mockResolvedValue(failed())
+    gateway.getGitState.mockResolvedValueOnce({ kind: 'read-failed', output: 'x' })
+    await git.push('/a')
+    await git.refresh('/a')
+    expect(git.failureOf('/a')).not.toBeNull()
+  })
+
+  it('刪除分支失敗不擋下一步，同一個動作成功後消失', async () => {
+    const git = useGitStore()
+    await git.refresh('/a')
+    const request = { branch: 'feat/x', head: 'a1', target: 'dev', targetSha: 'd1', deleteBranch: true }
+    gateway.mergeBranch.mockResolvedValueOnce(failed('delete-branch'))
+    await git.merge('/a', request)
+    expect(git.failureOf('/a')?.action).toBe('delete-branch')
+    gateway.pushBranch.mockResolvedValue({ ok: true })
+    await git.push('/a')
+    expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
+    gateway.mergeBranch.mockResolvedValue({ ok: true })
+    await git.merge('/a', request)
+    expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('合併彈窗打開期間每次重讀都比較所有分支', async () => {
+    const git = useGitStore()
+    await git.compareAll('/a')
+    await git.refresh('/a')
+    git.stopComparing('/a')
+    await git.refresh('/a')
+    expect(gateway.getGitState.mock.calls.map(call => call[1].compareAll)).toEqual([true, true, false])
+  })
+
+  it('移除專案後清掉，晚到的結果不復原', async () => {
+    const late = deferred<GitStateResult>()
+    gateway.getGitState.mockReturnValueOnce(late.promise)
+    const git = useGitStore()
+    const reading = git.refresh('/a')
+    git.forget('/a')
+    late.resolve(ready())
+    await reading
+    await flushPromises()
+    expect(git.stateOf('/a')).toBeNull()
+  })
+})
+
+describe('git store：規格情境', () => {
+  const request = { branch: 'feat/x', head: 'a1', target: 'dev', targetSha: 'd1', deleteBranch: true }
+  const onFeature = () => ready({ branch: 'feat/x', branches: [{ name: 'feat/x', sha: 'a1', worktreePath: null, upstream: null }] })
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.getGitState.mockResolvedValue(ready())
+  })
+
+  async function read(path = '/a') {
+    const git = useGitStore()
+    await git.refresh(path)
+    return git
+  }
+
+  async function failedPush() {
+    const git = await read()
+    gateway.pushBranch.mockResolvedValueOnce(failed())
+    await git.push('/a')
+    return git
+  }
+
+  it('重讀期間保留原本的內容，排隊的那一次等前一次回來才開始', async () => {
+    const git = await read()
+    const first = deferred<GitStateResult>()
+    const second = deferred<GitStateResult>()
+    gateway.getGitState.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    const done = [git.refresh('/a'), git.refresh('/a')]
+    expect(gateway.getGitState).toHaveBeenCalledTimes(2)
+    expect(git.stateOf('/a')).toEqual(ready())
+
+    first.resolve(ready({ head: 'b2' }))
+    await flushPromises()
+    expect(gateway.getGitState).toHaveBeenCalledTimes(3)
+    expect(git.stateOf('/a')).toEqual(ready({ head: 'b2' }))
+
+    second.resolve(ready({ head: 'c3' }))
+    await Promise.all(done)
+    expect(git.stateOf('/a')).toEqual(ready({ head: 'c3' }))
+  })
+
+  it('沒有專案時不讀', async () => {
+    await useGitStore().refresh(null)
+    expect(gateway.getGitState).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['推過的分支推到對應的遠端分支', ready({ branches: [{ name: 'dev', sha: 'a1', worktreePath: null, upstream: { remote: 'team', branch: 'dev', ahead: 2, behind: 0, gone: false } }], remotes: ['origin', 'team'] }), { branch: 'dev', destination: { remote: 'team', branch: 'dev', setUpstream: false } }],
+    ['第一次推送且有兩個遠端', ready({ branch: 'main', branches: [{ name: 'main', sha: 'a1', worktreePath: null, upstream: null }], remotes: ['team', 'origin'] }), { branch: 'main', destination: { remote: 'origin', branch: 'main', setUpstream: true } }],
+  ])('push 只送目前分支：%s', async (_, state, expected) => {
+    gateway.getGitState.mockResolvedValue(state)
+    gateway.pushBranch.mockResolvedValue({ ok: true })
+    const git = await read()
+    await git.push('/a')
+    expect(gateway.pushBranch.mock.calls).toEqual([['/a', expected]])
+  })
+
+  it('合併進行中不能再合併或推送，結束後重讀，成功不留訊息', async () => {
+    const git = await read()
+    const merging = deferred<GitActionResult>()
+    gateway.mergeBranch.mockReturnValueOnce(merging.promise)
+
+    const done = git.merge('/a', request)
+    void git.merge('/a', request)
+    void git.push('/a')
+    expect(git.runningOf('/a')).toBe('merge')
+
+    merging.resolve({ ok: true })
+    await done
+    expect(gateway.mergeBranch.mock.calls).toEqual([['/a', request]])
+    expect(gateway.pushBranch).not.toHaveBeenCalled()
+    expect(gateway.getGitState).toHaveBeenCalledTimes(2)
+    expect(git.runningOf('/a')).toBeNull()
+    expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('推送途中切到別的專案：那邊照樣能推，兩邊的結果各記各的', async () => {
+    const git = await read('/a')
+    const pushingA = deferred<GitActionResult>()
+    gateway.pushBranch.mockReturnValueOnce(pushingA.promise).mockResolvedValueOnce({ ok: true })
+    const a = git.push('/a')
+
+    await git.refresh('/b')
+    await git.push('/b')
+    expect(gateway.pushBranch.mock.calls.map(call => call[0])).toEqual(['/a', '/b'])
+    expect(git.runningOf('/a')).toBe('push')
+    expect(git.failureOf('/b')).toBeNull()
+
+    pushingA.resolve(failed())
+    await a
+    await git.refresh('/b')
+    expect(git.failureOf('/a')).toMatchObject({ action: 'push', reason: 'nope', output: 'out' })
+    expect(git.failureOf('/b')).toBeNull()
+  })
+
+  it('動作開始前就在讀的那一次晚回來：動作結束後仍再讀一次，才結束進行中', async () => {
+    const git = await read()
+    const stale = deferred<GitStateResult>()
+    gateway.getGitState.mockReturnValueOnce(stale.promise).mockResolvedValue(ready({}, 0))
+    gateway.pushBranch.mockResolvedValue({ ok: true })
+
+    void git.refresh('/a')
+    const done = git.push('/a')
+    await flushPromises()
+    expect(git.runningOf('/a')).toBe('push')
+
+    stale.resolve(ready())
+    await done
+    expect(git.stateOf('/a')).toEqual(ready({}, 0))
+    expect(git.runningOf('/a')).toBeNull()
+  })
+
+  it('動作進行中不重讀，即使動作開始前已經排了一次（design D5）', async () => {
+    const git = await read()
+    const inFlight = deferred<GitStateResult>()
+    const pushing = deferred<GitActionResult>()
+    gateway.getGitState.mockReturnValueOnce(inFlight.promise)
+    gateway.pushBranch.mockReturnValueOnce(pushing.promise)
+
+    void git.refresh('/a')
+    void git.refresh('/a')
+    const done = git.push('/a')
+    inFlight.resolve(ready())
+    await flushPromises()
+    const readsWhileRunning = gateway.getGitState.mock.calls.length
+
+    pushing.resolve({ ok: true })
+    await done
+    expect(readsWhileRunning).toBe(2)
+  })
+
+  it('關閉訊息後消失', async () => {
+    const git = await failedPush()
+    git.dismiss('/a')
+    expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('再試一次成功後訊息消失，即使讀到的狀態沒有變', async () => {
+    const git = await failedPush()
+    gateway.pushBranch.mockResolvedValueOnce({ ok: true })
+    await git.push('/a')
+    expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('只有未 commit 的檔案數改變時訊息留著', async () => {
+    const git = await failedPush()
+    gateway.getGitState.mockResolvedValue(ready({ uncommittedCount: 3 }))
+    await git.refresh('/a')
+    expect(git.failureOf('/a')).not.toBeNull()
+  })
+
+  it('落後的數字改變後訊息消失', async () => {
+    const git = await failedPush()
+    gateway.getGitState.mockResolvedValue(ready({ branches: [{ name: 'dev', sha: 'a1', worktreePath: null, upstream: { remote: 'origin', branch: 'dev', ahead: 1, behind: 4, gone: false } }] }))
+    await git.refresh('/a')
+    expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('第一次推送失敗後在別處推上去了：訊息消失', async () => {
+    gateway.getGitState.mockResolvedValue(ready({ branches: [{ name: 'dev', sha: 'a1', worktreePath: null, upstream: null }] }))
+    const git = await failedPush()
+    expect(git.failureOf('/a')).not.toBeNull()
+    gateway.getGitState.mockResolvedValue(ready({}, 0))
+    await git.refresh('/a')
+    expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('合併成功但刪除分支失敗：分支已經換成目標，訊息仍留著', async () => {
+    gateway.getGitState.mockResolvedValueOnce(onFeature())
+    const git = await read()
+    gateway.mergeBranch.mockResolvedValueOnce(failed('delete-branch'))
+    await git.merge('/a', request)
+    await git.refresh('/a')
+    expect(git.stateOf('/a')).toEqual(ready())
+    expect(git.failureOf('/a')).toMatchObject({ action: 'delete-branch', branch: 'feat/x' })
+  })
+
+  it('確認前分支變了而沒合併：顯示最新的狀態與原因', async () => {
+    gateway.getGitState.mockResolvedValueOnce(onFeature())
+    const git = await read()
+    gateway.mergeBranch.mockResolvedValueOnce({ ok: false, failure: { action: 'merge', reason: 'changed', output: '' } })
+    await git.merge('/a', request)
+    expect(git.stateOf('/a')).toEqual(ready())
+    expect(git.failureOf('/a')).toMatchObject({ action: 'merge', reason: 'changed' })
+  })
+
+  it('推送途中移除專案：回來的結果不復原任何東西', async () => {
+    const git = await read()
+    const pushing = deferred<GitActionResult>()
+    gateway.pushBranch.mockReturnValueOnce(pushing.promise)
+    const done = git.push('/a')
+    git.forget('/a')
+    pushing.resolve(failed())
+    await done
+    expect([git.stateOf('/a'), git.runningOf('/a'), git.failureOf('/a')]).toEqual([null, null, null])
+    expect(gateway.getGitState).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('git store：記住合併目標', () => {
+  const request = (target: string) => ({ branch: 'feat/x', head: 'a1', target, targetSha: 'd1', deleteBranch: true })
+
+  function restart() {
+    setActivePinia(createPinia())
+    return useGitStore()
+  }
+
+  async function sentTarget(git: ReturnType<typeof useGitStore>, path = '/a') {
+    await git.refresh(path)
+    return gateway.getGitState.mock.lastCall![1].rememberedTarget
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    vi.resetAllMocks()
+    gateway.getGitState.mockResolvedValue(ready())
+    gateway.mergeBranch.mockResolvedValue({ ok: true })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('還沒選過時不帶；合併後帶著選的那一條，換了就換，重開後也是', async () => {
+    const git = restart()
+    expect(await sentTarget(git)).toBeNull()
+
+    await git.merge('/a', request('jay'))
+    expect(gateway.getGitState.mock.lastCall![1].rememberedTarget).toBe('jay')
+    expect(await sentTarget(restart())).toBe('jay')
+
+    await git.merge('/a', request('develop'))
+    expect(await sentTarget(git)).toBe('develop')
+    expect(await sentTarget(restart())).toBe('develop')
+  })
+
+  it('合併失敗也記住，因為按下時就選好了', async () => {
+    gateway.mergeBranch.mockResolvedValue({ ok: false, failure: { action: 'merge', reason: 'x', output: '' } })
+    const git = restart()
+    await git.merge('/a', request('jay'))
+    expect(await sentTarget(restart())).toBe('jay')
+  })
+
+  it('只選了目標時記住並重讀', async () => {
+    const git = restart()
+    await git.rememberTarget('/a', 'jay')
+    expect(gateway.getGitState.mock.calls).toEqual([['/a', { compareAll: false, rememberedTarget: 'jay' }]])
+    expect(gateway.mergeBranch).not.toHaveBeenCalled()
+  })
+
+  it('每個專案各自記', async () => {
+    const git = restart()
+    await git.rememberTarget('/a', 'jay')
+    expect(await sentTarget(git, '/b')).toBeNull()
+    await git.rememberTarget('/b', 'main')
+    expect([await sentTarget(git, '/a'), await sentTarget(git, '/b')]).toEqual(['jay', 'main'])
+    const again = restart()
+    expect([await sentTarget(again, '/a'), await sentTarget(again, '/b')]).toEqual(['jay', 'main'])
+  })
+
+  it('記住的分支不在本地時不改寫記住的值', async () => {
+    await restart().rememberTarget('/a', 'jay')
+    gateway.getGitState.mockResolvedValue(ready({ mergeTarget: 'main' }))
+    const git = restart()
+    await git.refresh('/a')
+    expect(await sentTarget(git)).toBe('jay')
+    expect(await sentTarget(restart())).toBe('jay')
+  })
+
+  it('localStorage 不能用：這次執行期間仍記得，重開後沒有', async () => {
+    for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error('denied')
+      })
+    }
+    const git = restart()
+    expect(await sentTarget(git)).toBeNull()
+    await git.merge('/a', request('jay'))
+    expect(await sentTarget(git)).toBe('jay')
+    expect(await sentTarget(restart())).toBeNull()
+
+    git.forget('/a')
+    expect(await sentTarget(git)).toBeNull()
+  })
+
+  it('移除專案時一起清掉，別的專案留著', async () => {
+    const git = restart()
+    await git.rememberTarget('/a', 'jay')
+    await git.rememberTarget('/b', 'main')
+    git.forget('/a')
+    expect(await sentTarget(git, '/a')).toBeNull()
+    expect(await sentTarget(restart(), '/a')).toBeNull()
+    expect(await sentTarget(git, '/b')).toBe('main')
+  })
+})

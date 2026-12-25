@@ -2,10 +2,11 @@ import type { RoadmapFileProbe, RoadmapListProbe, RoadmapListResult, RoadmapRefs
 import type { SpawnLimits } from './shell'
 import { normalizeRoadmapList } from '../normalize-roadmap'
 import { CHANGED_ARGS, GIT_MAX_BUFFER, GIT_TIMEOUT_MS, LOG_ARGS, TRACKED_ARGS } from '../roadmap-git-args'
+import { isGitUsable } from './git-usable'
 import { isDirectory, listParkedNames, parkedDirOf, resolveGitDir } from './parked-store'
 import { join } from './paths'
 import { resolveTarget } from './projects'
-import { isMacOS, pathExists, readDir, readTextFile, spawnBin, statPath } from './shell'
+import { pathExists, readDir, readTextFile, spawnBin, statPath } from './shell'
 
 /**
  * 桌面形態的 roadmap 清單（對應 web 形態的 server/api/roadmap.get.ts）。這一側只做 IO
@@ -25,8 +26,6 @@ const CHANGES_DIR = 'changes'
 const ARCHIVE_SUBDIR = 'archive'
 
 const GIT_LIMITS: SpawnLimits = { timeoutMs: GIT_TIMEOUT_MS, maxOutputBytes: GIT_MAX_BUFFER }
-
-let gitUsable: Promise<boolean> | undefined
 
 export async function listRoadmap(): Promise<RoadmapListResult> {
   try {
@@ -88,19 +87,6 @@ async function readRoadmapList(): Promise<RoadmapListProbe> {
   const files = await Promise.all(listing.names.map(name => readRoadmapFile(roadmapDir, name)))
   const git = files.length > 0 ? await readRoadmapGit(roadmapDir) : undefined
   return { targetPath: target.targetPath, dirExists: listing.dirExists, offExists, files, refs, ...(git && { git }) }
-}
-
-/** 沒裝 Xcode 開發工具的 Mac 上執行 /usr/bin/git 會跳出系統安裝提示，所以先問一次，整個 App 執行期間只問一次 */
-function isGitUsable(): Promise<boolean> {
-  gitUsable ??= checkGitUsable()
-  return gitUsable
-}
-
-async function checkGitUsable(): Promise<boolean> {
-  if (!(await isMacOS()))
-    return true
-  const outcome = await spawnBin('/usr/bin/xcode-select', ['-p'], '/', GIT_LIMITS)
-  return outcome.ok && !outcome.result.timedOut && outcome.result.status === 0
 }
 
 async function readRoadmapGit(roadmapDir: string): Promise<RoadmapListProbe['git']> {

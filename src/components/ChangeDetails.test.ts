@@ -6,17 +6,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
+import { useGitStore } from '../stores/git'
+import { useProjectsStore } from '../stores/projects'
 import { classesIn, generate, resolve } from '../styles/uno-styles'
 import ChangeDetails from './ChangeDetails.vue'
+import { onDev, ready } from './git-fixture'
 
 const gateway = vi.hoisted(() => ({
   getChangeDetail: vi.fn(),
   getParkedDetail: vi.fn(),
   toggleTask: vi.fn(),
+  getGitState: vi.fn(),
+  pushBranch: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
 enableAutoUnmount(afterEach)
+
+HTMLDialogElement.prototype.showModal ??= function () {
+  this.open = true
+}
+HTMLDialogElement.prototype.close ??= function () {
+  this.open = false
+  this.dispatchEvent(new Event('close'))
+}
 
 const NOW = new Date(2026, 5, 22, 18, 38).getTime()
 const DAY = 24 * 60 * 60_000
@@ -312,11 +325,14 @@ describe('progress', () => {
 })
 
 describe('右欄的外觀', () => {
-  it('寬 320px、1180px 以下 270px，底色為右欄色', async () => {
+  it('寬 320px、1180px 以下 270px，卡片底色為右欄色', async () => {
     const { wrapper } = await open()
     const css = await generate(classesIn(wrapper.element))
     const narrow = /@media[^{]*1180px[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g
-    expect(resolve(css.replace(narrow, ''), wrapper.element)).toMatchObject({ 'width': '320px', 'background-color': expect.stringContaining('var(--sr-aside)') })
+    const wide = css.replace(narrow, '')
+    expect(resolve(wide, wrapper.element)).toMatchObject({ width: '320px' })
+    for (const card of ['dl', 'section'])
+      expect(resolve(wide, wrapper.get(card).element)['background-color']).toContain('var(--sr-aside)')
     expect(css.match(narrow)?.join('')).toMatch(/width:\s*270px/)
   })
 
@@ -340,5 +356,121 @@ describe('右欄的外觀', () => {
       expect(each.name['overflow-wrap']).toBe('anywhere')
     expect(resolve(css, wrapper.get('ol').element.parentElement!)['overflow-y']).toBe('auto')
     expect(wrapper.text()).not.toContain('t0')
+  })
+})
+
+describe('右欄裡的 Git 區', () => {
+  async function withGit(...paths: string[]) {
+    useProjectsStore().currentPath = paths[0]!
+    useProjectsStore().projects = paths.map(path => ({ path, name: path.slice(1), current: path === paths[0], temporary: false, badge: null }))
+    for (const path of paths)
+      await useGitStore().refresh(path)
+  }
+  const headings = (wrapper: Awaited<ReturnType<typeof open>>['wrapper']) => wrapper.findAll('h2').map(each => each.text())
+  const gitSection = (wrapper: Awaited<ReturnType<typeof open>>['wrapper']) =>
+    wrapper.get('[data-test="git-card"]')
+
+  beforeEach(() => gateway.getGitState.mockResolvedValue(ready()))
+
+  it('是另一張卡片，排在 Progress 下面；標題是專案名稱', async () => {
+    await withGit('/ds')
+    const { wrapper } = await open()
+
+    expect(headings(wrapper)).toEqual(['Progress', 'ds'])
+    expect(wrapper.get('aside').element.lastElementChild).toBe(gitSection(wrapper).element)
+    expect(wrapper.get('aside').classes()).not.toContain('bg-aside')
+    for (const card of [wrapper.get('dl'), wrapper.get('section[aria-labelledby="progress-heading"]'), gitSection(wrapper)])
+      expect(card.classes()).toContain('bg-aside')
+    expect(gitSection(wrapper).classes()).toContain('shrink-0')
+    expect(gitSection(wrapper).get('h2 .i-lucide-folder').attributes('aria-hidden')).toBe('true')
+    expect(gitSection(wrapper).get('h2 [title]').attributes('title')).toBe('ds')
+    expect(gitSection(wrapper).get('h2 [title]').classes()).toContain('truncate')
+  })
+
+  it('換到另一筆 change 或 Parked，下面的卡片不變', async () => {
+    await withGit('/p')
+    useChangesStore().changes = [active('x'), active('y')]
+    useChangesStore().parked = [parked('z')]
+    const { wrapper } = await open('x')
+    const before = gitSection(wrapper).html()
+
+    for (const [name, isParked] of [['y', false], ['z', true]] as const) {
+      await useDetailStore().show(name, isParked)
+      await flushPromises()
+      expect(gitSection(wrapper).html()).toBe(before)
+    }
+  })
+
+  it('沒有打開 change 時只有 Git 卡片，「⋯」往下打開；有上面那張時往上', async () => {
+    await withGit('/p')
+    const { wrapper } = await open()
+    const menu = async () => {
+      await gitSection(wrapper).get('[aria-label="More"]').trigger('click')
+      const classes = gitSection(wrapper).get('[aria-label="More actions"]').classes()
+      await gitSection(wrapper).get('[aria-label="More"]').trigger('click')
+      return classes
+    }
+    expect(await menu()).toContain('bottom-[calc(100%+6px)]')
+
+    useDetailStore().close()
+    await flushPromises()
+
+    expect(wrapper.get('aside').element.children).toHaveLength(1)
+    expect(wrapper.get('aside').element.firstElementChild).toBe(gitSection(wrapper).element)
+    expect(await menu()).toContain('top-[calc(100%+6px)]')
+  })
+
+  it.each([
+    ['Not a git repository.', { kind: 'not-a-repo' }],
+    ['Could not read git.', { kind: 'read-failed', output: 'boom' }],
+  ])('%s 時 Progress 照常', async (line, result) => {
+    gateway.getGitState.mockResolvedValue(result)
+    await withGit('/p')
+    const { wrapper, titles } = await open()
+
+    expect(gitSection(wrapper).text()).toContain(line)
+    expect(gitSection(wrapper).find('[data-test="primary"]').exists()).toBe(false)
+    expect(headings(wrapper)).toContain('Progress')
+    expect(titles()).not.toHaveLength(0)
+  })
+
+  it('推送途中切到別的專案照常可用，切回來看到原專案的結果', async () => {
+    let done!: (result: unknown) => void
+    gateway.pushBranch.mockReturnValueOnce(new Promise(resolve => (done = resolve)))
+    gateway.getGitState.mockImplementation(async (path: string) => onDev(path === '/ds' ? 2 : 1))
+    await withGit('/ds', '/ui')
+    const { wrapper } = await open()
+    const primary = () => gitSection(wrapper).get('[data-test="primary"]')
+    const select = async (current: string) => {
+      useProjectsStore().currentPath = current
+      await flushPromises()
+    }
+    await primary().trigger('click')
+    expect(primary().text()).toBe('Pushing…')
+
+    await select('/ui')
+    expect(primary().text()).toBe('Push')
+    expect(primary().attributes('aria-disabled')).toBeUndefined()
+
+    done({ ok: false, failure: { action: 'push', reason: 'Could not reach origin.', output: '' } })
+    await flushPromises()
+    expect(gitSection(wrapper).find('[data-test="failure"]').exists()).toBe(false)
+
+    await select('/ds')
+    expect(gitSection(wrapper).get('[data-test="failure"]').text()).toContain('Could not reach origin.')
+  })
+
+  it('合併彈窗開著時切到另一個專案：彈窗不帶過去，也不能合併到新專案', async () => {
+    gateway.getGitState.mockResolvedValue(ready())
+    await withGit('/ds', '/ui')
+    const { wrapper } = await open()
+    await gitSection(wrapper).get('[data-test="primary"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('dialog')).not.toBeNull()
+
+    useProjectsStore().currentPath = '/ui'
+    await flushPromises()
+
+    expect(document.querySelector('dialog')).toBeNull()
   })
 })

@@ -32,6 +32,7 @@ import { classesIn, generate, resolve } from './styles/uno-styles'
  */
 
 const gateway = vi.hoisted(() => ({
+  getGitState: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
   subscribeToChanges: vi.fn(() => () => {}),
   getDiagnostics: vi.fn(),
   listProjects: vi.fn(),
@@ -1187,5 +1188,91 @@ describe('app.vue：Changes 清單第一次載入完成前點了 Roadmap 的 cha
 
     await finishReread(reread)
     expect(document.body.textContent).not.toContain('No active changes')
+  })
+})
+
+describe('app.vue：Git 狀態的讀取時機', () => {
+  let wrapper: ReturnType<typeof mount>
+  const change = { name: 'a', completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, lastModified: 1, createdAt: null, summary: '' }
+  const gitReads = () => gateway.getGitState.mock.calls.map(call => (call as unknown[])[0])
+
+  async function settle() {
+    await flushPromises()
+    await new Promise(resolve => setImmediate(resolve))
+    await flushPromises()
+  }
+
+  async function start() {
+    wrapper = mount(App, { attachTo: document.body })
+    await settle()
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    Element.prototype.scrollIntoView = vi.fn()
+    useViewStore().currentView = 'changes'
+    gateway.getGitState.mockResolvedValue({ kind: 'not-a-repo' })
+    gateway.subscribeToChanges.mockReturnValue(() => {})
+    gateway.checkAppUpdate.mockResolvedValue({ status: 'current' })
+    gateway.getDiagnostics.mockResolvedValue({ projectPath: '/p', watching: true })
+    gateway.listProjects.mockResolvedValue({ ok: true, snapshot: { projects: [{ path: '/p', name: 'p', current: true, temporary: false, badge: null }], currentPath: '/p', badgesIncluded: true } })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [change] })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '/p', specs: [] })
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [] })
+    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    gateway.getChangeDetail.mockResolvedValue({ ok: true, detail: { name: 'a', artifacts: [] } })
+    document.body.replaceChildren()
+  })
+  afterEach(() => wrapper.unmount())
+
+  it('啟動時讀目前專案一次', async () => {
+    await start()
+    expect(gitReads()).toEqual(['/p'])
+  })
+
+  it.each([
+    ['openspec 檔案變動', async () => {
+      const [notify] = gateway.subscribeToChanges.mock.lastCall as unknown as [() => Promise<void>]
+      await notify()
+    }],
+    ['切回視窗', async () => {
+      window.dispatchEvent(new Event('focus'))
+    }],
+  ])('%s時重讀，只讀取不做任何改動', async (_, trigger) => {
+    await start()
+    await trigger()
+    await settle()
+    expect(gitReads()).toEqual(['/p', '/p'])
+  })
+
+  it('3 秒內再次切回視窗：只重讀 git，不重讀 change 清單', async () => {
+    await start()
+    window.dispatchEvent(new Event('focus'))
+    await settle()
+    gateway.getGitState.mockClear()
+    gateway.listChanges.mockClear()
+
+    window.dispatchEvent(new Event('focus'))
+    await settle()
+    expect(gitReads()).toEqual(['/p'])
+    expect(gateway.listChanges).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['讀取失敗', () => Promise.resolve({ kind: 'read-failed', output: 'boom' })],
+    ['讀取一直沒回來', () => new Promise(() => {})],
+  ])('git %s時，啟動與檔案變動的 change 清單照常載入', async (_, answer) => {
+    gateway.getGitState.mockImplementation(answer as never)
+    await start()
+    expect(useChangesStore().changes.map(each => each.name)).toEqual(['a'])
+    expect(useDetailStore().changeName).toBe('a')
+
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [change, { ...change, name: 'b' }] })
+    const [notify] = gateway.subscribeToChanges.mock.lastCall as unknown as [() => Promise<void>]
+    await notify()
+    expect(useChangesStore().changes.map(each => each.name)).toEqual(['a', 'b'])
   })
 })

@@ -1,0 +1,100 @@
+export type GitRunOutcome
+  = { kind: 'exited', status: number, stdout: string, stderr: string }
+    | { kind: 'timed-out', stdout: string, stderr: string }
+    | { kind: 'not-installed' }
+    | { kind: 'failed', message: string }
+
+export interface GitRunner {
+  run: (args: string[], options: { timeoutMs: number }) => Promise<GitRunOutcome>
+  exists: (path: string) => Promise<boolean>
+  readText: (path: string) => Promise<string>
+}
+
+export interface GitUpstream {
+  remote: string
+  branch: string
+  ahead: number
+  behind: number
+  gone: boolean
+}
+
+export interface GitComparison {
+  onlyBranch: number
+  onlyHead: number
+}
+
+export interface GitBranch {
+  name: string
+  sha: string
+  upstream: GitUpstream | null
+  worktreePath: string | null
+  sameNameRemote?: GitUpstream
+  comparison?: GitComparison
+}
+
+export type GitOperation = 'merge' | 'rebase' | 'cherry-pick' | 'revert'
+
+export interface GitRepoState {
+  branch: string | null
+  head: string | null
+  branches: GitBranch[]
+  remotes: string[]
+  remoteDefaultBranches: string[]
+  mergeTarget: string | null
+  uncommittedCount: number
+  conflicts: string[]
+  operation: GitOperation | null
+  operationBranch: string | null
+}
+
+export type GitStateResult
+  = { kind: 'ready', state: GitRepoState }
+    | { kind: 'not-a-repo' }
+    | { kind: 'not-installed' }
+    | { kind: 'read-failed', output: string }
+
+export interface GitStateOptions {
+  compareAll?: boolean
+  rememberedTarget?: string | null
+}
+
+export type GitAction = 'merge' | 'push'
+
+export type GitFailedAction = GitAction | 'delete-branch' | 'update-files'
+
+export interface GitPushDestination {
+  remote: string
+  branch: string
+  setUpstream: boolean
+}
+
+export interface GitMergeRequest {
+  branch: string
+  head: string
+  target: string
+  targetSha: string
+  deleteBranch: boolean
+}
+
+export interface GitMergeCommits {
+  head: string
+  targetSha: string
+}
+
+export type GitMergePreview
+  = { kind: 'clean', tree: string }
+    | { kind: 'conflicts', files: string[] }
+    | { kind: 'unknown' }
+
+export interface GitPushRequest {
+  branch: string
+  destination: GitPushDestination
+}
+
+export interface GitFailure {
+  action: GitFailedAction
+  reason: string
+  output: string
+}
+
+export type GitActionResult = { ok: true } | { ok: false, failure: GitFailure }

@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useArchivedStore } from './archived'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
+import { useGitStore } from './git'
 import { useProjectsStore } from './projects'
 import { useRoadmapStore } from './roadmap'
 import { useSpecsStore } from './specs'
 import { useViewStore } from './view'
 
 const gateway = vi.hoisted(() => ({
+  getGitState: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
   listProjects: vi.fn(),
   listChanges: vi.fn(),
   listParked: vi.fn(),
@@ -919,5 +921,99 @@ describe('projects store：換專案時清掉提示', () => {
     await projects.remove('/other')
 
     expect(messages()).toEqual(['Refresh failed.'])
+  })
+})
+
+describe('projects store：換專案時的 Git 狀態', () => {
+  const notRepo = { kind: 'not-a-repo' as const }
+
+  function snapshot(paths: string[], currentPath: string) {
+    return { ok: true, snapshot: { projects: paths.map(path => project(path, { current: path === currentPath })), currentPath, badgesIncluded: true } }
+  }
+
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.getGitState.mockResolvedValue(notRepo)
+    gateway.listProjects.mockResolvedValue(snapshot(['/a', '/b'], '/a'))
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/b', changes: [active('x')] })
+    gateway.getChangeDetail.mockReturnValue(new Promise(() => {}))
+    await useProjectsStore().load()
+    await useGitStore().refresh('/a')
+    gateway.getGitState.mockClear()
+  })
+
+  const readPaths = () => gateway.getGitState.mock.calls.map(call => (call as unknown[])[0])
+
+  it('切換專案時讀新專案，不等它回來就載入 change 清單；原專案的內容留著', async () => {
+    gateway.getGitState.mockReturnValue(new Promise(() => {}))
+    gateway.switchProject.mockResolvedValue(snapshot(['/a', '/b'], '/b'))
+
+    await useProjectsStore().switchTo('/b')
+
+    expect(readPaths()).toEqual(['/b'])
+    expect(useChangesStore().changes.map(each => each.name)).toEqual(['x'])
+    expect(useGitStore().stateOf('/a')).toEqual(notRepo)
+  })
+
+  it('讀取 git 失敗時 change 清單照常載入', async () => {
+    const readFailed = { kind: 'read-failed', output: 'boom' }
+    gateway.getGitState.mockResolvedValue(readFailed as never)
+    gateway.switchProject.mockResolvedValue(snapshot(['/a', '/b'], '/b'))
+
+    await useProjectsStore().switchTo('/b')
+    await flushPromises()
+
+    expect(useGitStore().stateOf('/b')).toEqual(readFailed)
+    expect(useChangesStore().changes.map(each => each.name)).toEqual(['x'])
+    expect(useChangesStore().blockingError).toBeNull()
+  })
+
+  it('加入專案而換了目前專案時讀新專案', async () => {
+    gateway.pickFolder.mockResolvedValue({ status: 'picked', path: '/c' })
+    gateway.addProject.mockResolvedValue(snapshot(['/a', '/b', '/c'], '/c'))
+    await useProjectsStore().startAdd()
+    expect(readPaths()).toEqual(['/c'])
+  })
+
+  it('移除目前專案：清掉它的狀態，讀換上來的專案', async () => {
+    gateway.removeProject.mockResolvedValue(snapshot(['/b'], '/b'))
+    await useProjectsStore().remove('/a')
+    expect(useGitStore().stateOf('/a')).toBeNull()
+    expect(readPaths()).toEqual(['/b'])
+  })
+
+  it('移除別的專案：只清掉那一個', async () => {
+    await useGitStore().refresh('/b')
+    gateway.getGitState.mockClear()
+    gateway.removeProject.mockResolvedValue(snapshot(['/a'], '/a'))
+
+    await useProjectsStore().remove('/b')
+
+    expect(useGitStore().stateOf('/b')).toBeNull()
+    expect(useGitStore().stateOf('/a')).toEqual(notRepo)
+    expect(readPaths()).toEqual([])
+  })
+
+  it('移除失敗時狀態留著', async () => {
+    gateway.removeProject.mockResolvedValue({ ok: false, message: 'no' })
+    await useProjectsStore().remove('/a')
+    expect(useGitStore().stateOf('/a')).toEqual(notRepo)
+  })
+  it('移除專案時清掉它的合併目標，移除失敗時留著', async () => {
+    const sentTarget = async () => {
+      await useGitStore().refresh('/a')
+      return (gateway.getGitState.mock.lastCall as unknown as [string, { rememberedTarget: string | null }])[1].rememberedTarget
+    }
+    await useGitStore().rememberTarget('/a', 'jay')
+
+    gateway.removeProject.mockResolvedValueOnce({ ok: false, message: 'no' })
+    await useProjectsStore().remove('/a')
+    expect(await sentTarget()).toBe('jay')
+
+    gateway.removeProject.mockResolvedValueOnce(snapshot(['/b'], '/b'))
+    await useProjectsStore().remove('/a')
+    expect(await sentTarget()).toBeNull()
   })
 })

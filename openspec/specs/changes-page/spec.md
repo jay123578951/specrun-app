@@ -175,7 +175,7 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 - **THEN** 選單維持展開，之後照固定展開的方式收起
 
 ### Requirement: 沒有進行中的 change
-沒有進行中的 change，也沒有打開 Parked 時，主區 SHALL 顯示 `No active changes` 與建立方式的說明，MUST NOT 顯示標題列與右欄。有 Parked 時 SHALL 在下方列出，每一筆可以打開，也可以直接 Restore，MUST NOT 自動打開。說明文字 MUST NOT 提到拖曳。
+沒有進行中的 change，也沒有打開 Parked 時，主區 SHALL 顯示 `No active changes` 與建立方式的說明，MUST NOT 顯示標題列。右側 SHALL 保留右欄，只放 Git 區那張卡片（見 `git-panel`），不受右欄收起的影響；專案不是 git repo 或沒有安裝 git 時 MUST NOT 顯示右欄。有 Parked 時 SHALL 在下方列出，每一筆可以打開，也可以直接 Restore，MUST NOT 自動打開。說明文字 MUST NOT 提到拖曳。
 
 #### Scenario: 有 Parked
 - **WHEN** 沒有進行中的 change，有 1 筆 Parked
@@ -183,7 +183,7 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 
 #### Scenario: 什麼都沒有
 - **WHEN** 專案沒有任何進行中或 Parked 的 change
-- **THEN** 主區只有 `No active changes` 與說明，沒有 Parked 這個標題
+- **THEN** 內容區只有 `No active changes` 與說明，沒有 Parked 這個標題
 
 #### Scenario: 從這裡 Restore
 - **WHEN** 使用者在這個畫面按下某一筆的 Restore 且搬移完成
@@ -192,6 +192,18 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 #### Scenario: Restore 途中
 - **WHEN** 使用者在這個畫面按下某一筆的 Restore，搬移還沒完成
 - **THEN** 該筆留在原位並顯示進行中的圖示，搬完才打開
+
+#### Scenario: 封存之後
+- **WHEN** 使用者在 `feat/add-report` 封存並 commit 了唯一一筆 change
+- **THEN** 內容區顯示 `No active changes`，右欄只有 Git 區，按鈕為 `Merge`
+
+#### Scenario: 右欄原本是收起的
+- **WHEN** 使用者收起右欄後，最後一筆進行中的 change 被封存
+- **THEN** 右欄顯示 Git 區；之後打開一筆 change 時右欄恢復收起
+
+#### Scenario: 專案沒有 git
+- **WHEN** 沒有進行中的 change，專案不是 git repo
+- **THEN** 主區沒有右欄
 
 ### Requirement: 右欄的狀態與更新時間
 內容右側 SHALL 有一塊右欄，最上面為 `Status` 與 `Updated`。狀態 SHALL 為狀態圖示加文字：沒有任務為 `Planning`，還沒勾任何一項為 `Not started`，做到一半為 `In progress`，全部勾完為 `All tasks done`，Parked 為 `Parked`。Parked 的第二行 SHALL 改為 `Parked` 與 park 時間。時間格式依 `change-list`。右欄 MUST NOT 隨內文捲動。
@@ -267,7 +279,7 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 - **THEN** 分段維持展開
 
 ### Requirement: 收起右欄
-標題列最右邊的按鈕 SHALL 收起或展開右欄。收起後內容區 SHALL 用滿寬度。這個選擇 SHALL 對所有 change 與專案生效，重開 App 後仍保留；無法保留時 SHALL 為展開。展開時按鈕 SHALL 為箭頭朝右的面板圖示；收起時 SHALL 改為箭頭朝左的圖示並加上 `Details` 文字，MUST NOT 以狀態顏色或強調色標示。
+標題列最右邊的按鈕 SHALL 收起或展開右欄。收起後內容區 SHALL 用滿寬度。這個選擇 SHALL 對所有 change 與專案生效，重開 App 後仍保留；無法保留時 SHALL 為展開。展開時按鈕 SHALL 為箭頭朝右的面板圖示；收起時 SHALL 改為箭頭朝左的圖示並加上 `Details` 文字，MUST NOT 以狀態顏色或強調色標示，唯一例外是 Git 失敗的紅點（見 `git-panel`）。
 
 #### Scenario: 收起
 - **WHEN** 使用者按下右欄的開關
@@ -324,7 +336,7 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 
 #### Scenario: 沒有標題列時
 - **WHEN** 畫面為 `No active changes` 而檔案變動通知沒有接上
-- **THEN** `Not live` 與 Refresh 出現在主區右上角
+- **THEN** `Not live` 與 Refresh 出現在內容區右上角，不蓋住右欄
 
 #### Scenario: 切換專案
 - **WHEN** 標題列有 `Not live`，使用者切換到另一個專案
@@ -373,8 +385,12 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 - **THEN** 主區只有說明，沒有標題列、內容與右欄
 
 ### Requirement: 提示不蓋住右欄
-右欄展開時，提示（toast）SHALL 出現在內容區的底部中間，MUST NOT 蓋住右欄。右欄收起、停在其他三頁或 Settings 開啟時，SHALL 依整個主區置中。
+看得到右欄時（包含沒有進行中的 change、只放 Git 的右欄），提示（toast）SHALL 出現在內容區的底部中間，MUST NOT 蓋住右欄。沒有右欄、停在其他三頁或 Settings 開啟時，SHALL 依整個主區置中。
 
 #### Scenario: 右欄展開
 - **WHEN** 右欄展開中，使用者點內文的外部連結而開啟失敗
 - **THEN** 提示出現在右欄左邊的內容區底部中間，右欄完整看得到
+
+#### Scenario: 只放 Git 的右欄
+- **WHEN** 沒有進行中的 change，右欄只放 Git 區，此時出現提示
+- **THEN** 提示出現在右欄左邊的內容區底部中間

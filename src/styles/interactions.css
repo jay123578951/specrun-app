@@ -36,16 +36,16 @@
 }
 
 /* display 只在 [open] 時給：寫在 <dialog> 本身會蓋掉瀏覽器讓它關閉時隱藏的預設樣式 */
-.toast-dialog[open] {
+.app-dialog[open] {
   display: flex;
-  animation: toast-dialog-open 180ms var(--sr-ease-out);
+  animation: app-dialog-open 180ms var(--sr-ease-out);
 }
 
-.toast-dialog::backdrop {
+.app-dialog::backdrop {
   background: var(--sr-dialog-backdrop);
 }
 
-@keyframes toast-dialog-open {
+@keyframes app-dialog-open {
   from {
     opacity: 0;
     scale: 0.97;

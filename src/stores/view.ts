@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
+import { useGitStore } from './git'
+import { useProjectsStore } from './projects'
 
 /**
  * 主區目前顯示的頁。Settings 永遠不在這個聯集裡——它是疊在任何頁之上的覆蓋層，
@@ -14,6 +16,8 @@ export type AppView = 'changes' | 'specs' | 'archived' | 'roadmap'
  * 要開的識別鍵（spec id／change 名／archived 目錄名，含日期前綴）。
  */
 export type PendingOpenView = 'specs' | 'archived' | 'changes'
+
+export type ChangesScreen = 'no-project' | 'loading' | 'not-openspec' | 'change' | 'load-failed' | 'cli-unavailable' | 'no-active'
 
 export interface PendingOpen {
   view: PendingOpenView
@@ -39,11 +43,35 @@ export const useViewStore = defineStore('view', () => {
   const pendingOpen = ref<PendingOpen | null>(null)
 
   const detailsCollapsed = ref(readDetailsCollapsed())
-  const detailsVisible = computed(() =>
-    currentView.value === 'changes'
-    && useDetailStore().isOpen
-    && useChangesStore().blockingError?.kind !== 'not-openspec-project'
-    && !detailsCollapsed.value)
+  const changesScreen = computed<ChangesScreen>(() => {
+    const projects = useProjectsStore()
+    const changes = useChangesStore()
+    const failure = changes.blockingError?.kind
+    if (projects.loaded && !projects.hasProject)
+      return 'no-project'
+    if (changes.firstLoadPending)
+      return 'loading'
+    if (failure === 'not-openspec-project')
+      return 'not-openspec'
+    if (useDetailStore().isOpen)
+      return 'change'
+    if (failure === 'call-failed')
+      return 'load-failed'
+    return changes.cliUnavailable ? 'cli-unavailable' : 'no-active'
+  })
+
+  const asideVisible = computed(() => {
+    if (currentView.value !== 'changes')
+      return false
+    if (changesScreen.value === 'no-active') {
+      const path = useProjectsStore().currentPath
+      const kind = useGitStore().stateOf(path)?.kind
+      return path !== null && kind !== 'not-a-repo' && kind !== 'not-installed'
+    }
+    return useDetailStore().isOpen
+      && useChangesStore().blockingError?.kind !== 'not-openspec-project'
+      && !detailsCollapsed.value
+  })
 
   function toggleDetails(): void {
     detailsCollapsed.value = !detailsCollapsed.value
@@ -113,7 +141,7 @@ export const useViewStore = defineStore('view', () => {
     return false
   }
 
-  return { currentView, pendingOpen, detailsCollapsed, detailsVisible, toggleDetails, show, openOn, consumePendingOpen, consumeForChanges }
+  return { currentView, pendingOpen, detailsCollapsed, changesScreen, asideVisible, toggleDetails, show, openOn, consumePendingOpen, consumeForChanges }
 })
 
 function readDetailsCollapsed(): boolean {

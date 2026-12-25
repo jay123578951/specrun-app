@@ -42,7 +42,7 @@ function timeOf({ parkedAt }: ParkedSummary) {
       body="Create one with the openspec CLI and it shows up here."
     />
 
-    <section v-if="rows.length" class="mx-auto mt-[35px] w-[min(620px,70vw)]" aria-labelledby="parked-heading">
+    <section v-if="rows.length" class="mx-auto mt-[35px] w-[min(620px,70vw,100%-32px)]" aria-labelledby="parked-heading">
       <h2 id="parked-heading" class="px-[12px] pb-[6px] text-ui-sm text-text-3">
         Parked
       </h2>

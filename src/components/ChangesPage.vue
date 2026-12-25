@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
+import { FAILURE_TITLES, useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
@@ -19,14 +20,13 @@ import ParkButton from './ParkButton.vue'
 import RefreshNotice from './RefreshNotice.vue'
 import StateNotice from './StateNotice.vue'
 
-type Screen = 'no-project' | 'loading' | 'not-openspec' | 'change' | 'load-failed' | 'cli-unavailable' | 'no-active'
-
 const SCROLL_STEP_PX = 80
 const COLUMN = 'mx-auto max-w-[744px] px-[32px]'
 const ICON = '[&>span]:h-[16px] [&>span]:w-[16px]'
 
 const changes = useChangesStore()
 const detail = useDetailStore()
+const git = useGitStore()
 const projects = useProjectsStore()
 const settings = useSettingsStore()
 const view = useViewStore()
@@ -34,19 +34,13 @@ const view = useViewStore()
 const page = useTemplateRef<HTMLElement>('page')
 const scroller = useTemplateRef<HTMLElement>('scroller')
 
-const screen = computed<Screen>(() => {
-  const failure = changes.blockingError?.kind
-  if (projects.loaded && !projects.hasProject)
-    return 'no-project'
-  if (changes.firstLoadPending)
-    return 'loading'
-  if (failure === 'not-openspec-project')
-    return 'not-openspec'
-  if (detail.isOpen)
-    return 'change'
-  if (failure === 'call-failed')
-    return 'load-failed'
-  return changes.cliUnavailable ? 'cli-unavailable' : 'no-active'
+const screen = computed(() => view.changesScreen)
+
+const hiddenFailure = computed(() => view.detailsCollapsed ? git.shownFailureOf(projects.currentPath) : null)
+const detailsTitle = computed(() => {
+  if (!view.detailsCollapsed)
+    return 'Hide details'
+  return hiddenFailure.value ? `Show details (${FAILURE_TITLES[hiddenFailure.value.action]})` : 'Show details'
 })
 
 const closable = computed(() => detail.isParked && changes.activeCount === 0)
@@ -160,8 +154,8 @@ defineExpose({ handleKey })
       </div>
     </div>
 
-    <template v-if="screen === 'change'">
-      <header class="flex shrink-0 items-center gap-[12px] px-[16px] py-[14px]" data-tauri-drag-region>
+    <template v-if="screen === 'change' || screen === 'no-active'">
+      <header v-if="screen === 'change'" class="flex shrink-0 items-center gap-[12px] px-[16px] py-[14px]" data-tauri-drag-region>
         <button v-if="closable" type="button" class="icon-btn" aria-label="Close" title="Close (Esc)" @click="detail.close()">
           <span class="i-lucide-x h-[16px] w-[16px]" aria-hidden="true" />
         </button>
@@ -188,7 +182,7 @@ defineExpose({ handleKey })
             : 'bg-control-hover text-bright'"
           aria-label="Details"
           :aria-expanded="!view.detailsCollapsed"
-          :title="view.detailsCollapsed ? 'Show details' : 'Hide details'"
+          :title="detailsTitle"
           @click="view.toggleDetails()"
         >
           <span
@@ -197,11 +191,13 @@ defineExpose({ handleKey })
             aria-hidden="true"
           />
           <span v-if="view.detailsCollapsed" class="max-[960px]:hidden">Details</span>
+          <span v-if="hiddenFailure" class="absolute right-[4px] top-[4px] h-[7px] w-[7px] rounded-full bg-error" aria-hidden="true" data-test="git-dot" />
         </button>
       </header>
 
       <div class="min-h-0 flex flex-1 overflow-hidden rounded-b-lg">
         <div
+          v-if="screen === 'change'"
           ref="scroller"
           class="min-w-0 flex-1 overflow-y-auto [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]"
           :class="fade"
@@ -210,7 +206,20 @@ defineExpose({ handleKey })
             <ArtifactBody @rendered="onRendered()" />
           </div>
         </div>
-        <ChangeDetails v-if="view.detailsVisible" class="mb-[12px] mr-[12px] mt-[4px]" />
+        <div v-else class="relative min-w-0 flex flex-1 flex-col">
+          <div class="min-h-0 flex flex-1 overflow-y-auto py-[44px] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]">
+            <NoActiveChanges class="m-auto w-full" />
+          </div>
+          <RefreshNotice
+            v-if="notice"
+            class="absolute right-[16px] top-[14px]"
+            :label="notice.label"
+            :reason="notice.reason"
+            :busy="refreshingFor !== null"
+            @refresh="refresh()"
+          />
+        </div>
+        <ChangeDetails v-if="view.asideVisible" class="mb-[12px] mr-[12px] mt-[4px]" />
       </div>
     </template>
 
@@ -221,10 +230,8 @@ defineExpose({ handleKey })
     </div>
 
     <div v-else-if="screen !== 'cli-unavailable'" class="min-h-0 flex flex-1 overflow-y-auto py-[44px] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]">
-      <NoActiveChanges v-if="screen === 'no-active'" class="m-auto" />
-
       <StateNotice
-        v-else-if="screen === 'no-project'"
+        v-if="screen === 'no-project'"
         class="m-auto"
         icon="i-lucide-folder-plus"
         title="No project yet"
@@ -259,14 +266,5 @@ defineExpose({ handleKey })
         </button>
       </StateNotice>
     </div>
-
-    <RefreshNotice
-      v-if="screen === 'no-active' && notice"
-      class="absolute right-[16px] top-[14px]"
-      :label="notice.label"
-      :reason="notice.reason"
-      :busy="refreshingFor !== null"
-      @refresh="refresh()"
-    />
   </main>
 </template>

@@ -1,3 +1,4 @@
+import type { GitActionResult, GitMergePreview, GitStateResult } from './git/types'
 import type {
   AppUpdateCheck,
   AppUpdateInstallResult,
@@ -430,6 +431,45 @@ export const webGateway: OpenSpecGateway = {
     }
   },
 
+  async getGitState(projectPath, { compareAll = false, rememberedTarget } = {}): Promise<GitStateResult> {
+    try {
+      const query = new URLSearchParams({ path: projectPath, ...(compareAll && { compare: 'all' }), ...(rememberedTarget && { target: rememberedTarget }) })
+      const res = await fetch(`/api/git?${query}`)
+      const result = await res.json() as GitStateResult
+      if (typeof result?.kind !== 'string')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { kind: 'read-failed', output: describe(error) }
+    }
+  },
+
+  async previewMerge(projectPath, commits): Promise<GitMergePreview> {
+    try {
+      const res = await fetch('/api/git/merge-preview', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: projectPath, ...commits }),
+      })
+      const result = await res.json() as GitMergePreview
+      if (typeof result?.kind !== 'string')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch {
+      return { kind: 'unknown' }
+    }
+  },
+
+  mergeBranch(projectPath, request): Promise<GitActionResult> {
+    return gitRequest('merge', { path: projectPath, ...request })
+  },
+
+  pushBranch(projectPath, request): Promise<GitActionResult> {
+    return gitRequest('push', { path: projectPath, ...request })
+  },
+
   checkAppUpdate(): Promise<AppUpdateCheck> {
     return Promise.resolve({ status: 'unsupported' })
   },
@@ -495,6 +535,23 @@ async function parkRequest(url: string, failureMessage: string): Promise<ParkAct
   }
   catch (error) {
     return { ok: false, message: failureMessage, detail: describe(error) }
+  }
+}
+
+async function gitRequest(action: 'merge' | 'push', body: object): Promise<GitActionResult> {
+  try {
+    const res = await fetch(`/api/git/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const result = await res.json() as GitActionResult
+    if (typeof result?.ok !== 'boolean')
+      throw new TypeError(`Unexpected response: ${res.status}`)
+    return result
+  }
+  catch (error) {
+    return { ok: false, failure: { action, reason: 'Could not reach the specrun server.', output: describe(error) } }
   }
 }
 

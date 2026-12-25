@@ -10,6 +10,7 @@ import { useRoadmapStore } from './roadmap'
 import { useSpecsStore } from './specs'
 
 const gateway = vi.hoisted(() => ({
+  getGitState: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
   listProjects: vi.fn(),
   switchProject: vi.fn(),
   listChanges: vi.fn(),

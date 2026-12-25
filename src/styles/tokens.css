@@ -66,6 +66,7 @@
   --sr-done: #34c77b; /* 完成 */
   --sr-attention: #ff7a45; /* 需要處理 */
   --sr-error: #ff5c6c; /* 錯誤 */
+  --sr-warning: #ffa27d;
 
   --sr-ring: #7b7b84;
   --sr-ring-muted: #8b8b95;

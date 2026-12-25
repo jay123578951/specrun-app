@@ -5,6 +5,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { nextTick } from 'vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
+import { useGitStore } from '../stores/git'
+import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
 import { classesIn, element, generate, resolve } from '../styles/uno-styles'
@@ -304,6 +306,22 @@ describe('膠囊的外觀與位置（實際產生的 CSS 宣告）', () => {
       expect(await rights()).toEqual(['340px', '290px'])
     })
 
+    it('沒有進行中的 change、只放 Git 的右欄也讓開，收起不影響', async () => {
+      useDetailStore().changeName = null
+      useChangesStore().firstLoadPending = false
+      useProjectsStore().currentPath = '/p'
+      useViewStore().toggleDetails()
+      expect(await rights()).toEqual(['340px', '290px'])
+    })
+
+    it.each(['not-a-repo', 'not-installed'] as const)('沒有進行中的 change 且 git 是 %s、沒有右欄：依整個主區', async (kind) => {
+      useDetailStore().changeName = null
+      useChangesStore().firstLoadPending = false
+      useProjectsStore().currentPath = '/p'
+      useGitStore().entries['/p'] = { state: { kind }, running: null, failure: null }
+      expect(await rights()).toEqual(['8px', '8px'])
+    })
+
     it.each([
       ['右欄收起', () => useViewStore().toggleDetails()],
       ['沒有打開任何一筆', () => useDetailStore().changeName = null],
@@ -370,5 +388,38 @@ describe('膠囊的外觀與位置（實際產生的 CSS 宣告）', () => {
     expect(leave['transition-property']).toBe('opacity')
     expect(leave['--un-translate-y']).toBeUndefined()
     expect(leave['pointer-events']).toBe('none')
+  })
+})
+
+describe('提示開出的彈窗帶著目前專案', () => {
+  async function details() {
+    const { store, toasts } = open()
+    store.notify('Refresh failed.', 'why', 'refresh')
+    await nextTick()
+    toasts()[0]!.querySelector<HTMLButtonElement>('[data-test="details"]')!.click()
+    await nextTick()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    document.body.querySelector<HTMLButtonElement>('dialog [data-test="copy"]')!.click()
+    return { header: document.body.querySelector('dialog header')!, copied: writeText.mock.calls[0]![0] as string }
+  }
+
+  it('有多個專案時，名稱與複製的路徑取目前那一個', async () => {
+    useProjectsStore().projects = [
+      { path: '/Users/me/code/ui', name: 'ui', current: false, temporary: false, badge: null },
+      { path: '/Users/me/code/ds', name: 'ds', current: true, temporary: false, badge: null },
+    ]
+
+    const { header, copied } = await details()
+
+    expect(header.querySelector('span:not([aria-hidden])')!.textContent).toBe('ds')
+    expect(copied).toMatch(/^In the project at \/Users\/me\/code\/ds, specrun showed this error:\n\nRefresh failed\.\n\nDetails:\nwhy\n/)
+  })
+
+  it('沒有目前專案時不顯示名稱，複製的文字沒有路徑那一句', async () => {
+    const { header, copied } = await details()
+
+    expect(header.querySelector('span:not([aria-hidden])')).toBeNull()
+    expect(copied).toMatch(/^specrun showed this error:\n\nRefresh failed\./)
   })
 })

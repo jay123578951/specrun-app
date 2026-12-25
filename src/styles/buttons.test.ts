@@ -110,6 +110,19 @@ describe('按鈕看得出是按鈕', () => {
     expect(resolve(primary, el).opacity).toBe('55%')
   })
 
+  it('btn-ghost 靜止時沒有底色與淡邊，移上去、按下才出現，大小不變', async () => {
+    const ghost = await generate(['btn', 'btn-ghost'])
+    const el = element('btn btn-ghost')
+    const styles = [[], ['hover'], ['hover', 'active']].map(states => resolve(ghost, el, states as State[]))
+
+    expect(styles[0]!['background-color']).toBe('transparent')
+    expect(new Set(styles.map(s => JSON.stringify(s['background-color']))).size).toBe(3)
+    for (const style of styles) {
+      expect(style['--un-shadow']).not.toContain('--sr-shadow-control')
+      expect(sizeOf(style)).toEqual(sizeOf(styles[0]!))
+    }
+  })
+
   it('btn 沒停用時按下會縮小', () => {
     expect(resolve(css, element('btn'), ['hover', 'active'])['--un-scale-x']).toBe('0.96')
   })

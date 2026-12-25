@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+import type { Toast } from '../stores/changes'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useChangesStore } from '../stores/changes'
 import { useProjectsStore } from '../stores/projects'
-import ToastDetails from './ToastDetails.vue'
+import { askClaudeText } from '../utils/ask-claude'
+import ErrorDetails from './ErrorDetails.vue'
 
 vi.mock('../api', () => ({ gateway: {} }))
 
@@ -23,17 +25,27 @@ beforeAll(() => {
 
 const detail = '"openspec list --json" did not finish within 15000ms.\nsecond line'
 
+function propsOf({ message, detail = '' }: Toast) {
+  const project = useProjectsStore().currentProject
+  return {
+    title: message,
+    detail,
+    project: project?.name,
+    copyText: askClaudeText({ message, detail, projectPath: project?.path }),
+  }
+}
+
 function open() {
   const store = useChangesStore()
   store.notify('Refresh failed.', detail, 'refresh')
-  return mount(ToastDetails, { props: { toast: store.toasts[0]! }, attachTo: document.body })
+  return mount(ErrorDetails, { props: propsOf(store.toasts[0]!), attachTo: document.body })
 }
 
 function stubClipboard(writeText: ReturnType<typeof vi.fn>): void {
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
 }
 
-describe('toastDetails', () => {
+describe('errorDetails', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     useProjectsStore().projects = [
@@ -89,7 +101,7 @@ describe('toastDetails', () => {
     const wrapper = open()
 
     useChangesStore().resolveToasts('refresh')
-    await wrapper.setProps({ toast: { id: 99, message: 'Other.', tone: 'error' } })
+    await wrapper.setProps({ title: 'Other.', detail: '', copyText: '' })
 
     expect(wrapper.get('h2').text()).toBe('Refresh failed')
     expect(wrapper.get('pre').element.textContent).toBe(detail)
@@ -115,7 +127,7 @@ describe('toastDetails', () => {
 
     await vi.advanceTimersByTimeAsync(2500)
 
-    expect(button.text()).toBe('Copy for Claude')
+    expect(button.text()).toBe('Copy')
     expect(status.text()).toBe('')
   })
 
@@ -128,7 +140,7 @@ describe('toastDetails', () => {
     await flushPromises()
 
     expect(writeText).toHaveBeenCalled()
-    expect(wrapper.get('[data-test="copy"]').text()).toBe('Copy for Claude')
+    expect(wrapper.get('[data-test="copy"]').text()).toBe('Copy')
     expect(wrapper.find('.i-lucide-check').exists()).toBe(false)
     expect(wrapper.get('[role="status"]').text()).toBe('')
   })
@@ -174,7 +186,7 @@ describe('toastDetails', () => {
     const store = useChangesStore()
     store.notify('Refresh failed.', long, 'refresh')
 
-    const wrapper = mount(ToastDetails, { props: { toast: store.toasts[0]! } })
+    const wrapper = mount(ErrorDetails, { props: propsOf(store.toasts[0]!) })
 
     expect(wrapper.get('pre').element.textContent).toBe(long)
   })
@@ -183,7 +195,7 @@ describe('toastDetails', () => {
     const store = useChangesStore()
     store.notify('Could not read openspec/config.yaml.', detail)
 
-    const wrapper = mount(ToastDetails, { props: { toast: store.toasts[0]! } })
+    const wrapper = mount(ErrorDetails, { props: propsOf(store.toasts[0]!) })
 
     expect(wrapper.get('h2').text()).toBe('Could not read openspec/config.yaml')
   })
@@ -233,6 +245,6 @@ describe('toastDetails', () => {
 
     await vi.advanceTimersByTimeAsync(1)
 
-    expect(button.text()).toBe('Copy for Claude')
+    expect(button.text()).toBe('Copy')
   })
 })

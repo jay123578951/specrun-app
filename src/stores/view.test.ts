@@ -314,13 +314,13 @@ describe('view store：右欄的收起', () => {
 
   it('右欄看得到：在 Changes 頁、打開著一筆、沒有收起', async () => {
     const view = useViewStore()
-    expect(view.detailsVisible).toBe(false)
+    expect(view.asideVisible).toBe(false)
     await useDetailStore().show('x')
-    expect(view.detailsVisible).toBe(true)
+    expect(view.asideVisible).toBe(true)
     view.toggleDetails()
-    expect(view.detailsVisible).toBe(false)
+    expect(view.asideVisible).toBe(false)
     view.toggleDetails()
     view.show('specs')
-    expect(view.detailsVisible).toBe(false)
+    expect(view.asideVisible).toBe(false)
   })
 })

@@ -2,15 +2,28 @@
 import type { Toast } from '../stores/changes'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useChangesStore } from '../stores/changes'
+import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
-import ToastDetails from './ToastDetails.vue'
+import { askClaudeText } from '../utils/ask-claude'
+import ErrorDetails from './ErrorDetails.vue'
 
 const store = useChangesStore()
 const settings = useSettingsStore()
 const view = useViewStore()
-const besideDetails = computed(() => view.detailsVisible && !settings.isOpen)
-const opened = shallowRef<Toast>()
+const besideDetails = computed(() => view.asideVisible && !settings.isOpen)
+const projects = useProjectsStore()
+const opened = shallowRef<InstanceType<typeof ErrorDetails>['$props']>()
+
+function showDetails({ message, detail = '' }: Toast): void {
+  const project = projects.currentProject
+  opened.value = {
+    title: message,
+    detail,
+    project: project?.name,
+    copyText: askClaudeText({ message, detail, projectPath: project?.path }),
+  }
+}
 
 const stack = ref<HTMLElement>()
 let hovered = false
@@ -91,7 +104,7 @@ watch(() => store.toasts.map(toast => toast.id), (ids, previous) => {
             type="button"
             class="kbd-focus relative ml-[6px] shrink-0 text-text-2 underline decoration-toast-underline underline-offset-[3px] before:absolute before:inset-x-0 before:content-[''] before:-inset-y-[12px] hover:text-text active:decoration-current"
             data-test="details"
-            @click="opened = toast"
+            @click="showDetails(toast)"
           >
             Show details
           </button>
@@ -108,6 +121,6 @@ watch(() => store.toasts.map(toast => toast.id), (ids, previous) => {
       </TransitionGroup>
     </div>
 
-    <ToastDetails v-if="opened" :toast="opened" @close="opened = undefined" />
+    <ErrorDetails v-if="opened" v-bind="opened" @close="opened = undefined" />
   </Teleport>
 </template>

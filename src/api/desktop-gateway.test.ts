@@ -39,6 +39,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     const watch = { subscribeToChanges: vi.fn() }
     const folderPicker = { pickFolder: vi.fn() }
     const opener = { revealPath: vi.fn(), openUrl: vi.fn() }
+    const git = { getGitState: vi.fn(), previewMerge: vi.fn(), mergeBranch: vi.fn(), pushBranch: vi.fn() }
     const workflowFiles = { listWorkflowFiles: vi.fn(), updateWorkflowFiles: vi.fn() }
     const appUpdate = { checkAppUpdate: vi.fn(), installAppUpdate: vi.fn(), restartApp: vi.fn() }
 
@@ -77,6 +78,10 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       checkCliUpdate: vi.fn(),
       listWorkflowFiles: vi.fn(),
       updateWorkflowFiles: vi.fn(),
+      getGitState: vi.fn(),
+      previewMerge: vi.fn(),
+      mergeBranch: vi.fn(),
+      pushBranch: vi.fn(),
       checkAppUpdate: vi.fn(),
       installAppUpdate: vi.fn(),
       restartApp: vi.fn(),
@@ -93,6 +98,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     vi.doMock('./desktop/roadmap', () => roadmap)
     vi.doMock('./desktop/folder-picker', () => folderPicker)
     vi.doMock('./desktop/opener', () => opener)
+    vi.doMock('./desktop/git', () => git)
     vi.doMock('./desktop/workflow-files', () => workflowFiles)
     vi.doMock('./desktop/app-update', () => appUpdate)
     // watch.ts 一 import 就會接線 projects.ts 的訂閱出口，這裡整支模組替換掉，不連真的
@@ -130,6 +136,10 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       checkCliUpdate: cli.checkCliUpdate,
       listWorkflowFiles: workflowFiles.listWorkflowFiles,
       updateWorkflowFiles: workflowFiles.updateWorkflowFiles,
+      getGitState: git.getGitState,
+      previewMerge: git.previewMerge,
+      mergeBranch: git.mergeBranch,
+      pushBranch: git.pushBranch,
       checkAppUpdate: appUpdate.checkAppUpdate,
       installAppUpdate: appUpdate.installAppUpdate,
       restartApp: appUpdate.restartApp,

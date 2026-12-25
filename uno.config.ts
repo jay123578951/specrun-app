@@ -55,7 +55,7 @@ export default defineConfig<Theme>({
 
     /**
      * 按鈕體系：尺寸兩階（btn 主階／btn-sm 窄脈絡）＋ icon-btn 自成一路（圓形、尺寸固定），
-     * 色調正交覆蓋在尺寸階上（btn-danger、btn-primary）。低調外觀直接內建在尺寸階裡，
+     * 色調正交覆蓋在尺寸階上（btn-danger、btn-primary、btn-ghost）。低調外觀直接內建在尺寸階裡，
      * 不拆成「盒子 class ＋ 色調 class」併寫。
      * 點擊面積外擴（::before）刻意用釘死的 px 而非 rem 級距：根字級 14px 下 -inset-2 只有 7px，
      * 無障礙下限不該隨排版基準漂移（見 design.md - D4）。
@@ -65,6 +65,8 @@ export default defineConfig<Theme>({
     'btn': '[--sr-control:var(--sr-control-text)] [--sr-control-hover:var(--sr-control-text-hover)] [--sr-control-active:var(--sr-control-text-active)] [--sr-shadow-control:var(--sr-shadow-button)] inline-flex items-center gap-[7px] h-[32px] px-[14px] rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-sm font-medium text-text-2 transition-[background-color,color,transform] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover active:bg-control-active active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-text-2 disabled:active:bg-control disabled:active:scale-100 kbd-focus',
 
     'btn-primary': '!bg-primary !text-primary-ink !shadow-none hover:!bg-primary-hover active:!bg-primary-active disabled:hover:!bg-primary disabled:active:!bg-primary',
+
+    'btn-ghost': '!bg-transparent !shadow-none hover:!bg-control-hover active:!bg-control-active disabled:hover:!bg-transparent disabled:active:!bg-transparent',
 
     'side-action': 'w-full flex items-center gap-[10px] px-[10px] py-[7px] rounded text-left text-ui-side leading-[1.5] text-text-3 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-side-hover hover:text-text active:bg-panel disabled:cursor-not-allowed disabled:opacity-55 kbd-focus',
 
@@ -131,6 +133,7 @@ export default defineConfig<Theme>({
       'done': 'var(--sr-done)',
       'attention': 'var(--sr-attention)',
       'error': 'var(--sr-error)',
+      'warning': 'var(--sr-warning)',
       'ring': 'var(--sr-ring)',
       'ring-muted': 'var(--sr-ring-muted)',
       'ring-done-old': 'var(--sr-ring-done-old)',

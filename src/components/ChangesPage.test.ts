@@ -6,11 +6,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { renderMarkdown } from '../markdown/render'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
+import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
 import { classesIn, generate, resolve } from '../styles/uno-styles'
 import ChangesPage from './ChangesPage.vue'
+import { branch, onDev, ready, upstream } from './git-fixture'
+import ProjectSwitcher from './ProjectSwitcher.vue'
 
 const gateway = vi.hoisted(() => ({
   listChanges: vi.fn(),
@@ -22,6 +25,11 @@ const gateway = vi.hoisted(() => ({
   unparkChange: vi.fn(),
   pickFolder: vi.fn(),
   getDiagnostics: vi.fn(),
+  getGitState: vi.fn(),
+  pushBranch: vi.fn(),
+  listSpecs: vi.fn(),
+  listArchived: vi.fn(),
+  listRoadmap: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -39,6 +47,7 @@ beforeEach(() => {
   const projects = useProjectsStore()
   projects.loaded = true
   projects.currentPath = '/p'
+  projects.projects = [{ path: '/p', name: 'proj', current: true, temporary: false, badge: null }]
 })
 
 const base = { completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, createdAt: null, summary: '' }
@@ -84,6 +93,109 @@ const header = (wrapper: Wrapper) => [...wrapper.get('header').element.querySele
 const button = (wrapper: Wrapper, name: string) => wrapper.findAll('button').find(el => label(el.element) === name)!
 const text = (wrapper: Wrapper) => wrapper.element.textContent!.replace(/\s+/g, ' ')
 const focused = () => document.activeElement && label(document.activeElement)
+
+describe('右欄開關上的 Git 失敗紅點', () => {
+  const fail = () => useGitStore().entries['/p'] = { state: null, running: null, failure: { action: 'push', reason: 'r', output: 'o', branch: 'dev', seenAt: null } }
+
+  it('右欄收起才有紅點，說明寫出失敗；展開或訊息消失後沒有', async () => {
+    const wrapper = await page([active('a')])
+    fail()
+    await settle()
+    expect(wrapper.find('[data-test="git-dot"]').exists()).toBe(false)
+
+    useViewStore().toggleDetails()
+    await settle()
+    expect(wrapper.find('[data-test="git-dot"]').exists()).toBe(true)
+    expect(button(wrapper, 'Details').attributes('title')).toBe('Show details (Push failed)')
+
+    useGitStore().dismiss('/p')
+    await settle()
+    expect(wrapper.find('[data-test="git-dot"]').exists()).toBe(false)
+    expect(button(wrapper, 'Details').attributes('title')).toBe('Show details')
+  })
+})
+
+describe('看不到 Git 區時的失敗記號', () => {
+  const failure = (action: 'merge' | 'push' | 'delete-branch') => ({ action, reason: 'r', output: 'o', branch: 'dev', seenAt: null })
+
+  it.each([
+    ['merge', 'Merge failed'],
+    ['push', 'Push failed'],
+    ['delete-branch', 'Branch not deleted'],
+  ] as const)('%s：紅點在右欄的開關上，說明寫 %s', async (action, title) => {
+    useViewStore().toggleDetails()
+    const wrapper = await page([active('a')])
+    useGitStore().entries['/p'] = { state: null, running: null, failure: failure(action) }
+    await settle()
+    const toggle = button(wrapper, 'Details')
+    const dot = toggle.get('[data-test="git-dot"]').element
+    expect(toggle.attributes('title')).toBe(`Show details (${title})`)
+    const css = await generate(classesIn(wrapper.element))
+    expect(resolve(css, dot)['background-color']).toContain('var(--sr-error)')
+  })
+
+  it('推送途中切換專案後失敗：側欄標出那個專案；切回後 Git 區有完整訊息；分支有新 commit 後記號一起消失；重開不保留', async () => {
+    const git = useGitStore()
+    const projects = useProjectsStore()
+    const select = (path: string) => {
+      projects.projects = ['/p', '/q'].map(each => ({ path: each, name: each.slice(1), current: each === path, temporary: false, badge: null }))
+      projects.currentPath = path
+    }
+    select('/p')
+    for (const list of [gateway.listSpecs, gateway.listArchived, gateway.listRoadmap])
+      list.mockResolvedValue({ ok: false })
+    gateway.getGitState.mockResolvedValue(onDev(2))
+    await git.refresh('/p')
+    const wrapper = await page([active('a')])
+    const sidebar = mount(ProjectSwitcher, { attachTo: document.body })
+    const marks = () => sidebar.findAll('[data-test="git-failure"]').map(mark => mark.attributes('title'))
+
+    let finish!: (value: unknown) => void
+    gateway.pushBranch.mockReturnValue(new Promise(done => finish = done))
+    await wrapper.get('[data-test="primary"]').trigger('click')
+    select('/q')
+    await settle()
+    finish({ ok: false, failure: { action: 'push', reason: 'The remote has new commits.', output: 'rejected' } })
+    await settle()
+    expect(marks()).toEqual(['Push failed'])
+    expect(sidebar.get('button[data-project-path="/p"]').find('[data-test="git-failure"]').exists()).toBe(true)
+
+    select('/p')
+    await settle()
+    expect(marks()).toEqual([])
+    expect(wrapper.get('[data-test="failure"]').text()).toContain('The remote has new commits.')
+
+    useViewStore().toggleDetails()
+    await settle()
+    expect(wrapper.find('aside').exists()).toBe(false)
+    expect(wrapper.find('[data-test="git-dot"]').exists()).toBe(true)
+    useViewStore().toggleDetails()
+    await settle()
+    expect(wrapper.get('[data-test="failure"]').text()).toContain('Push failed')
+
+    useViewStore().toggleDetails()
+    gateway.getGitState.mockResolvedValue(onDev(3, 0, { head: 'new-head' }))
+    await git.refresh('/p')
+    await settle()
+    expect(wrapper.find('[data-test="git-dot"]').exists()).toBe(false)
+    select('/q')
+    await settle()
+    expect(marks()).toEqual([])
+
+    setActivePinia(createPinia())
+    expect(useGitStore().failureOf('/p')).toBeNull()
+    expect(JSON.stringify({ ...localStorage })).not.toContain('The remote has new commits.')
+  })
+
+  it('再試一次進行中，訊息收起時紅點一起收起', async () => {
+    useViewStore().toggleDetails()
+    const wrapper = await page([active('a')])
+    useGitStore().entries['/p'] = { state: null, running: 'push', failure: failure('push') }
+    await settle()
+    expect(wrapper.find('[data-test="git-dot"]').exists()).toBe(false)
+    expect(button(wrapper, 'Details').attributes('title')).toBe('Show details')
+  })
+})
 
 describe('標題列', () => {
   it('左起為名稱、四個分頁，右邊為複製、Park、右欄的開關；內容區不重複名稱、沒有頁名', async () => {
@@ -347,7 +459,7 @@ describe('沒有 change 可以顯示時', () => {
     await settle()
     expect(text(wrapper)).toContain('Not an OpenSpec project')
     expect(wrapper.find(NONE).exists()).toBe(false)
-    expect(useViewStore().detailsVisible).toBe(false)
+    expect(useViewStore().asideVisible).toBe(false)
   })
 
   it('第一次載入失敗：說明與原因，Try again 成功後打開第一筆，焦點留在主區', async () => {
@@ -387,14 +499,104 @@ describe('沒有 change 可以顯示時', () => {
     await settle()
     expect(text(wrapper)).toContain('openspec CLI not available')
     expect(text(wrapper)).not.toContain('No active changes')
+    expect(wrapper.find('aside').exists()).toBe(false)
   })
 })
 
 describe('no active changes', () => {
-  it('什麼都沒有：只有說明，沒有 Parked 標題，不提拖曳', async () => {
+  it('什麼都沒有：內容區只有說明，沒有 Parked 標題，不提拖曳；右欄只有 Git 區', async () => {
     const wrapper = await page([])
-    expect(text(wrapper).trim()).toBe('No active changesCreate one with the openspec CLI and it shows up here.')
-    expect(wrapper.find('header, aside, section').exists()).toBe(false)
+    const content = wrapper.get('aside').element.previousElementSibling!
+    expect(content.textContent!.trim()).toBe('No active changesCreate one with the openspec CLI and it shows up here.')
+    expect(content.querySelector('header, section')).toBeNull()
+    expect(wrapper.find('header').exists()).toBe(false)
+    expect(wrapper.get('aside').findAll('h2').map(heading => heading.text())).toEqual(['proj'])
+  })
+
+  it('右欄原本收起：沒有 change 時照樣顯示 Git 區，打開一筆時恢復收起', async () => {
+    useViewStore().toggleDetails()
+    const wrapper = await page([], [parked('p')])
+    expect(wrapper.find('aside').exists()).toBe(true)
+    await useDetailStore().show('p', true)
+    await settle()
+    expect(wrapper.find('aside').exists()).toBe(false)
+  })
+
+  it.each(['not-a-repo', 'not-installed'] as const)('git 是 %s：沒有右欄', async (kind) => {
+    useGitStore().entries['/p'] = { state: { kind }, running: null, failure: null }
+    const wrapper = await page([])
+    expect(wrapper.find('aside').exists()).toBe(false)
+  })
+
+  it('最後一筆被封存：Git 區是同一個，沒有重建', async () => {
+    const wrapper = await page([active('a')])
+    const git = wrapper.get('[data-test="git-card"]').element
+    serve([])
+    await useChangesStore().load()
+    useDetailStore().close()
+    await settle()
+    expect(text(wrapper)).toContain('No active changes')
+    expect(wrapper.get('[data-test="git-card"]').element).toBe(git)
+  })
+
+  it('封存唯一一筆之後：右欄原本收起也顯示，只有 Git 區，按鈕為 Merge；再打開一筆恢復收起', async () => {
+    useGitStore().entries['/p'] = {
+      state: ready({
+        branch: 'feat/add-report',
+        branches: [
+          branch('dev', { upstream: upstream('dev'), comparison: { onlyBranch: 0, onlyHead: 1 } }),
+          branch('feat/add-report'),
+        ],
+      }),
+      running: null,
+      failure: null,
+    }
+    useViewStore().toggleDetails()
+    const wrapper = await page([active('add-report')])
+    expect(wrapper.find('aside').exists()).toBe(false)
+
+    serve([])
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await settle()
+    expect(text(wrapper)).toContain('No active changes')
+    const aside = wrapper.get('aside')
+    expect(aside.findAll('h2').map(heading => heading.text())).toEqual(['proj'])
+    expect(aside.find('dl').exists()).toBe(false)
+    expect(aside.get('[data-test="primary"]').text()).toBe('Merge')
+
+    serve([active('next')])
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await useDetailStore().show('next')
+    await settle()
+    expect(wrapper.find('header').exists()).toBe(true)
+    expect(wrapper.find('aside').exists()).toBe(false)
+  })
+
+  it('第一次讀取 git 期間右欄已在；讀到不是 git repo 後右欄消失，讀取失敗則留著說明', async () => {
+    const wrapper = await page([])
+    expect(wrapper.get('aside').text()).toContain('Loading…')
+
+    gateway.getGitState.mockResolvedValue({ kind: 'read-failed', output: 'boom' })
+    await useGitStore().refresh('/p')
+    await settle()
+    expect(wrapper.get('aside').text()).toContain('Could not read git.')
+
+    gateway.getGitState.mockResolvedValue({ kind: 'not-a-repo' })
+    await useGitStore().refresh('/p')
+    await settle()
+    expect(wrapper.find('aside').exists()).toBe(false)
+    expect(text(wrapper)).toContain('No active changes')
+  })
+
+  it('沒接上自動更新：Not live 在內容區裡，不在右欄上', async () => {
+    const wrapper = await page([])
+    useChangesStore().live = false
+    await settle()
+    const content = wrapper.get('aside').element.previousElementSibling!
+    expect(content.textContent).toContain('Not live')
+    expect(wrapper.get('aside').text()).not.toContain('Not live')
   })
 
   it('有 Parked：列出圖示、名稱、摘要、進度、時間與一直看得到的 Restore，不自動打開', async () => {

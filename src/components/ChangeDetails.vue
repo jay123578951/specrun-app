@@ -2,16 +2,19 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
+import { useProjectsStore } from '../stores/projects'
 import { changeStatusLabel, isParked } from '../utils/change-status'
 import { useNow } from '../utils/now'
 import { currentSection } from '../utils/task-sections'
 import { describeTime } from '../utils/time'
+import GitSection from './GitSection.vue'
 import StatusIcon from './StatusIcon.vue'
 
 const LISTED_LEFT = 4
 
 const changes = useChangesStore()
 const detail = useDetailStore()
+const projects = useProjectsStore()
 const now = useNow()
 
 const list = useTemplateRef<HTMLElement>('list')
@@ -84,10 +87,14 @@ watch([showsDone, () => current.value?.index], ([open]) => {
 
 <template>
   <aside
-    class="min-h-0 w-[320px] flex shrink-0 flex-col overflow-hidden rounded-lg bg-aside px-[10px] py-[18px] text-ui-count text-text max-[1180px]:w-[270px]"
+    class="min-h-0 w-[320px] flex shrink-0 flex-col overflow-auto rounded-lg [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin] text-ui-count text-text max-[1180px]:w-[270px]"
     aria-label="Details"
   >
-    <dl v-if="summary" class="grid grid-cols-[84px_1fr] shrink-0 gap-y-[9px] px-[10px] pb-[14px]">
+    <dl
+      v-if="summary"
+      class="grid grid-cols-[84px_1fr] shrink-0 gap-y-[9px] bg-aside px-[20px] pb-[14px] pt-[18px]"
+      :class="detail.detail ? 'rounded-t-lg' : 'flex-1 content-start rounded-lg'"
+    >
       <dt class="text-text-3">
         Status
       </dt>
@@ -107,7 +114,12 @@ watch([showsDone, () => current.value?.index], ([open]) => {
       </dd>
     </dl>
 
-    <section v-if="detail.detail" class="min-h-0 flex flex-1 flex-col" :class="summary ? 'border-t border-aside-line pt-[14px]' : ''" aria-labelledby="progress-heading">
+    <section
+      v-if="detail.detail"
+      class="min-h-[140px] flex flex-1 flex-col bg-aside px-[10px] pb-[10px] pt-[14px]"
+      :class="summary ? 'border-t border-aside-line rounded-b-lg' : 'rounded-lg'"
+      aria-labelledby="progress-heading"
+    >
       <header class="flex shrink-0 items-baseline justify-between px-[10px]">
         <h2 id="progress-heading" class="text-ui-sm text-text-3">
           Progress
@@ -197,5 +209,12 @@ watch([showsDone, () => current.value?.index], ([open]) => {
         </div>
       </template>
     </section>
+
+    <GitSection
+      v-if="projects.currentPath"
+      :key="projects.currentPath"
+      :path="projects.currentPath"
+      :below="Boolean(summary || detail.detail)"
+    />
   </aside>
 </template>

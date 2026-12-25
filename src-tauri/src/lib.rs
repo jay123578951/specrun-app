@@ -19,23 +19,25 @@ struct SpawnResult {
 
 const READ_CHUNK_BYTES: usize = 8 * 1024;
 
+const TERM_GRACE: Duration = Duration::from_secs(5);
+
 /// tokio 的 pipe 讀取本身沒有位元組上限，讀到底等於讓被呼叫的指令決定 App 要
 /// 吃多少記憶體。到上限就停手並回報，讓呼叫端把它當成失敗。
 async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
   mut reader: R,
   limit: usize,
-) -> std::io::Result<(Vec<u8>, bool)> {
-  let mut collected = Vec::new();
+  collected: &mut Vec<u8>,
+) -> std::io::Result<bool> {
   let mut chunk = [0u8; READ_CHUNK_BYTES];
   loop {
     let read = reader.read(&mut chunk).await?;
     if read == 0 {
-      return Ok((collected, false));
+      return Ok(false);
     }
     collected.extend_from_slice(&chunk[..read]);
     if collected.len() >= limit {
       collected.truncate(limit);
-      return Ok((collected, true));
+      return Ok(true);
     }
   }
 }
@@ -43,10 +45,11 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
 /// 動態程式路徑＋動態 cwd 的外部指令執行。shell plugin 白名單是編譯期
 /// 靜態的，無法表達使用者設定的 CLI 路徑，故直包行程通道。
 ///
-/// 逾時靠三個第三方行為：tauri 把 async command 丟到 async runtime，等待
-/// 期間不佔住主執行緒；tokio::time::timeout 到點丟棄整個等待的 future，其中
-/// 的 Child 一併 drop；tokio 的 kill_on_drop 在該 drop 時終止行程。stdin 接
-/// null 沿用 std 的 output() 行為，互動式 shell 才不會停在讀 stdin。
+/// tauri 把 async command 丟到 async runtime，等待期間不佔住主執行緒。逾時的
+/// 行程在 Unix 上先收到 SIGTERM：git 收到時會刪掉自己建的 `index.lock`，SIGKILL
+/// 則讓鎖檔留下來。過了寬限時間還沒結束，函式照樣返回，Child 隨之 drop，tokio 的
+/// kill_on_drop 在該 drop 時強制終止行程。stdin 接 null 沿用 std 的 output()
+/// 行為，互動式 shell 才不會停在讀 stdin。
 ///
 /// stdout 與 stderr 必須同時讀：只讀完一邊，另一邊的 pipe 滿了行程就會停在
 /// write 上，變成等到逾時才結束。
@@ -62,6 +65,18 @@ async fn spawn_bin(
   timeout_ms: u64,
   max_output_bytes: usize,
   env: Option<HashMap<String, String>>,
+) -> Result<SpawnResult, String> {
+  run_bin(program, args, cwd, timeout_ms, max_output_bytes, env, TERM_GRACE).await
+}
+
+async fn run_bin(
+  program: String,
+  args: Vec<String>,
+  cwd: String,
+  timeout_ms: u64,
+  max_output_bytes: usize,
+  env: Option<HashMap<String, String>>,
+  term_grace: Duration,
 ) -> Result<SpawnResult, String> {
   let mut command = tokio::process::Command::new(&program);
   command
@@ -82,38 +97,57 @@ async fn spawn_bin(
     return Err(format!("failed to capture the output of `{program}`"));
   };
 
-  let run = async {
-    let (stdout, stderr) = tokio::join!(
-      read_capped(stdout, max_output_bytes),
-      read_capped(stderr, max_output_bytes)
-    );
-    let (stdout, stdout_capped) = stdout?;
-    let (stderr, stderr_capped) = stderr?;
-    let truncated = stdout_capped || stderr_capped;
-    // 不再收的那一刻起行程就會卡在寫 pipe 上，不主動終止就得等到逾時
-    if truncated {
-      let _ = child.start_kill();
-    }
-    let status = child.wait().await?;
-    Ok::<_, std::io::Error>(SpawnResult {
-      status: status.code(),
-      stdout: String::from_utf8_lossy(&stdout).into_owned(),
-      stderr: String::from_utf8_lossy(&stderr).into_owned(),
-      timed_out: false,
-      truncated,
-    })
-  };
+  #[cfg(unix)]
+  let pid = child.id();
+  // 放在等待的 future 外面，逾時丟掉 future 時已經讀到的內容還在
+  let mut stdout_bytes = Vec::new();
+  let mut stderr_bytes = Vec::new();
 
-  match tokio::time::timeout(Duration::from_millis(timeout_ms), run).await {
-    Ok(result) => result.map_err(|e| format!("failed to run `{program}`: {e}")),
-    Err(_) => Ok(SpawnResult {
-      status: None,
-      stdout: String::new(),
-      stderr: String::new(),
-      timed_out: true,
-      truncated: false,
-    }),
-  }
+  let (status, timed_out, truncated) = {
+    let run = async {
+      let (stdout_capped, stderr_capped) = tokio::join!(
+        read_capped(stdout, max_output_bytes, &mut stdout_bytes),
+        read_capped(stderr, max_output_bytes, &mut stderr_bytes)
+      );
+      let truncated = stdout_capped? || stderr_capped?;
+      // 不再收的那一刻起行程就會卡在寫 pipe 上，不主動終止就得等到逾時
+      if truncated {
+        let _ = child.start_kill();
+      }
+      let status = child.wait().await?;
+      Ok::<_, std::io::Error>((status.code(), truncated))
+    };
+    tokio::pin!(run);
+
+    match tokio::time::timeout(Duration::from_millis(timeout_ms), &mut run).await {
+      Ok(result) => {
+        let (status, truncated) = result.map_err(|e| format!("failed to run `{program}`: {e}"))?;
+        (status, false, truncated)
+      }
+      Err(_) => {
+        #[cfg(not(unix))]
+        let _ = term_grace;
+        #[cfg(unix)]
+        if let Some(pid) = pid {
+          let sent = tokio::process::Command::new("/bin/kill")
+            .args(["-TERM", &pid.to_string()])
+            .status()
+            .await;
+          if sent.is_ok_and(|status| status.success()) {
+            let _ = tokio::time::timeout(term_grace, &mut run).await;
+          }
+        }
+        (None, true, false)
+      }
+    }
+  };
+  Ok(SpawnResult {
+    status,
+    stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
+    stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
+    timed_out,
+    truncated,
+  })
 }
 
 /// runtime 擴充 fs scope。遞迴 allow 不含 dotfile 目錄，而 park 機制依賴
@@ -410,6 +444,24 @@ mod tests {
   }
 
   #[test]
+  fn spawn_bin_keeps_what_was_printed_before_the_timeout() {
+    let result = block_on(spawn_bin(
+      "/bin/sh".into(),
+      vec!["-c".into(), "echo out; echo err >&2; exec sleep 5".into()],
+      "/".into(),
+      1_000,
+      MAX,
+      None,
+    ))
+    .unwrap();
+
+    assert!(result.timed_out);
+    assert_eq!(result.status, None);
+    assert_eq!(result.stdout, "out\n");
+    assert_eq!(result.stderr, "err\n");
+  }
+
+  #[test]
   fn spawn_bin_reports_a_missing_program_as_an_error() {
     let Err(error) = block_on(spawn_bin(
       "/nonexistent/openspec".into(),
@@ -473,6 +525,58 @@ mod tests {
     let survived = marker.exists();
     let _ = std::fs::remove_file(&marker);
     assert!(!survived, "process kept running after timeout instead of being killed");
+  }
+
+  #[test]
+  fn spawn_bin_lets_the_process_clean_up_on_sigterm_and_keeps_what_it_prints() {
+    let marker = std::env::temp_dir().join(format!("spawn_bin_term_{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let script = format!(
+      "trap 'echo cleaned; touch {}; exit 0' TERM; echo started; while :; do sleep 0.1; done",
+      marker.display()
+    );
+
+    let result = block_on(spawn_bin(
+      "/bin/sh".into(),
+      vec!["-c".into(), script],
+      "/".into(),
+      500,
+      MAX,
+      None,
+    ))
+    .unwrap();
+
+    let cleaned = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(cleaned, "the process never got SIGTERM");
+    assert!(result.timed_out);
+    assert_eq!(result.status, None);
+    assert_eq!(result.stdout, "started\ncleaned\n");
+  }
+
+  #[test]
+  fn run_bin_force_kills_a_process_that_ignores_sigterm() {
+    let marker = std::env::temp_dir().join(format!("run_bin_ignore_{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let started = std::time::Instant::now();
+
+    let result = block_on(run_bin(
+      "/bin/sh".into(),
+      vec!["-c".into(), format!("trap '' TERM; sleep 2; touch {}", marker.display())],
+      "/".into(),
+      200,
+      MAX,
+      None,
+      Duration::from_millis(300),
+    ))
+    .unwrap();
+
+    assert!(result.timed_out);
+    assert!(started.elapsed() < Duration::from_millis(1_500), "waited out the process");
+    std::thread::sleep(Duration::from_millis(2_000));
+    let survived = marker.exists();
+    let _ = std::fs::remove_file(&marker);
+    assert!(!survived, "process kept running after the grace period");
   }
 
   /// `env` 疊加在既有環境之上，不是取代整份環境：`/bin/sh` 本身跑得動子行程

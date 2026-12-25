@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProjectEntry } from '../api'
 import { computed, nextTick, ref } from 'vue'
+import { FAILURE_TITLES, useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useViewStore } from '../stores/view'
 import PageNav from './PageNav.vue'
@@ -16,6 +17,7 @@ const COLLAPSE_THRESHOLD = 12
 
 const projects = useProjectsStore()
 const view = useViewStore()
+const git = useGitStore()
 
 const showAll = ref(false)
 /** 正在確認移除的專案路徑；同時只會有一個 */
@@ -47,6 +49,11 @@ const canReorder = computed(() => !projects.busy && (showAll.value || !collapsib
 
 function badgeOf(project: ProjectEntry): ProjectEntry['badge'] {
   return !project.current && project.badge?.length ? project.badge : null
+}
+
+function failureTitle(project: ProjectEntry): string | null {
+  const failure = project.current ? null : git.shownFailureOf(project.path)
+  return failure && FAILURE_TITLES[failure.action]
 }
 
 function countLabel(badge: NonNullable<ProjectEntry['badge']>): string {
@@ -316,6 +323,11 @@ async function confirmRemove(path: string): Promise<void> {
               />
               <span class="min-w-0 flex-1 truncate">{{ project.name }}</span>
 
+              <span v-if="failureTitle(project)" class="flex shrink-0 text-error" :title="failureTitle(project)!" data-test="git-failure">
+                <span class="i-lucide-triangle-alert h-[16px] w-[16px]" aria-hidden="true" />
+                <span class="sr-only">{{ failureTitle(project) }}</span>
+              </span>
+
               <!-- 暫時項（env／cwd 決定、未寫入設定）要看得出來，否則使用者會以為它已被記住。
                  與 badge 一起在 hover 時淡出，把右側讓給 ✕；拖曳中沒有 ✕，所以不淡出 -->
               <span
@@ -328,7 +340,7 @@ async function confirmRemove(path: string): Promise<void> {
               <span
                 v-if="badgeOf(project)"
                 class="flex shrink-0 gap-[4px] transition-opacity duration-150 ease-[var(--sr-ease-out)]"
-                :class="{ 'group-hover:opacity-0': !dragging }"
+                :class="{ 'group-hover:opacity-0': !dragging, 'ml-[8px]': failureTitle(project) }"
               >
                 <StatusIcon
                   v-for="(change, index) in badgeOf(project)!.slice(0, 3)"
@@ -342,7 +354,7 @@ async function confirmRemove(path: string): Promise<void> {
 
               <!-- 右側空無一物的專案照樣要預留 ✕ 的位置，否則只有它的名稱會被 ✕ 蓋掉尾巴——
                  遮擋只該發生在本來就被 badge 佔走的那一格 -->
-              <span v-if="!badgeOf(project) && !project.temporary" class="h-[20px] w-[20px] shrink-0" aria-hidden="true" />
+              <span v-if="!badgeOf(project) && !project.temporary" class="h-[20px] shrink-0" :class="failureTitle(project) ? 'w-[10px]' : 'w-[20px]'" aria-hidden="true" />
             </button>
 
             <!-- 移除入口：hover 時就地取代右側的 temp／badge。不外擴點擊面積、也不撐寬，整顆

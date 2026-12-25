@@ -4,6 +4,7 @@ import { getArchivedDetail, listArchived } from './desktop/archived'
 import { applyOverride, checkCliUpdate, cliSettings, redetect } from './desktop/cli'
 import { diagnostics } from './desktop/diagnostics'
 import { pickFolder } from './desktop/folder-picker'
+import { getGitState, mergeBranch, previewMerge, pushBranch } from './desktop/git'
 import { openUrl, revealPath } from './desktop/opener'
 import { parkChange, unparkChange } from './desktop/park'
 import { getParkedDetail, listParked } from './desktop/parked'
@@ -63,6 +64,11 @@ export const desktopGateway: OpenSpecGateway = {
 
   listWorkflowFiles,
   updateWorkflowFiles,
+
+  getGitState,
+  previewMerge,
+  mergeBranch,
+  pushBranch,
 
   checkAppUpdate,
   installAppUpdate,

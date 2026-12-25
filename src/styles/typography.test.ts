@@ -8,6 +8,7 @@ import ArchivedPanel from '../components/ArchivedPanel.vue'
 import ArchivedView from '../components/ArchivedView.vue'
 import ChangeDetails from '../components/ChangeDetails.vue'
 import ChangeSwitcher from '../components/ChangeSwitcher.vue'
+import ErrorDetails from '../components/ErrorDetails.vue'
 import ListPane from '../components/ListPane.vue'
 import ProjectSwitcher from '../components/ProjectSwitcher.vue'
 import RoadmapPanel from '../components/RoadmapPanel.vue'
@@ -15,7 +16,6 @@ import SettingsModal from '../components/SettingsModal.vue'
 import SpecPanel from '../components/SpecPanel.vue'
 import SpecsView from '../components/SpecsView.vue'
 import StateNotice from '../components/StateNotice.vue'
-import ToastDetails from '../components/ToastDetails.vue'
 import WorkflowFileRow from '../components/WorkflowFileRow.vue'
 import { useArchivedStore } from '../stores/archived'
 import { useChangesStore } from '../stores/changes'
@@ -289,7 +289,7 @@ describe('要照抄的文字維持等寬字體', () => {
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true
     }
-    await mounted(ToastDetails, { toast: { id: 1, tone: 'error', message: 'Failed', detail: 'exit code 1' } })
+    await mounted(ErrorDetails, { title: 'Failed', detail: 'exit code 1', copyText: '' })
 
     await expectMono('ENOENT: /tmp/x', 'exit code 1')
   })

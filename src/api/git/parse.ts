@@ -1,0 +1,101 @@
+import type { GitBranch, GitComparison, GitMergePreview, GitRunOutcome, GitUpstream } from './types'
+
+const HEADS = 'refs/heads/'
+const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
+
+export function branchNameOf(ref: string): string {
+  const trimmed = ref.trim()
+  return trimmed.startsWith(HEADS) ? trimmed.slice(HEADS.length) : trimmed
+}
+
+function linesOf(stdout: string): string[] {
+  return stdout.split('\n').filter(Boolean)
+}
+
+export function parseRemotes(stdout: string): string[] {
+  return linesOf(stdout)
+}
+
+export function parseBranches(stdout: string): GitBranch[] {
+  return linesOf(stdout).map((line) => {
+    const [ref, sha, upstreamRef, remote, remoteRef, track, worktreePath] = line.split('\0')
+    return {
+      name: branchNameOf(ref!),
+      sha: sha!,
+      upstream: parseUpstream(upstreamRef!, remote!, remoteRef!, track!),
+      worktreePath: worktreePath || null,
+    }
+  })
+}
+
+// 對應到另一條本地分支時，git 給的遠端名稱是 `.`
+function parseUpstream(upstreamRef: string, remote: string, remoteRef: string, track: string): GitUpstream | null {
+  if (!upstreamRef || remote === '.')
+    return null
+  return {
+    remote,
+    branch: branchNameOf(remoteRef),
+    ahead: Number(/ahead (\d+)/.exec(track)?.[1] ?? 0),
+    behind: Number(/behind (\d+)/.exec(track)?.[1] ?? 0),
+    gone: track === 'gone',
+  }
+}
+
+export function parseRemoteRefs(stdout: string): Set<string> {
+  return new Set(linesOf(stdout).map(line => line.split('\0')[0]!))
+}
+
+/** 只有 `refs/remotes/<遠端>/HEAD` 這類 symref 有第二欄 */
+export function parseRemoteDefaultBranches(stdout: string): string[] {
+  const heads = linesOf(stdout).map(line => line.split('\0')).filter(([, symref]) => symref)
+  const isOrigin = ([ref]: string[]) => Number(ref === 'refs/remotes/origin/HEAD')
+  return heads
+    .sort((a, b) => isOrigin(b) - isOrigin(a))
+    .map(([ref, symref]) => symref!.slice(ref!.length - 'HEAD'.length))
+}
+
+function statusEntries(stdout: string): { code: string, path: string }[] {
+  const fields = stdout.split('\0')
+  const entries: { code: string, path: string }[] = []
+  for (let index = 0; index < fields.length; index++) {
+    const field = fields[index]!
+    if (!field)
+      continue
+    const code = field.slice(0, 2)
+    entries.push({ code, path: field.slice(3) })
+    // `--porcelain=v1 -z` 的改名與複製後面多一欄原本的路徑
+    if (code.includes('R') || code.includes('C'))
+      index++
+  }
+  return entries
+}
+
+export function parseStatus(stdout: string): { uncommittedCount: number, conflicts: string[] } {
+  const entries = statusEntries(stdout)
+  return {
+    uncommittedCount: entries.length,
+    conflicts: entries.filter(entry => CONFLICT_CODES.has(entry.code)).map(entry => entry.path),
+  }
+}
+
+export function parseStatusPaths(stdout: string): string[] {
+  return statusEntries(stdout).map(entry => entry.path)
+}
+
+/** `rev-list --left-right --count <分支>...HEAD` 的輸出 */
+export function parseComparison(stdout: string): GitComparison {
+  const match = /^(\d+)\s+(\d+)\s*$/.exec(stdout)
+  if (!match)
+    throw new Error(`Unexpected rev-list output: ${stdout}`)
+  return { onlyBranch: Number(match[1]), onlyHead: Number(match[2]) }
+}
+
+// `merge-tree` 以 0 結束是沒有衝突、1 是有衝突；舊版 git 與沒有共同來源的分支以其他值結束
+export function parseMergeTree(outcome: GitRunOutcome): GitMergePreview {
+  if (outcome.kind !== 'exited')
+    return { kind: 'unknown' }
+  const [tree, ...files] = outcome.stdout.split('\0').filter(Boolean)
+  if (outcome.status === 0 && tree)
+    return { kind: 'clean', tree }
+  return outcome.status === 1 && files.length > 0 ? { kind: 'conflicts', files } : { kind: 'unknown' }
+}
