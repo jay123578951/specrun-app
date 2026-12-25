@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { splitRoadmapSections, stripInlineMarkup } from '../api/normalize-roadmap'
 import { useRoadmapStore } from '../stores/roadmap'
 import { splitInlineCode } from '../utils/inline-code'
-import { formatCreatedAt, formatCreatedAtFull } from '../utils/time'
+import { formatDateTime, formatDateTimeFull } from '../utils/time'
 import DetailPane from './DetailPane.vue'
 import MarkdownView from './MarkdownView.vue'
 import StatusIcon from './StatusIcon.vue'
@@ -68,9 +68,9 @@ const splitOptions = computed(() => ({ resolveRef: roadmap.resolveRef, splitTabl
       <time
         v-if="roadmap.openItem.updatedAt !== null"
         :datetime="new Date(roadmap.openItem.updatedAt).toISOString()"
-        :title="formatCreatedAtFull(roadmap.openItem.updatedAt)"
+        :title="formatDateTimeFull(roadmap.openItem.updatedAt)"
       >
-        Updated {{ formatCreatedAt(roadmap.openItem.updatedAt) }}
+        Updated {{ formatDateTime(roadmap.openItem.updatedAt) }}
       </time>
     </template>
 

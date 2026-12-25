@@ -1,11 +1,14 @@
 import type { RoadmapSummary } from '../api'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useChangesStore } from './changes'
+import { useDetailStore } from './detail'
 import { useRoadmapStore } from './roadmap'
 import { useViewStore } from './view'
 
 const gateway = vi.hoisted(() => ({
   listRoadmap: vi.fn(),
+  getChangeDetail: vi.fn(() => new Promise(() => {})),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -249,6 +252,21 @@ describe('roadmap store', () => {
       store.handleRef({ kind: 'archived', target: '2026-09-02-badge-issuance-roster' })
       expect(useViewStore().currentView).toBe('archived')
     })
+  })
+
+  it.each([
+    { target: 'b', opened: 'b', toasts: 0 },
+    { target: 'gone', opened: 'a', toasts: 1 },
+  ])('handleRef：change 連結 $target 打開 $opened，提示 $toasts 則', ({ target, opened, toasts }) => {
+    const changes = useChangesStore()
+    changes.firstLoadPending = false
+    changes.changes = ['a', 'b'].map(name => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress', lastModified: 1, createdAt: null, summary: '' }))
+    useViewStore().show('roadmap')
+
+    useRoadmapStore().handleRef({ kind: 'change', target })
+    expect(useViewStore().currentView).toBe('changes')
+    expect(useDetailStore().changeName).toBe(opened)
+    expect(changes.toasts).toHaveLength(toasts)
   })
 
   describe('loadSilently', () => {

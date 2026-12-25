@@ -55,7 +55,6 @@ const visibleGroups = computed(() => GROUPS
   .filter(g => g.items.length > 0))
 
 function toggle(file: string): void {
-  // 點當前列＝收合，點其他列＝面板原地換內容（與 ChangeRow／ArchivedView 同一套語意）
   if (roadmap.openFileName === file)
     roadmap.close()
   else

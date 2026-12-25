@@ -1,0 +1,344 @@
+// @vitest-environment jsdom
+import type { ChangeSummary, ParkedSummary } from '../api'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { useChangesStore } from '../stores/changes'
+import { useDetailStore } from '../stores/detail'
+import { classesIn, generate, resolve } from '../styles/uno-styles'
+import ChangeDetails from './ChangeDetails.vue'
+
+const gateway = vi.hoisted(() => ({
+  getChangeDetail: vi.fn(),
+  getParkedDetail: vi.fn(),
+  toggleTask: vi.fn(),
+}))
+vi.mock('../api', () => ({ gateway }))
+
+enableAutoUnmount(afterEach)
+
+const NOW = new Date(2026, 5, 22, 18, 38).getTime()
+const DAY = 24 * 60 * 60_000
+
+function tasksOf(...sections: [number, number][]): string {
+  return sections.map(([done, total], i) =>
+    `## ${i + 1}. S${i + 1}\n${Array.from({ length: total }, (_, n) => `- [${n < done ? 'x' : ' '}] t${n}`).join('\n')}`).join('\n\n')
+}
+
+function withTasks(files: string[]) {
+  return (name: string) => Promise.resolve({ ok: true, detail: { name, artifacts: [
+    { id: 'proposal', files: [{ path: 'proposal.md', content: '# hi' }] },
+    { id: 'tasks', files: files.map((content, i) => ({ path: `tasks-${i}.md`, content })) },
+  ] } })
+}
+
+function active(name: string, completedTasks = 1, totalTasks = 2, lastModified = NOW - 2 * DAY): ChangeSummary {
+  const status = totalTasks === 0 ? 'no-tasks' : completedTasks === totalTasks ? 'complete' : 'in-progress'
+  return { name, completedTasks, totalTasks, status, lastModified, createdAt: null, summary: '' }
+}
+
+function parked(name: string, parkedAt: number | null = NOW - 9 * DAY): ParkedSummary {
+  const { lastModified: _, ...rest } = active(name)
+  return { ...rest, parkedAt, currentSection: null }
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.resetAllMocks()
+  vi.useFakeTimers()
+  vi.setSystemTime(NOW)
+  localStorage.clear()
+  gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 2])]))
+  gateway.getParkedDetail.mockImplementation(withTasks([tasksOf([1, 2])]))
+  useChangesStore().firstLoadPending = false
+})
+afterEach(() => vi.useRealTimers())
+
+async function open(name = 'x', isParked = false) {
+  if (!useChangesStore().changes.length && !isParked)
+    useChangesStore().changes = [active(name)]
+  await useDetailStore().show(name, isParked)
+  const wrapper = mount(ChangeDetails, { attachTo: document.body })
+  await flushPromises()
+  const button = (label: string) => wrapper.findAll('button').find(each => each.text() === label)
+  return {
+    wrapper,
+    button,
+    rows: () => wrapper.findAll('dt').map((term, i) => [term.text(), wrapper.findAll('dd')[i]!.text()]),
+    titles: () => wrapper.findAll('li').map(item => item.text()),
+    buttons: () => wrapper.findAll('button').map(each => each.text()),
+    bar: () => wrapper.findAll('[role=progressbar] > *').map(cell =>
+      ({ 'bg-done': 'done', 'bg-progress': 'current', 'bg-track': 'left' })[cell.classes().find(name => name.startsWith('bg-'))!]),
+  }
+}
+
+describe('status 與 Updated', () => {
+  it.each([
+    [0, 0, 'Planning', 'empty'],
+    [0, 8, 'Not started', 'todo'],
+    [22, 37, 'In progress', 'part'],
+    [25, 25, 'All tasks done', 'done'],
+  ])('%i/%i 是 %s', async (completed, total, label, shape) => {
+    useChangesStore().changes = [active('x', completed, total, NOW - 2 * 60 * 60_000)]
+    const { wrapper, rows } = await open()
+    expect(rows()).toEqual([['Status', label], ['Updated', '16:38']])
+    expect(wrapper.get('dd svg').attributes('data-shape')).toBe(shape)
+  })
+
+  it.each([
+    [NOW - 9 * DAY, '9d ago'],
+    [null, 'time unknown'],
+  ])('parked：第二行是 park 時間', async (at, label) => {
+    useChangesStore().parked = [parked('x', at)]
+    const { wrapper, rows } = await open('x', true)
+    expect(rows()).toEqual([['Status', 'Parked'], ['Parked', label]])
+    expect(wrapper.get('dd svg').classes()).toContain('text-ring-muted')
+    expect(wrapper.get('time').attributes('datetime')).toBe(at === null ? undefined : new Date(at).toISOString())
+  })
+
+  it('任務數改變時沿用同一個圖示元素，扇形才補得出間距', async () => {
+    useChangesStore().changes = [active('x', 3, 8)]
+    const { wrapper } = await open()
+    const before = wrapper.get('dd svg').element
+    useChangesStore().changes = [active('x', 4, 8)]
+    await nextTick()
+    expect(wrapper.get('dd svg').element).toBe(before)
+  })
+
+  it('清單讀到全部勾完之後：狀態與圖示一起換成做完', async () => {
+    useChangesStore().changes = [active('x', 7, 8)]
+    const { wrapper, rows } = await open()
+    expect(rows()[0]).toEqual(['Status', 'In progress'])
+    useChangesStore().changes = [active('x', 8, 8)]
+    await nextTick()
+    expect(rows()[0]).toEqual(['Status', 'All tasks done'])
+    expect(wrapper.get('dd svg').attributes('data-shape')).toBe('done')
+  })
+
+  it('時間隨著時間經過更新', async () => {
+    useChangesStore().changes = [active('x', 1, 2, NOW)]
+    const { rows } = await open()
+    expect(rows()[1]).toEqual(['Updated', '18:38'])
+    vi.advanceTimersByTime(5 * 60 * 60_000 + 23 * 60_000)
+    await nextTick()
+    expect(rows()[1]).toEqual(['Updated', '5h ago'])
+  })
+})
+
+describe('時間欄位跨日', () => {
+  const at = (day: number, hour: number, minute: number) => new Date(2026, 5, day, hour, minute).getTime()
+
+  async function wake(time: number) {
+    vi.setSystemTime(time)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await nextTick()
+  }
+
+  it.each([false, true])('睡眠後視窗重新可見，立即從時刻改成相對寫法（parked：%s）', async (isParked) => {
+    vi.setSystemTime(at(22, 18, 0))
+    if (isParked)
+      useChangesStore().parked = [parked('x', at(22, 17, 0))]
+    else
+      useChangesStore().changes = [active('x', 1, 2, at(22, 17, 0))]
+    const { wrapper } = await open('x', isParked)
+    expect(wrapper.get('time').text()).toBe('17:00')
+    await wake(at(23, 9, 0))
+    expect(wrapper.get('time').text()).toBe('16h ago')
+  })
+
+  it('前一日 23:58 的那一筆，跨日後分鐘數每分鐘增加', async () => {
+    vi.setSystemTime(at(23, 0, 1))
+    useChangesStore().changes = [active('x', 1, 2, at(22, 23, 58))]
+    const { wrapper } = await open()
+    const shown = [wrapper.get('time').text()]
+    for (let minute = 0; minute < 2; minute++) {
+      await vi.advanceTimersByTimeAsync(60_000)
+      shown.push(wrapper.get('time').text())
+    }
+    expect(shown).toEqual(['3m ago', '4m ago', '5m ago'])
+  })
+})
+
+describe('progress', () => {
+  it('走到第 8 段：前 7 格綠、第 8 格整格黃、其餘未完成', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf(...Array.from({ length: 7 }).fill([1, 1]) as [number, number][], [1, 5], [0, 1], [0, 1], [0, 1])]))
+    const { wrapper, bar, titles, buttons } = await open()
+    expect(wrapper.text()).toContain('Section 8 of 11')
+    expect(bar()).toEqual([...Array.from({ length: 7 }).fill('done'), 'current', 'left', 'left', 'left'])
+    expect(titles()).toEqual(['S8', 'S9', 'S10', 'S11'])
+    expect(buttons()).toEqual(['7 sections done'])
+    expect(wrapper.get('[aria-current=step]').text()).toBe('S8')
+    expect(wrapper.get('[role=progressbar]').attributes()).toMatchObject({ 'aria-valuenow': '8', 'aria-valuemax': '15' })
+  })
+
+  it('還沒勾任何一項：第 1 格也是黃的', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([0, 1], [0, 1])]))
+    const { bar, buttons } = await open()
+    expect(bar()).toEqual(['current', 'left'])
+    expect(buttons()).toEqual([])
+  })
+
+  it('後面的分段先做了一部分：那一格依完成比例填黃色，目前這段仍是整格', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 1], [1, 4], [2, 4], [0, 1])]))
+    const { wrapper, bar } = await open()
+    expect(wrapper.text()).toContain('Section 2 of 4')
+    expect(bar()).toEqual(['done', 'current', 'left', 'left'])
+    const fills = wrapper.findAll('[role=progressbar] > .bg-track').map(cell => cell.find<HTMLElement>('.bg-progress'))
+    expect(fills.map(fill => fill.element.style.width)).toEqual(['50%', '0%'])
+  })
+
+  it('全部做完：不寫第幾段，只有一行，按下展開', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 1], [2, 2], [1, 1], [1, 1])]))
+    const { wrapper, bar, titles, button } = await open()
+    expect(wrapper.text()).not.toMatch(/Section \d/)
+    expect(bar()).toEqual(['done', 'done', 'done', 'done'])
+    expect(titles()).toEqual([])
+    await button('All 4 sections done')!.trigger('click')
+    expect(titles()).toEqual(['S1', 'S2', 'S3', 'S4'])
+  })
+
+  it.each([
+    ['沒有 tasks 檔', []],
+    ['tasks 檔裡沒有任務', ['## 1. S1\n']],
+  ])('%s：只有 No tasks yet', async (_, files) => {
+    gateway.getChangeDetail.mockImplementation(withTasks(files))
+    const { wrapper, buttons } = await open()
+    expect(wrapper.get('section').text().replace(/\s+/g, ' ')).toBe('Progress No tasks yet')
+    expect(wrapper.find('[role=progressbar]').exists()).toBe(false)
+    expect(buttons()).toEqual([])
+  })
+
+  it('內容還沒讀到：不寫 No tasks yet', async () => {
+    gateway.getChangeDetail.mockReturnValue(new Promise(() => {}))
+    useChangesStore().changes = [active('x')]
+    void useDetailStore().show('x')
+    const wrapper = mount(ChangeDetails)
+    await flushPromises()
+    expect(wrapper.text()).toContain('In progress')
+    expect(wrapper.text()).not.toContain('Progress')
+  })
+
+  it('多個 tasks 檔依序接起來算', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 1], [1, 1]), tasksOf([0, 1])]))
+    expect((await open()).bar()).toEqual(['done', 'done', 'current'])
+  })
+
+  it('做完的可以展開再收合', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 1], [0, 1])]))
+    const { titles, button } = await open()
+    const toggle = button('1 section done')!
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(titles()).toEqual(['S1', 'S2'])
+    await toggle.trigger('click')
+    expect(titles()).toEqual(['S2'])
+  })
+
+  it.each([
+    [4, null],
+    [5, '1 more section'],
+    [8, '4 more sections'],
+  ])('還有 %i 段沒做完：先列 4 段，其餘收成 %s', async (left, label) => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 1], ...Array.from({ length: left }).fill([0, 1]) as [number, number][])]))
+    const { titles, buttons, button } = await open()
+    expect(titles()).toEqual(['S2', 'S3', 'S4', 'S5'])
+    expect(buttons().slice(1)).toEqual(label ? [label] : [])
+    if (!label)
+      return
+    await button(label)!.trigger('click')
+    expect(titles()).toHaveLength(left)
+    expect(buttons()).toEqual(['1 section done'])
+  })
+
+  it('用鍵盤展開其餘分段：按鈕消失後焦點移到清單', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf(...Array.from({ length: 6 }).fill([0, 1]) as [number, number][])]))
+    const { wrapper, button } = await open()
+    const more = button('2 more sections')!.element as HTMLElement
+    more.focus()
+    more.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('ol').element.parentElement)
+  })
+
+  describe('展開之後換到別筆', () => {
+    const LONG = tasksOf([1, 1], ...Array.from({ length: 6 }).fill([0, 1]) as [number, number][])
+
+    async function expanded(isParked = false) {
+      gateway.getChangeDetail.mockImplementation(withTasks([LONG]))
+      gateway.getParkedDetail.mockImplementation(withTasks([LONG]))
+      const page = await open('x', isParked)
+      await page.button('1 section done')!.trigger('click')
+      await page.button('2 more sections')!.trigger('click')
+      expect(page.titles()).toHaveLength(7)
+      return page
+    }
+
+    it.each([
+      ['另一筆進行中的', 'y', false],
+      ['同名的 Parked', 'x', true],
+    ])('%s：恢復收合', async (_, name, isParked) => {
+      useChangesStore().changes = [active('x'), active('y')]
+      useChangesStore().parked = [parked('x')]
+      const { titles } = await expanded()
+      await useDetailStore().show(name, isParked)
+      await flushPromises()
+      expect(titles()).toEqual(['S2', 'S3', 'S4', 'S5'])
+    })
+
+    it('restore 之後是同一筆：維持展開', async () => {
+      useChangesStore().parked = [parked('x')]
+      const { titles } = await expanded(true)
+      useChangesStore().changes = [active('x')]
+      useChangesStore().parked = []
+      useDetailStore().reselect()
+      await flushPromises()
+      expect(useDetailStore().isParked).toBe(false)
+      expect(titles()).toHaveLength(7)
+    })
+  })
+
+  it('勾完目前這段的最後一項：不等寫入完成就移到下一段', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 2], [0, 1])]))
+    gateway.toggleTask.mockReturnValue(new Promise(() => {}))
+    const { wrapper, bar } = await open()
+    expect(wrapper.text()).toContain('Section 1 of 2')
+    void useDetailStore().toggleTask(2)
+    await nextTick()
+    expect(wrapper.text()).toContain('Section 2 of 2')
+    expect(bar()).toEqual(['done', 'current'])
+  })
+})
+
+describe('右欄的外觀', () => {
+  it('寬 320px、1180px 以下 270px，底色為右欄色', async () => {
+    const { wrapper } = await open()
+    const css = await generate(classesIn(wrapper.element))
+    const narrow = /@media[^{]*1180px[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g
+    expect(resolve(css.replace(narrow, ''), wrapper.element)).toMatchObject({ 'width': '320px', 'background-color': expect.stringContaining('var(--sr-aside)') })
+    expect(css.match(narrow)?.join('')).toMatch(/width:\s*270px/)
+  })
+
+  it('目前這段是黃色圓圈與粗體，接下來的分段不是；名稱換行、只有清單捲動、不列任務', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 1], [1, 2], [0, 1], [0, 1])]))
+    const { wrapper } = await open()
+    const css = await generate(classesIn(wrapper.element))
+    const [current, ...rest] = wrapper.findAll('li').map(item => ({
+      item: resolve(css, item.element),
+      circle: resolve(css, item.get('[aria-hidden]').element),
+      name: resolve(css, item.findAll('span').at(-1)!.element),
+    }))
+    expect(current!.item['font-weight']).toContain('semibold')
+    expect(JSON.stringify(current!.circle)).toContain('var(--sr-progress)')
+    expect(rest).toHaveLength(2)
+    for (const later of rest) {
+      expect(later.item['font-weight']).toBeUndefined()
+      expect(JSON.stringify(later.circle)).not.toContain('var(--sr-progress)')
+    }
+    for (const each of [current!, ...rest])
+      expect(each.name['overflow-wrap']).toBe('anywhere')
+    expect(resolve(css, wrapper.get('ol').element.parentElement!)['overflow-y']).toBe('auto')
+    expect(wrapper.text()).not.toContain('t0')
+  })
+})

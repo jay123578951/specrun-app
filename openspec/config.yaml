@@ -9,7 +9,8 @@ context: |
 
   詞彙墓碑——canonical 詞 ←（已廢勿用）。舊文件撞到已廢詞代表該段內容過期；
   之後任何決策推翻或改名了既有概念，定案當下在此加一行：
-  - 詳情與清單並排 ← slideover、詳情滑出面板、窄軌、收合變形、ChangeRail（slideover 由 adopt-prototype-layout 推翻，其餘由 C7 add-detail-slideover 推翻）
+  - 詳情與清單並排 ← slideover、詳情滑出面板、窄軌、收合變形、ChangeRail（slideover 由 adopt-prototype-layout 推翻，其餘由 C7 add-detail-slideover 推翻）。只剩 Specs、Archived、Roadmap 三頁，Changes 頁直接顯示一筆的內容
+  - 切換選單 ← Changes 頁的清單、拖曳 Park（redesign-changes-page 推翻）
   - park / unpark ← 暫存（Spectra 用語，本專案不沿用）
   - 側欄的四頁入口（列在目前專案底下）← 麵包屑頁切換、頁下拉（adopt-prototype-layout 推翻）。更早的「側欄 Specs/Archived 入口」不分專案、只有兩頁，跟現在的不同
   - 品牌記號 ← Logo（側欄最上方那一段的稱呼，add-orb-logo 改名）

@@ -16,6 +16,7 @@ import type {
   ParkedListResult,
   ParkedSummary,
 } from './types'
+import { currentSection, taskSections } from '../utils/task-sections'
 import { countTasks, toTaskStatus } from './task-progress'
 import { extractWhy } from './why-summary'
 
@@ -55,13 +56,15 @@ function byParkedAtDesc(a: ParkedSummary, b: ParkedSummary): number {
 }
 
 function toParkedSummary(entry: ParkedEntryProbe): ParkedSummary {
-  const { completedTasks, totalTasks } = countTasks(entry.tasks ?? '')
+  const tasks = entry.tasks ?? ''
+  const { completedTasks, totalTasks } = countTasks(tasks)
   return {
     name: entry.name,
     completedTasks,
     totalTasks,
     status: toTaskStatus(completedTasks, totalTasks),
     parkedAt: toEpochMs(entry.parkedAt),
+    currentSection: currentSection(taskSections(tasks))?.title ?? null,
     summary: extractWhy(entry.proposal ?? ''),
     // 缺席（檔案系統未提供／讀取失敗）就是 null；park 不改寫它，取得規則與 active 一側相同
     createdAt: typeof entry.createdAt === 'number' ? entry.createdAt : null,

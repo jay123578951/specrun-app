@@ -1,11 +1,14 @@
 import type { ChangeSummary, ProjectEntry } from '../api'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useArchivedStore } from './archived'
 import { useChangesStore } from './changes'
+import { useDetailStore } from './detail'
 import { useProjectsStore } from './projects'
 import { useRoadmapStore } from './roadmap'
 import { useSpecsStore } from './specs'
+import { useViewStore } from './view'
 
 const gateway = vi.hoisted(() => ({
   listProjects: vi.fn(),
@@ -21,6 +24,8 @@ const gateway = vi.hoisted(() => ({
   listSpecs: vi.fn(),
   listArchived: vi.fn(),
   listRoadmap: vi.fn(),
+  getChangeDetail: vi.fn(),
+  getDiagnostics: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -461,6 +466,80 @@ describe('projects store：換專案時作廢前一個專案還在讀的清單',
     expect([specs.count, specs.targetPath], 'specs').toEqual([0, ''])
     expect([archived.count, archived.targetPath], 'archived').toEqual([0, ''])
     expect([roadmap.count, roadmap.targetPath], 'roadmap').toEqual([0, ''])
+  })
+})
+
+describe('projects store：換專案後顯示哪一筆', () => {
+  const snapshot = (currentPath: string) => ({
+    ok: true,
+    snapshot: {
+      projects: ['/current', '/other'].map(path => project(path, { current: path === currentPath })),
+      currentPath,
+      badgesIncluded: true,
+    },
+  })
+  const answer = (content: string) => ({ ok: true, detail: { name: 'x', artifacts: [{ id: 'proposal', missing: false, files: [{ path: 'proposal.md', content }] }] } })
+  const shown = () => [useDetailStore().changeName, useDetailStore().artifacts[0]?.files[0]?.content]
+  const requested = () => gateway.getChangeDetail.mock.calls.map(([name]) => name)
+
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/current', changes: [active('a'), active('b')] })
+    gateway.getChangeDetail.mockResolvedValue(answer('current'))
+    gateway.listProjects.mockResolvedValue(snapshot('/current'))
+    await useProjectsStore().load()
+    await useChangesStore().load()
+    await useDetailStore().show('b')
+  })
+
+  function moveToOther(...names: string[]) {
+    gateway.getChangeDetail.mockReset().mockResolvedValue(answer('other'))
+    gateway.switchProject.mockResolvedValue(snapshot('/other'))
+    gateway.listProjects.mockResolvedValue(snapshot('/other'))
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/other', changes: names.map(active) })
+    return useProjectsStore().switchTo('/other')
+  }
+
+  it.each(['changes', 'specs'] as const)('停在 %s：打開新專案的第一筆，不拿前一筆的名稱去新專案讀', async (page) => {
+    useViewStore().show(page)
+    await moveToOther('x', 'y')
+    await flushPromises()
+    expect(useViewStore().currentView).toBe('changes')
+    expect(shown()).toEqual(['x', 'other'])
+    expect(requested()[0]).toBe('x')
+    expect(requested()).not.toContain('b')
+  })
+
+  it('新專案有同名的、前一個專案的讀取還沒回來：不共用那一次，晚到的內容不顯示', async () => {
+    let late!: (value: unknown) => void
+    gateway.getChangeDetail.mockReturnValue(new Promise(done => late = done))
+    void useDetailStore().load()
+    await moveToOther('b')
+    late(answer('current'))
+    await flushPromises()
+    expect(shown()).toEqual(['b', 'other'])
+    await useDetailStore().show('b')
+    expect(shown()).toEqual(['b', 'other'])
+  })
+
+  it('新專案的清單到了之後才問監看有沒有接上', async () => {
+    const asked: number[] = []
+    gateway.getDiagnostics.mockImplementation(async () => {
+      asked.push(useChangesStore().activeCount)
+      return { projectPath: '/other', watching: true }
+    })
+    await moveToOther('x', 'y', 'z')
+    await flushPromises()
+    expect(asked).toEqual([3])
+  })
+
+  it('新專案沒有進行中的：什麼都不打開', async () => {
+    await moveToOther()
+    await flushPromises()
+    expect(shown()).toEqual([null, undefined])
+    expect(requested()).toEqual([])
   })
 })
 

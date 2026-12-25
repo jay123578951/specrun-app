@@ -28,6 +28,7 @@ describe('normalizeParkedList: 清單', () => {
         totalTasks: 2,
         status: 'in-progress',
         parkedAt: Date.parse('2026-07-20T10:00:00.000Z'),
+        currentSection: '段落',
         summary: 'Change 一多就有擱置需求。第二句同段一併帶回。',
         createdAt: null,
       }],
@@ -48,6 +49,7 @@ describe('normalizeParkedList: 清單', () => {
         totalTasks: 0,
         status: 'no-tasks',
         parkedAt: null,
+        currentSection: null,
         summary: '',
         createdAt: null,
       }],
@@ -60,6 +62,29 @@ describe('normalizeParkedList: 清單', () => {
     }))
 
     expect(result).toMatchObject({ ok: true, items: [{ parkedAt: null, status: 'no-tasks' }] })
+  })
+
+  it.each([
+    ['做到一半', '## 1. 後端\n- [x] a\n## 2. 前端\n- [x] b\n- [ ] c\n## 3. 文件\n- [ ] d\n', '前端'],
+    ['全部做完', '## 1. 後端\n- [x] a\n## 2. 前端\n- [x] b\n', null],
+    ['沒有 tasks 檔', undefined, null],
+  ])('目前分段：%s', (_, tasks, expected) => {
+    const result = normalizeParkedList(listProbe({ entries: [{ name: 'a', ...(tasks ? { tasks } : {}) }] }))
+
+    expect(result.ok && result.items[0]?.currentSection).toBe(expected)
+  })
+
+  it('多筆各自算自己的目前分段；有 tasks 檔但沒有任務也是 null', () => {
+    const result = normalizeParkedList(listProbe({
+      entries: [
+        { name: 'a', tasks: '## 1. 後端\n- [ ] a\n' },
+        { name: 'b', tasks: '## 1. 後端\n- [x] a\n## 2. 前端\n- [ ] b\n' },
+        { name: 'c', tasks: '## 1. 說明\n\n只有文字\n' },
+      ],
+    }))
+
+    expect(result.ok && result.items.map(item => [item.name, item.currentSection]))
+      .toEqual([['a', '後端'], ['b', '前端'], ['c', null]])
   })
 
   it('依 park 時間新→舊排序，時間未知的殿後', () => {

@@ -2,6 +2,7 @@ import type { ChangeSummary, ParkActionResult, ParkedSummary } from '../api'
 import type { MoveCard } from './changes'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { watch } from 'vue'
 import { useChangesStore } from './changes'
 
 const gateway = vi.hoisted(() => ({
@@ -9,6 +10,7 @@ const gateway = vi.hoisted(() => ({
   listParked: vi.fn(),
   parkChange: vi.fn(),
   unparkChange: vi.fn(),
+  getDiagnostics: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -18,7 +20,7 @@ function active(name: string, createdAt: number | null = null): ChangeSummary {
 }
 
 function parkedItem(name: string, createdAt: number | null = null): ParkedSummary {
-  return { name, completedTasks: 1, totalTasks: 3, status: 'in-progress', parkedAt: 1, summary: '', createdAt }
+  return { name, completedTasks: 1, totalTasks: 3, status: 'in-progress', parkedAt: 1, currentSection: null, summary: '', createdAt }
 }
 
 /** 直接組 moving 用的快照，欄位對齊 active()／parkedItem() 的假資料 */
@@ -659,5 +661,169 @@ describe('提示的取代、順序與計時器清理', () => {
 
     expect(store.blockingError?.kind).toBe('call-failed')
     expect(messages()).toEqual([])
+  })
+})
+
+describe('自動更新有沒有接上', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function watcherSays(...answers: (boolean | null)[]): void {
+    for (const watching of answers)
+      gateway.getDiagnostics.mockResolvedValueOnce(watching === null ? null : { watching })
+  }
+
+  async function check(store: ReturnType<typeof useChangesStore>, ...answers: (boolean | null)[]): Promise<void> {
+    watcherSays(...answers)
+    const running = store.checkLive()
+    await vi.advanceTimersByTimeAsync(1500)
+    await running
+  }
+
+  it('一開始就接上：只問一次', async () => {
+    const store = useChangesStore()
+    expect(store.live).toBe(true)
+    await check(store, true)
+
+    expect(store.live).toBe(true)
+    expect(gateway.getDiagnostics).toHaveBeenCalledTimes(1)
+  })
+
+  it('第一次沒接上、1.5 秒後接上：全程為 true', async () => {
+    const store = useChangesStore()
+    const seen: boolean[] = []
+    watch(() => store.live, value => seen.push(value), { flush: 'sync' })
+    watcherSays(false, true)
+    const running = store.checkLive()
+
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(gateway.getDiagnostics).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await running
+
+    expect(gateway.getDiagnostics).toHaveBeenCalledTimes(2)
+    expect(store.live).toBe(true)
+    expect(seen).toEqual([])
+  })
+
+  it('兩次都沒接上才為 false，之後接上會恢復', async () => {
+    const store = useChangesStore()
+    watcherSays(false, false)
+    const running = store.checkLive()
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(store.live).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    await running
+    expect(store.live).toBe(false)
+
+    await check(store, true)
+    expect(store.live).toBe(true)
+  })
+
+  it('取不到診斷：維持原值，不論原本是哪一種、也不論是第幾次取不到', async () => {
+    const store = useChangesStore()
+    await check(store, null)
+    expect(store.live).toBe(true)
+    await check(store, false, null)
+    expect(store.live).toBe(true)
+
+    await check(store, false, false)
+    await check(store, null)
+    expect(store.live).toBe(false)
+    await check(store, false, null)
+    expect(store.live).toBe(false)
+  })
+
+  it('問診斷時直接丟錯：維持原值，不往外丟', async () => {
+    const store = useChangesStore()
+    gateway.getDiagnostics.mockRejectedValue(new Error('no access'))
+    await expect(store.checkLive()).resolves.toBeUndefined()
+    expect(store.live).toBe(true)
+  })
+
+  it('沒有專案時沒有東西可以監看：不算沒接上', async () => {
+    const store = useChangesStore()
+    gateway.getDiagnostics.mockResolvedValue({ watching: false, projectPath: null })
+    await store.checkLive()
+    expect(store.live).toBe(true)
+    expect(gateway.getDiagnostics).toHaveBeenCalledTimes(1)
+  })
+
+  it('等待期間換了專案：作廢，不再問第二次', async () => {
+    const store = useChangesStore()
+    watcherSays(false, false)
+    const running = store.checkLive()
+    await vi.advanceTimersByTimeAsync(1000)
+    store.invalidate()
+    await vi.advanceTimersByTimeAsync(500)
+    await running
+
+    expect(store.live).toBe(true)
+    expect(gateway.getDiagnostics).toHaveBeenCalledTimes(1)
+  })
+
+  it('第二次的回答在換專案之後才到：不採用', async () => {
+    const store = useChangesStore()
+    const late = makeDeferred<{ watching: boolean }>()
+    gateway.getDiagnostics.mockResolvedValueOnce({ watching: false }).mockReturnValueOnce(late.promise)
+    const running = store.checkLive()
+    await vi.advanceTimersByTimeAsync(1500)
+    store.invalidate()
+    late.resolve({ watching: false })
+    await running
+
+    expect(store.live).toBe(true)
+  })
+
+  it('第一次的回答在換專案之後才到：不採用', async () => {
+    const store = useChangesStore()
+    const late = makeDeferred<{ watching: boolean }>()
+    gateway.getDiagnostics.mockReturnValueOnce(late.promise).mockResolvedValue({ watching: false })
+    const running = store.checkLive()
+    store.invalidate()
+    late.resolve({ watching: false })
+    await vi.advanceTimersByTimeAsync(1500)
+    await running
+
+    expect(store.live).toBe(true)
+  })
+
+  it('換專案：前一個專案的「沒接上」不帶過去', async () => {
+    const store = useChangesStore()
+    await check(store, false, false)
+    expect(store.live).toBe(false)
+
+    store.invalidate()
+    expect(store.live).toBe(true)
+  })
+})
+
+describe('先行顯示的 Parked 那一筆', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+  })
+
+  it('搬移中還不知道分段：currentSection 為 null，原有的那一筆分段不受影響', async () => {
+    const store = useChangesStore()
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/repo', changes: [active('a')] })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [{ ...parkedItem('old'), currentSection: '前端' }] })
+    await store.load()
+    const pending = makeDeferred<ParkActionResult>()
+    gateway.parkChange.mockReturnValueOnce(pending.promise)
+    const running = store.park('a')
+
+    expect(store.visibleParked.map(item => [item.name, item.currentSection]))
+      .toEqual([['a', null], ['old', '前端']])
+
+    pending.resolve({ ok: false, message: 'x' })
+    await running
   })
 })

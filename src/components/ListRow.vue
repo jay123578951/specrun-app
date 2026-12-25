@@ -5,9 +5,7 @@ import { splitName } from '../utils/split-name'
 const props = defineProps<{
   name: string
   current: boolean
-  muted?: boolean
   summary?: string | null
-  actionsPinned?: boolean
 }>()
 
 const emit = defineEmits<{ toggle: [] }>()
@@ -51,8 +49,7 @@ const describedBy = computed(() => [
     <div class="min-w-0 flex-1">
       <div class="h-[24px] flex items-center gap-[8px]">
         <h3
-          class="min-w-0 flex overflow-hidden whitespace-nowrap text-ui-name font-medium"
-          :class="muted ? 'text-text-2' : 'text-text'"
+          class="min-w-0 flex overflow-hidden whitespace-nowrap text-ui-name text-text font-medium"
           :title="name"
         >
           <span class="truncate"><slot name="name">{{ parts.head }}</slot></span>
@@ -61,8 +58,7 @@ const describedBy = computed(() => [
 
         <span
           v-if="$slots.actions"
-          class="wide-only inline-flex shrink-0 gap-[5px] transition-opacity duration-150 ease-[var(--sr-ease-out)]"
-          :class="actionsPinned ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'"
+          class="wide-only inline-flex shrink-0 gap-[5px] opacity-0 transition-opacity duration-150 ease-[var(--sr-ease-out)] group-focus-within:opacity-100 group-hover:opacity-100"
           @click.stop
         >
           <slot name="actions" />

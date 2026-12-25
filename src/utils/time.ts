@@ -34,22 +34,23 @@ export function formatRelativeTime(epochMs: number, now: number = Date.now()): s
   return `${Math.floor(elapsed / YEAR)}y ago`
 }
 
+export function describeTime(epochMs: number | null, now: number): { label: string, iso?: string } {
+  return epochMs === null
+    ? { label: 'time unknown' }
+    : { label: formatRelativeTime(epochMs, now), iso: new Date(epochMs).toISOString() }
+}
+
 export function formatAbsoluteTime(epochMs: number): string {
   return new Date(epochMs).toLocaleString()
 }
 
-/**
- * 詳情面板建立時刻文案：不含年份的月日時分（如 `09-15 16:38`），24 小時制——
- * 詳情面板需要顯示建立時刻，省略年份換取精簡。滑鼠停留的完整值見 `formatCreatedAtFull`。
- */
-export function formatCreatedAt(epochMs: number): string {
+export function formatDateTime(epochMs: number): string {
   const date = new Date(epochMs)
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${formatClockTime(epochMs)}`
 }
 
-/** 含年份的完整建立時刻（如 `2026-09-15 16:38`），供 title 呈現——省略年份的版本跨年後仍要有出處 */
-export function formatCreatedAtFull(epochMs: number): string {
-  return `${new Date(epochMs).getFullYear()}-${formatCreatedAt(epochMs)}`
+export function formatDateTimeFull(epochMs: number): string {
+  return `${new Date(epochMs).getFullYear()}-${formatDateTime(epochMs)}`
 }
 
 function isSameLocalDay(a: number, b: number): boolean {

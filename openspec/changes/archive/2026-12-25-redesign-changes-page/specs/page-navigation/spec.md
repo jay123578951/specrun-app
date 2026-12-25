@@ -1,0 +1,66 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: 四頁列在目前專案底下
+側欄 SHALL 在目前專案的正下方列出四頁：Changes、Specs、Archived、Roadmap，順序固定，每一項有圖示、名稱與數量。其他專案底下 MUST NOT 列出。目前的頁 SHALL 以灰底標示，並讓輔助工具讀得出來。點擊另一頁 SHALL 切換過去。離開 Specs、Archived、Roadmap 時 SHALL 收合開啟中的詳情；離開 Changes 時 SHALL 記住正在看的那一筆，回來時接著看（見 `changes-page`）。點擊目前的頁 SHALL 沒有反應，MUST NOT 重新載入。詳情開啟時四頁 SHALL 仍看得到、點得到。
+
+#### Scenario: 開啟 App
+- **WHEN** 側欄有兩個專案，目前專案為 `specrun-app`，主區在 Changes 頁
+- **THEN** `specrun-app` 底下依序列出四頁，Changes 為灰底；另一個專案底下沒有
+
+#### Scenario: 切換頁面
+- **WHEN** 使用者在 Changes 頁點擊側欄的 Archived
+- **THEN** 主區換成 Archived 頁，灰底移到 Archived
+
+#### Scenario: 詳情開啟時切換
+- **WHEN** Archived 頁的詳情開啟中，使用者點擊側欄的 Specs
+- **THEN** 詳情收合，主區換成全寬的 Specs 清單
+
+#### Scenario: 點擊目前的頁
+- **WHEN** 使用者在 Specs 頁點擊側欄的 Specs
+- **THEN** 清單不重新載入，開啟中的詳情維持開啟
+
+#### Scenario: 切換專案
+- **WHEN** 使用者點擊另一個專案
+- **THEN** 四頁移到該專案底下，主區為該專案的 Changes 頁
+
+#### Scenario: 鍵盤操作
+- **WHEN** 使用者以 Tab 移到側欄的 Roadmap 並按 Enter
+- **THEN** 主區換成 Roadmap 頁，焦點留在該項
+
+### Requirement: 側欄數量的更新時機
+Changes 的數量 SHALL 隨清單即時更新。Specs、Archived、Roadmap 的數量 SHALL 在下列時機更新：App 啟動、切換專案、該頁載入或刷新完成、以及收到變動通知後 change 的組成有變（有 change 新增、移除或封存）。系統 MUST NOT 為了數量擴充檔案監看，也 MUST NOT 輪詢。切換專案後，前一個專案晚到的數量 MUST NOT 顯示在新專案上。
+
+Park 與 Restore 也算 change 的組成有變。使用者換了 openspec CLI 時 SHALL 重新取得。重新取得失敗時 SHALL 改為留空，MUST NOT 保留舊數字。使用者停在 Specs 或 Archived 頁而數量在背景更新時，側欄先顯示新數字，該頁的清單與總數等使用者按 refresh 才更新。搬移進行中，Changes 的數量 SHALL 與切換選單 `Active` 組的筆數一致。
+
+#### Scenario: 封存一筆 change
+- **WHEN** 使用者停在 Changes 頁，外部執行 `openspec archive`
+- **THEN** 短暫延遲後 Changes 的數量減 1，Archived 的數量加 1
+
+#### Scenario: 只改了任務
+- **WHEN** 外部工具只勾選了某 change 的一個任務
+- **THEN** 系統不重新取得 Specs 與 Archived 的數量
+
+#### Scenario: 快速切換專案
+- **WHEN** 使用者切到專案 B，專案 A 的數量之後才回來
+- **THEN** 側欄顯示的是 B 的數量
+
+#### Scenario: 停在 Archived 頁時外部封存
+- **WHEN** 使用者停在 Archived 頁，外部封存了一筆 change
+- **THEN** 側欄 Archived 的數量加 1，頁名旁的總數在使用者按 refresh 後才加 1
+
+### Requirement: 頁首
+Specs、Archived、Roadmap 三頁的主區頂端 SHALL 為一行：左邊是頁名，右邊是圓形的 refresh。Specs 與 Archived 的總數 SHALL 接在頁名後面，字較小較淡；Roadmap 的數字 SHALL 只在各組標題，MUST NOT 接在頁名後面。頁首 MUST NOT 顯示專案名稱，MUST NOT 有切換頁面的控制。清單往下捲時頁首 SHALL 留在原位。Changes 頁 MUST NOT 有頁首，最上面是 change 的標題列（見 `changes-page`）。
+
+#### Scenario: Specs 頁
+- **WHEN** 目標專案有 12 份 spec，使用者進入 Specs 頁
+- **THEN** 頁首為 `Specs` 與較小的 `12`，右端是圓形 refresh
+
+#### Scenario: Changes 頁
+- **WHEN** 使用者停在 Changes 頁
+- **THEN** 主區最上面是正在看的 change 名稱，沒有 `Changes` 這個頁名
+
+#### Scenario: 往下捲
+- **WHEN** 清單比面板長，使用者往下捲
+- **THEN** 頁名與 refresh 留在原位，清單在它們下方捲動

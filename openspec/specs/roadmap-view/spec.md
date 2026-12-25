@@ -268,9 +268,9 @@ App 開著且規劃檔沒有變動時，清單卡片的更新時間 SHALL 比照
 點擊別頁連結 SHALL 依以下順序跳轉：
 1. 主區切換至目標頁（Specs、Changes 或 Archived），Roadmap 的面板隨切頁關閉；
 2. 目標頁照其自身規則載入清單；
-3. 載入後打開目標項的詳情，該項在清單上高亮並帶進視野。
+3. 載入後打開目標項的詳情，該項在清單上高亮並帶進視野；目標是 Changes 頁時直接顯示該筆的內容。
 
-目標頁載入後找不到該項時（例如期間被封存或刪除），SHALL 停在該頁的清單，並以非阻斷提示告知找不到，提示文案為 `Could not find "<名稱>". It may have been moved or removed.`。
+目標頁載入後找不到該項時（例如期間被封存或刪除），SHALL 停在該頁的清單（Changes 頁則照平常打開一筆，見 `changes-page`），並以非阻斷提示告知找不到，提示文案為 `Could not find "<名稱>". It may have been moved or removed.`。
 
 目標頁清單讀取失敗時，SHALL 放棄開啟該項，只呈現該頁自身的錯誤狀態，MUST NOT 另出找不到的提示。
 
@@ -287,8 +287,8 @@ App 開著且規劃檔沒有變動時，清單卡片的更新時間 SHALL 比照
 - **THEN** 主區切至 Archived 頁，並打開該封存 change 的詳情
 
 #### Scenario: 目標已不存在
-- **WHEN** 使用者點擊一個 change 連結，而該 change 在 Changes 頁重新載入後已不在清單上
-- **THEN** 主區停在 Changes 頁清單、不開面板，並出現找不到該 change 的非阻斷提示
+- **WHEN** 使用者點擊一個 change 連結，而該 change 已經被封存或刪除
+- **THEN** 主區切到 Changes 頁，顯示離開前或最近修改的那一筆，並出現找不到該 change 的非阻斷提示
 
 #### Scenario: 目標頁讀取失敗
 - **WHEN** 使用者點擊一個 spec 連結，Specs 頁清單讀取失敗
@@ -297,6 +297,10 @@ App 開著且規劃檔沒有變動時，清單卡片的更新時間 SHALL 比照
 #### Scenario: 跳轉途中離開目標頁
 - **WHEN** 使用者點擊一個 spec 連結，Specs 頁尚未載入完成就切到 Changes 頁，之後再從側欄進入 Specs 頁
 - **THEN** Specs 頁不自動打開該 spec，也不出現找不到的提示
+
+#### Scenario: 進行中的清單讀取失敗
+- **WHEN** Changes 頁的清單正處於讀取失敗的狀態（例如 openspec 無法執行），原本有打開的內容，使用者點擊一個 change 連結
+- **THEN** 不打開連結指的那一筆，即使它是讀得到的 Parked；原本那一筆留著，不出現找不到的提示
 
 ### Requirement: 鍵盤行為
 面板開啟期間 SHALL 支援：

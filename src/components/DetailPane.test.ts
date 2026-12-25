@@ -14,7 +14,6 @@ afterEach(() => {
 const props = { collapseLabel: 'detail', identityKey: 'a', contentKey: 'proposal', name: 'add-thing', copyLabel: 'change name' }
 const slots = {
   tabs: () => h('button', 'tab'),
-  batch: () => h('button', 'Check all'),
   status: () => h('span', { id: 'status' }, '1 of 2 tasks done'),
   default: () => h('p', { id: 'body' }, 'body'),
 }
@@ -26,10 +25,10 @@ function mounted(extra: Record<string, unknown> = {}) {
 }
 
 describe('detailPane', () => {
-  it('按鈕那一排由左到右為收合、分頁、批次勾選、複製，沒有 refresh', async () => {
+  it('按鈕那一排由左到右為收合、分頁、複製，沒有 refresh', async () => {
     const { wrapper } = mounted()
     expect(wrapper.get('header').findAll('button').map(button => button.attributes('aria-label') ?? button.text()))
-      .toEqual(['Collapse detail (Esc)', 'tab', 'Check all', 'Copy change name'])
+      .toEqual(['Collapse detail (Esc)', 'tab', 'Copy change name'])
     await wrapper.get('button[aria-label^="Collapse"]').trigger('click')
     expect(wrapper.emitted('collapse')).toHaveLength(1)
   })

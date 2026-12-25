@@ -14,6 +14,7 @@ export interface Toast {
 
 const TOAST_TTL_MS = 6000
 const TOAST_LIMIT = 3
+const LIVE_RECHECK_MS = 1500
 
 /** 合成項目取材用的快照：兩種清單項目型別的共同欄位（不含 lastModified／parkedAt，由呈現端補時間） */
 export interface MoveCard {
@@ -34,7 +35,7 @@ export interface MoveCard {
  * 進行中的搬移：對象 change 名稱＋方向＋拿起那一刻的快照。同時只允許一個
  * （既有的單一 pending 閘門即此值）。快照是合成項目的唯一取材來源——若改成從底層陣列
  * 現場查找，unpark 期間 loadParked 先落地（parked 這側幾乎總是比 CLI 快）就會抽走取材
- * 對象，它在兩個群組都消失、直到慢的 listChanges 落地才出現（拖回 Active 卡頓的根因）。
+ * 對象，它在兩個群組都消失、直到慢的 listChanges 落地才出現。
  */
 export interface OptimisticMove {
   name: string
@@ -66,6 +67,7 @@ export const useChangesStore = defineStore('changes', () => {
    * 舊專案的 in-flight 回應晚到會蓋掉新專案資料。
    */
   const generation = ref(0)
+  const live = ref(true)
 
   /**
    * parked 群組併在這裡：同頁、同刷新節奏、同 invalidate 時機，
@@ -167,7 +169,7 @@ export const useChangesStore = defineStore('changes', () => {
     // 濾掉同名真實項目再併入合成項目，避免同 key 兩張並列（Vue duplicate key）
     const rest = parked.value.filter(item => item.name !== move.name)
     // parked 依 park 時間新→舊，剛停放的排最前
-    return [{ ...move.card, parkedAt: Date.now() }, ...rest]
+    return [{ ...move.card, parkedAt: Date.now(), currentSection: null }, ...rest]
   })
 
   // 群組標題的數字要與實際看得到的筆數一致，因此同樣取自套過樂觀層的清單
@@ -184,8 +186,10 @@ export const useChangesStore = defineStore('changes', () => {
    * 載入序號防護（對照 detail.ts 的 seq）：loadSilently／load 共用同一顆計數器，
    * 只有最後發出的那次請求能寫回 changes／targetPath／blockingError——兩次通知各自
    * 觸發一次重載時，若回應順序顛倒，舊的那次到達也不會蓋掉新資料。
+   * 第一次載入例外：load() 只在更晚的請求已經寫回時才丟棄結果，清單不會空著結束首載。
    */
   let loadSeq = 0
+  let writtenSeq = 0
 
   /**
    * 旗標序號：只有 load() 自己遞增，loadSilently() 不參一腳。firstLoadPending／refreshing
@@ -206,6 +210,7 @@ export const useChangesStore = defineStore('changes', () => {
     if (!result.ok || gen !== generation.value || mine !== loadSeq)
       return
 
+    writtenSeq = mine
     changes.value = result.changes
     targetPath.value = result.targetPath
     blockingError.value = null
@@ -231,6 +236,30 @@ export const useChangesStore = defineStore('changes', () => {
     parkReason.value = null
     // 切專案是硬重置：新世代沒有「等資料落地反映搬移結果」這回事，樂觀層沒有對象可等，直接收掉
     moving.value = null
+    live.value = true
+  }
+
+  async function checkLive(): Promise<void> {
+    const mine = generation.value
+    let answer = await askLive()
+    if (answer === false) {
+      await new Promise(resolve => setTimeout(resolve, LIVE_RECHECK_MS))
+      if (mine !== generation.value)
+        return
+      answer = await askLive()
+    }
+    if (answer !== null && mine === generation.value)
+      live.value = answer
+  }
+
+  async function askLive(): Promise<boolean | null> {
+    try {
+      const diagnostics = await gateway.getDiagnostics()
+      return diagnostics && (diagnostics.watching || diagnostics.projectPath === null)
+    }
+    catch {
+      return null
+    }
   }
 
   /**
@@ -260,9 +289,11 @@ export const useChangesStore = defineStore('changes', () => {
 
     try {
       const [result] = await Promise.all([gateway.listChanges(), loadParked()])
-      if (mine !== generation.value || mySeq !== loadSeq)
+      const superseded = firstLoadPending.value ? mySeq < writtenSeq : mySeq !== loadSeq
+      if (mine !== generation.value || superseded)
         return
 
+      writtenSeq = mySeq
       if (result.ok) {
         changes.value = result.changes
         targetPath.value = result.targetPath
@@ -454,6 +485,7 @@ export const useChangesStore = defineStore('changes', () => {
     firstLoadPending,
     refreshing,
     blockingError,
+    live,
     toasts,
     parked,
     parkAvailable,
@@ -473,6 +505,7 @@ export const useChangesStore = defineStore('changes', () => {
     loadSilently,
     loadParked,
     invalidate,
+    checkLive,
     park,
     unpark,
     notify,

@@ -27,7 +27,6 @@ onUnmounted(() => {
   archived.reset()
 })
 
-/** 與 ChangeList／SpecsView 同一套分層：無專案是「還沒開始」，排在所有錯誤分支之前 */
 const noProject = computed(() => projects.loaded && !projects.hasProject)
 const showSkeleton = computed(() => archived.firstLoadPending && !noProject.value)
 const notOpenSpecProject = computed(() => archived.listError?.kind === 'not-openspec-project')
@@ -37,7 +36,6 @@ const isEmpty = computed(() => !archived.listError && archived.count === 0)
 const showCount = computed(() => !showSkeleton.value && !archived.listError)
 
 function toggle(dir: string): void {
-  // 點當前列＝收合，點其他列＝面板原地換內容（與 ChangeRow 同一套語意）
   if (archived.openDir === dir)
     archived.close()
   else

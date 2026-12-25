@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
 
@@ -20,6 +20,8 @@ export interface PendingOpen {
   id: string
 }
 
+const DETAILS_COLLAPSED_KEY = 'specrun.details-collapsed.v1'
+
 /**
  * 換頁狀態（不引入 vue-router）。桌面 App 無 URL／歷史需求，這個規模
  * 引入 router 是為不存在的規模設計；跨元件（側欄、ProjectSwitcher、主區）共享，
@@ -32,15 +34,25 @@ export const useViewStore = defineStore('view', () => {
    * Roadmap 引用連結跳轉的待開目標（Requirement 引用連結的跳轉、design D5）。
    * `openOn()` 設定後交由目標頁自行消化：Specs／Archived 在各自 store 的 `enter()`
    * 載入完成後取用（見兩者的 `consumePendingOpen`），Changes 沒有進頁重載這回事，
-   * 清單常駐、資料在切頁當下已經是最新的，所以直接在這裡（`show()` 切到 'changes' 的
-   * 當下）就地消化，不留在這個 ref 上等別人來問。
+   * 清單常駐，所以由 detail store 的 `reselect()` 取用；清單第一次載入完成前先留在這裡。
    */
   const pendingOpen = ref<PendingOpen | null>(null)
 
-  /**
-   * 切頁即關詳情、不記憶。specs／archived 那兩側的面板狀態隨
-   * 頁面元件卸載一起清掉（見各自 store 的 enter／reset），這裡只需要處理常駐的 change 詳情。
-   */
+  const detailsCollapsed = ref(readDetailsCollapsed())
+  const detailsVisible = computed(() =>
+    currentView.value === 'changes'
+    && useDetailStore().isOpen
+    && useChangesStore().blockingError?.kind !== 'not-openspec-project'
+    && !detailsCollapsed.value)
+
+  function toggleDetails(): void {
+    detailsCollapsed.value = !detailsCollapsed.value
+    try {
+      localStorage.setItem(DETAILS_COLLAPSED_KEY, String(detailsCollapsed.value))
+    }
+    catch {}
+  }
+
   function show(view: AppView): void {
     if (currentView.value === view)
       return
@@ -49,9 +61,8 @@ export const useViewStore = defineStore('view', () => {
     // 待開目標只給它指名的那一頁：換到別頁（含目標頁載入未完成就離開、切換專案回 changes）即作廢
     if (pendingOpen.value && pendingOpen.value.view !== view)
       pendingOpen.value = null
-    useDetailStore().close()
     if (view === 'changes')
-      consumeForChanges()
+      void useDetailStore().resume()
   }
 
   /** Roadmap 面板的引用連結跳轉到別頁（design D5）：先掛上待開目標，再照既有規則換頁 */
@@ -76,27 +87,40 @@ export const useViewStore = defineStore('view', () => {
 
   /**
    * Changes 沒有 `enter()` 可以等——清單是 App 掛載時就載入、跨頁常駐的（design D5）。
-   * 目標是 changes 時直接在切頁當下查目前的 active＋parked 清單，找到就開詳情、
-   * 找不到就沿用既有的全域 toast（照 Requirement 引用連結的跳轉：停在清單、非阻斷提示）。
+   * 目標是 changes 時查目前的 active＋parked 清單（呼叫方確認清單已載入完成），找到就開詳情、
+   * 找不到就沿用既有的全域 toast；清單讀取失敗時放棄，也不提示。回傳有沒有打開連結指定的那一筆。
    */
-  function consumeForChanges(): void {
+  function consumeForChanges(): boolean {
     if (pendingOpen.value?.view !== 'changes')
-      return
+      return false
 
     const id = pendingOpen.value.id
     pendingOpen.value = null
 
     const store = useChangesStore()
+    if (store.blockingError)
+      return false
+
     if (store.visibleChanges.some(change => change.name === id)) {
       void useDetailStore().show(id, false)
-      return
+      return true
     }
     if (store.visibleParked.some(item => item.name === id)) {
       void useDetailStore().show(id, true)
-      return
+      return true
     }
     store.notify(`Could not find "${id}". It may have been moved or removed.`)
+    return false
   }
 
-  return { currentView, pendingOpen, show, openOn, consumePendingOpen }
+  return { currentView, pendingOpen, detailsCollapsed, detailsVisible, toggleDetails, show, openOn, consumePendingOpen, consumeForChanges }
 })
+
+function readDetailsCollapsed(): boolean {
+  try {
+    return localStorage.getItem(DETAILS_COLLAPSED_KEY) === 'true'
+  }
+  catch {
+    return false
+  }
+}

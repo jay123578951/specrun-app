@@ -9,17 +9,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import AppSidebar from '../components/AppSidebar.vue'
 import ArchivedView from '../components/ArchivedView.vue'
-import ArtifactPanel from '../components/ArtifactPanel.vue'
 import ArtifactSkeleton from '../components/ArtifactSkeleton.vue'
 import ArtifactTabs from '../components/ArtifactTabs.vue'
 import BrandMark from '../components/BrandMark.vue'
-import ChangeList from '../components/ChangeList.vue'
-import ChangeRow from '../components/ChangeRow.vue'
+import ChangeDetails from '../components/ChangeDetails.vue'
+import ChangesPage from '../components/ChangesPage.vue'
+import ChangeSwitcher from '../components/ChangeSwitcher.vue'
 import ListSkeleton from '../components/ListSkeleton.vue'
+import NoActiveChanges from '../components/NoActiveChanges.vue'
 import ProjectSwitcher from '../components/ProjectSwitcher.vue'
 import RoadmapPanel from '../components/RoadmapPanel.vue'
 import RoadmapView from '../components/RoadmapView.vue'
 import SettingsModal from '../components/SettingsModal.vue'
+import SpecPanel from '../components/SpecPanel.vue'
 import SpecsView from '../components/SpecsView.vue'
 import WorkflowFileRow from '../components/WorkflowFileRow.vue'
 import { renderMarkdown } from '../markdown/render'
@@ -97,7 +99,7 @@ function change(name: string, completed: number, total: number): ChangeSummary {
 
 function parked(name: string, completed: number, total: number): ParkedSummary {
   const { lastModified, ...rest } = change(name, completed, total)
-  return { ...rest, parkedAt: lastModified }
+  return { ...rest, parkedAt: lastModified, currentSection: null }
 }
 
 function roadmapItem(file: string, group: RoadmapSummary['group'], extra: Partial<RoadmapSummary> = {}): RoadmapSummary {
@@ -151,75 +153,83 @@ beforeEach(() => {
 
 afterEach(() => document.body.replaceChildren())
 
-describe('change 清單的狀態顏色', () => {
-  const row = async (value: ChangeSummary | ParkedSummary) => {
-    const wrapper = await mounted(ChangeRow, { change: value })
-    const root = wrapper.element as HTMLElement
+async function switcherRows(changes: ChangeSummary[], parkedItems: ParkedSummary[] = []) {
+  useChangesStore().changes = changes
+  useChangesStore().parked = parkedItems
+  void useDetailStore().show(changes[0]!.name)
+  const wrapper = await mounted(ChangeSwitcher)
+  await wrapper.get('[aria-expanded]').trigger('click')
+  return [...changes, ...parkedItems].map(({ name, completedTasks, totalTasks }, index) => {
+    const root = wrapper.findAll('.group')[index]!.element
     return {
       root,
       icon: root.querySelector('svg')!,
-      number: byText(root, value.totalTasks ? `${value.completedTasks}/${value.totalTasks}` : 'No tasks'),
-      name: root.querySelector('h3')!,
-      time: root.querySelector('time')!.parentElement!.parentElement!,
+      number: byText(root, totalTasks ? `${completedTasks}/${totalTasks}` : 'No tasks'),
+      name: root.querySelector(`[title="${name}"]`)!,
+      time: root.querySelector('time')!,
     }
-  }
+  })
+}
 
-  it('做到一半黃、做完綠、還沒開始灰，各有數字可讀', async () => {
-    const half = await row(change('half', 1, 2))
-    const done = await row(change('done', 2, 2))
-    const fresh = await row(change('fresh', 0, 2))
+describe('切換選單與 Parked 清單的狀態顏色', () => {
+  it('做到一半黃、做完綠，還沒開始與沒有任務都是灰，各有數字可讀', async () => {
+    const [half, done, ...quiet] = await switcherRows([change('half', 1, 2), change('done', 2, 2), change('fresh', 0, 2), change('empty', 0, 0)])
     const style = await look()
 
-    expect(style(half.icon).color).toEqual(token('progress'))
-    expect(style(half.number).color).toEqual(token('text-2'))
-    expect(style(done.icon).color).toEqual(token('done'))
-    expect(style(done.number).color).toEqual(token('done'))
-    for (const el of all(fresh.root))
-      expect(colors(style(el))).not.toMatch(VIVID)
+    expect(style(half!.icon).color).toEqual(token('progress'))
+    expect(style(half!.number).color).toEqual(token('text-3'))
+    expect(style(done!.icon).color).toEqual(token('done'))
+    expect(style(done!.number).color).toEqual(token('done'))
+    expect(quiet).toHaveLength(2)
+    for (const { root } of quiet) {
+      for (const el of all(root))
+        expect(colors(style(el))).not.toMatch(VIVID)
+    }
   })
 
-  it('沒有任務的 change 不出現任何鮮明顏色', async () => {
-    const empty = await row(change('empty', 0, 0))
+  it('選單裡的 Parked：圖示、進度、時間都是灰，名稱比進行中的暗', async () => {
+    const [active, ...items] = await switcherRows([change('active', 1, 2)], [parked('half', 1, 2), parked('done', 2, 2)])
     const style = await look()
 
-    for (const el of all(empty.root))
-      expect(colors(style(el))).not.toMatch(VIVID)
-  })
-
-  it('parked：做到一半與做完的圖示、進度、時間都是灰，名稱比進行中的暗', async () => {
-    const active = await row(change('active', 1, 2))
-    const items = [await row(parked('half', 1, 2)), await row(parked('done', 2, 2))]
-    const style = await look()
-
-    expect(style(active.name).color).toEqual(token('text'))
+    expect(style(active!.root.querySelector('button')!).color).toEqual(token('text'))
+    expect(style(active!.name).color).toBeUndefined()
+    expect(items).toHaveLength(2)
     for (const item of items) {
-      expect(style(item.number).color).toEqual(token('text-2'))
+      expect(style(item.number).color).toEqual(token('text-3'))
       expect(style(item.time).color).toEqual(token('text-3'))
       expect(style(item.name).color).toEqual(token('text-2'))
       for (const el of all(item.root))
         expect(colors(style(el))).not.toMatch(VIVID)
     }
   })
+
+  it('沒有進行中的 change 時列出的 Parked：做到一半與做完都是灰的', async () => {
+    useChangesStore().parked = [parked('half', 1, 2), parked('done', 2, 2)]
+    const wrapper = await mounted(NoActiveChanges)
+    const style = await look()
+    const section = wrapper.get('section').element
+
+    expect([...section.querySelectorAll('svg')].map(icon => style(icon).color)).toEqual([token('ring-muted'), token('ring-done-old')])
+    for (const el of all(section))
+      expect(colors(style(el))).not.toMatch(VIVID)
+  })
 })
 
-describe('詳情開啟中的那一筆：中性灰底，比滑鼠移上去明顯', () => {
-  function expectSelection(style: Look, current: Element, other: Element) {
+describe('選中的那一筆：中性灰底，比滑鼠移上去明顯', () => {
+  function expectSelection(style: Look, current: Element, other: Element, hover = 'row-hover') {
     for (const states of [[], ['hover']] as State[][]) {
       expect(background(style(current, states))).toEqual(token('selected'))
       expect(colors(style(current, states))).not.toMatch(VIVID)
     }
     expect(background(style(other))).toBe('transparent')
-    expect(background(style(other, ['hover']))).toEqual(token('row-hover'))
+    expect(background(style(other, ['hover']))).toEqual(token(hover))
     for (const row of [current, other])
       expect(borders(style(row))).toEqual([])
   }
 
-  it('changes', async () => {
-    void useDetailStore().show('a')
-    const a = await mounted(ChangeRow, { change: change('a', 1, 2) })
-    const b = await mounted(ChangeRow, { change: change('b', 1, 2) })
-    const rows = [a, b].map(w => w.element.querySelector('article')!)
-    expectSelection(await look(), rows[0]!, rows[1]!)
+  it('changes 的切換選單', async () => {
+    const [a, b] = (await switcherRows([change('a', 1, 2), change('b', 1, 2)])).map(row => row.root.querySelector('button')!)
+    expectSelection(await look(), a!, b!, 'menu-hover')
   })
 
   const pages: { view: 'specs' | 'archived' | 'roadmap', component: typeof SpecsView, items: Parameters<typeof listsReturn>[0], open: () => void }[] = [
@@ -258,7 +268,6 @@ describe('詳情開啟中的那一筆：中性灰底，比滑鼠移上去明顯'
 
 describe('佔位列', () => {
   it.each([
-    { view: 'changes', component: ChangeList, dots: 6 },
     { view: 'specs', component: SpecsView, dots: 0 },
     { view: 'archived', component: ArchivedView, dots: 6 },
     { view: 'roadmap', component: RoadmapView, dots: 6 },
@@ -301,20 +310,18 @@ describe('不是 change 的清單：沒有可抓取的游標，按住拖動不�
 })
 
 describe('四頁的空狀態', () => {
-  const CHANGES_BODY = 'Create one with the openspec CLI and it shows up here.'
-
-  async function empty(view: 'changes' | 'specs' | 'archived' | 'roadmap', component: typeof SpecsView, parkedItems: ParkedSummary[] = []) {
+  async function empty(view: 'changes' | 'specs' | 'archived' | 'roadmap', component: typeof SpecsView) {
     useProject(view)
     listsReturn({})
     gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [] })
-    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: parkedItems })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
     if (view === 'changes')
       await useChangesStore().load()
     return mounted(component)
   }
 
   it.each([
-    { view: 'changes', component: ChangeList },
+    { view: 'changes', component: ChangesPage },
     { view: 'specs', component: SpecsView },
     { view: 'archived', component: ArchivedView },
     { view: 'roadmap', component: RoadmapView },
@@ -325,15 +332,6 @@ describe('四頁的空狀態', () => {
       .flatMap(el => [...el.classList].filter(name => name.startsWith('i-lucide-')))
 
     expect(icons).toEqual(['i-lucide-inbox'])
-  })
-
-  it.each([
-    { title: '沒有 parked', parkedItems: [], body: CHANGES_BODY },
-    { title: '有 parked 時多一句拖回', parkedItems: [parked('p', 1, 2)], body: `${CHANGES_BODY} You can also drag one back from Parked.` },
-  ])('changes 的說明：$title', async ({ parkedItems, body }) => {
-    const wrapper = await empty('changes', ChangeList as typeof SpecsView, parkedItems)
-
-    expect(byText(wrapper.element, 'No active changes').nextElementSibling!.textContent!.trim()).toBe(body)
   })
 })
 
@@ -430,15 +428,15 @@ describe('封存頁', () => {
   })
 })
 
-describe('詳情的 Parked 與流程檔', () => {
-  it('parked 的詳情：圖示與文字都是灰的', async () => {
+describe('右欄的 Parked 與流程檔', () => {
+  it('右欄的 Parked：圖示與文字都是灰的', async () => {
     useChangesStore().parked = [parked('a', 1, 2)]
     void useDetailStore().show('a', true)
-    const wrapper = await mounted(ArtifactPanel)
-    const status = wrapper.get('[data-status]').element
+    const wrapper = await mounted(ChangeDetails)
+    const status = wrapper.get('dl').element
     const style = await look()
 
-    expect(style(byText(status, 'Parked, read-only')).color).toEqual(token('text-2'))
+    expect(status.querySelector('dd')!.textContent!.trim()).toBe('Parked')
     expect(style(status.querySelector('svg')!).color).toEqual(token('ring-muted'))
     for (const el of all(status))
       expect(colors(style(el))).not.toMatch(VIVID)
@@ -611,45 +609,6 @@ describe('側欄', () => {
     expect(new Set(fills)).toEqual(new Set(['rgba(100, 0, 0)']))
     vi.unstubAllGlobals()
     root.cssText = ''
-  })
-})
-
-describe('拖曳落點是灰底虛線框', () => {
-  async function list(active: ChangeSummary[], parkedItems: ParkedSummary[]) {
-    useProject('changes')
-    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: active })
-    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: parkedItems })
-    const wrapper = mount(ChangeList, { attachTo: document.body })
-    await useChangesStore().load()
-    await flushPromises()
-    return wrapper
-  }
-
-  const marked = (root: Element) => all(root).filter(el => el.classList.contains('bg-control') && (el.classList.contains('outline-dashed') || el.classList.contains('border-dashed')))
-
-  it.each([
-    { title: '拖往非空的 Parked', from: 'active', active: 1, parkedCount: 1 },
-    { title: '拖往空的 Parked', from: 'active', active: 1, parkedCount: 0 },
-    { title: '拖往非空的 Active', from: 'parked', active: 1, parkedCount: 1 },
-    { title: '拖往空的 Active', from: 'parked', active: 0, parkedCount: 1 },
-  ] as const)('$title', async ({ from, active, parkedCount }) => {
-    const wrapper = await list(
-      Array.from({ length: active }, (_, i) => change(`a${i}`, 1, 2)),
-      Array.from({ length: parkedCount }, (_, i) => parked(`p${i}`, 1, 2)),
-    )
-    const source = wrapper.findAllComponents(ChangeRow).find(card => ('parkedAt' in card.props('change')) === (from === 'parked'))!
-    expect(marked(wrapper.element)).toEqual([])
-
-    source.vm.$emit('dragStart', { name: source.props('change').name, from })
-    await nextTick()
-
-    const targets = marked(wrapper.element)
-    expect(targets).toHaveLength(1)
-    const style = await look()
-    const target = style(targets[0]!)
-    expect(background(target)).toEqual(token('control'))
-    expect([target['outline-style'], target['--un-border-style']]).toContain('dashed')
-    expect(colors(target)).not.toMatch(VIVID)
   })
 })
 
@@ -994,12 +953,12 @@ describe('文件內容的勾選框與拆分表', () => {
 
 describe('詳情面板的圖示按鈕', () => {
   it('收合與複製都是圓形、有灰底與淡邊', async () => {
-    void useDetailStore().show('a')
-    const wrapper = await mounted(ArtifactPanel)
+    void useSpecsStore().open('a')
+    const wrapper = await mounted(SpecPanel)
     const buttons = [...wrapper.element.parentElement!.querySelectorAll('button[aria-label]')]
     const style = await look()
 
-    expect(buttons.map(b => b.getAttribute('aria-label'))).toEqual([expect.stringMatching(/collapse/i), 'Copy change name'])
+    expect(buttons.map(b => b.getAttribute('aria-label'))).toEqual([expect.stringMatching(/collapse/i), 'Copy spec name'])
     for (const button of buttons) {
       const own = style(button)
       expect(background(own)).toEqual(token('control'))

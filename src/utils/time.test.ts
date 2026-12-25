@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatCreatedAt, formatCreatedAtFull, formatRelativeTime } from './time'
+import { formatDateTime, formatDateTimeFull, formatRelativeTime } from './time'
 
 /** 本機時間建構：避免用 ISO/UTC 字面值，兩端都用同一套本機時鐘換算，測試才不受執行環境時區影響 */
 function local(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): number {
@@ -87,16 +87,16 @@ describe('formatRelativeTime：同一本機日曆日顯示時刻', () => {
   })
 })
 
-describe('formatCreatedAt／formatCreatedAtFull：詳情面板建立時刻文案', () => {
+describe('formatDateTime／formatDateTimeFull：詳情狀態列的時刻', () => {
   it('不含年份的月日時分，時分為 24 小時制', () => {
-    expect(formatCreatedAt(local(2026, 9, 15, 16, 38, 0))).toBe('09-15 16:38')
+    expect(formatDateTime(local(2026, 9, 15, 16, 38, 0))).toBe('09-15 16:38')
   })
 
   it('含年份的完整值供 title 使用', () => {
-    expect(formatCreatedAtFull(local(2026, 9, 15, 16, 38, 0))).toBe('2026-09-15 16:38')
+    expect(formatDateTimeFull(local(2026, 9, 15, 16, 38, 0))).toBe('2026-09-15 16:38')
   })
 
   it('月、日、時、分個位數皆補零', () => {
-    expect(formatCreatedAt(local(2026, 1, 5, 8, 3, 0))).toBe('01-05 08:03')
+    expect(formatDateTime(local(2026, 1, 5, 8, 3, 0))).toBe('01-05 08:03')
   })
 })

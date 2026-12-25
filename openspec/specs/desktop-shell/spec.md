@@ -23,7 +23,7 @@ App SHALL 可以桌面視窗形態啟動並載入完整既有 UI。既有各 cap
 #### Scenario: 開發通路啟動
 
 - **WHEN** 開發者以桌面開發指令啟動 App
-- **THEN** 桌面視窗開啟並顯示 Changes 主頁，清單、詳情、tasks 勾選、park 拖曳、頁切換與 Settings 均可正常操作
+- **THEN** 桌面視窗開啟並顯示 Changes 主頁，內容、切換選單、tasks 勾選、Park、頁切換與 Settings 均可正常操作
 
 #### Scenario: 不經本地 API server 也讀得出專案與 CLI 狀態
 
@@ -33,12 +33,12 @@ App SHALL 可以桌面視窗形態啟動並載入完整既有 UI。既有各 cap
 #### Scenario: 不經本地 API server 也加得了專案
 
 - **WHEN** 以打包後的桌面 App 啟動，本地 API server 未執行，專案清單為空，使用者點擊空狀態的加入專案按鈕並選定一個含 `openspec/` 目錄的資料夾
-- **THEN** 原生資料夾選擇 dialog 正常開啟，該專案加入清單並成為目前專案，主區顯示其 change 清單
+- **THEN** 原生資料夾選擇 dialog 正常開啟，該專案加入清單並成為目前專案，主區顯示它的 change 內容
 
 #### Scenario: 不經本地 API server 也讀得出 change 與 spec
 
 - **WHEN** 以打包後的桌面 App 啟動，本地 API server 未執行
-- **THEN** 主區列出目標專案的 change 清單（含 Why 摘錄、進度與建立時刻），詳情開得出各 artifact 內容，Specs 頁列得出 capability 清單並開得出 spec 全文
+- **THEN** 主區顯示最近修改的那一筆 change，各 artifact 內容都讀得到，切換選單列出所有 change 與進度，Specs 頁列得出 capability 清單並開得出 spec 全文
 
 #### Scenario: 不經本地 API server 也勾得動任務
 
@@ -48,7 +48,7 @@ App SHALL 可以桌面視窗形態啟動並載入完整既有 UI。既有各 cap
 #### Scenario: 不經本地 API server 也 park 得動
 
 - **WHEN** 以打包後的桌面 App 啟動，本地 API server 未執行，使用者對某 active change 觸發 park，隨後對它觸發 unpark
-- **THEN** 該 change 先移入 Parked 群組（詳情開得出 artifact），再移回 Active 群組，兩次操作皆不顯示失敗
+- **THEN** 該 change 先移入 Parked 群組（打開後讀得到 artifact），再移回 Active 群組，兩次操作皆不顯示失敗
 
 #### Scenario: 不經本地 API server 也開得出 Archived 頁
 
@@ -242,11 +242,11 @@ App SHALL 可以桌面視窗形態啟動並載入完整既有 UI。既有各 cap
 
 ### Requirement: 桌面 webview 呈現無退化
 
-既有各頁與互動（Changes、Specs、Archived、Roadmap、詳情、Settings、拖曳與動畫）在桌面視窗的 webview（WKWebView）中 SHALL 與瀏覽器呈現一致，無 Chrome-only 樣式導致的破版或互動失效。側欄頂端放視窗按鈕的那一段與拖動視窗只屬桌面形態（見「視窗按鈕併進側欄」「拖動視窗」）。
+既有各頁與互動（Changes、Specs、Archived、Roadmap、詳情、Settings、拖曳專案與動畫）在桌面視窗的 webview（WKWebView）中 SHALL 與瀏覽器呈現一致，無 Chrome-only 樣式導致的破版或互動失效。側欄頂端放視窗按鈕的那一段與拖動視窗只屬桌面形態（見「視窗按鈕併進側欄」「拖動視窗」）。
 
 #### Scenario: 逐頁檢視
 
-- **WHEN** 在桌面視窗中逐頁走過 Changes（含詳情、勾選、park 拖曳）、Specs、Archived、Roadmap（含詳情與引用跳轉）與 Settings
+- **WHEN** 在桌面視窗中逐頁走過 Changes（含切換選單、右欄、勾選、Park）、Specs、Archived、Roadmap（含詳情與引用跳轉）與 Settings
 - **THEN** 版面與互動皆與瀏覽器中一致，無破版、無失效
 
 ### Requirement: 兩種執行形態共用同一份設定
@@ -327,9 +327,9 @@ macOS 的桌面視窗 MUST NOT 有獨立的標題列：關閉、縮小、放大�
 - **THEN** 三顆按鈕仍在側欄內，不壓到主區
 
 ### Requirement: 拖動視窗
-桌面版 SHALL 能從視窗頂端的空白處拖動視窗，範圍包含側欄最上方、主區頁首與詳情按鈕那一排的空白處。在空白處連按兩下 SHALL 依系統習慣放大或還原。從按鈕、分頁、清單或文字上按下 MUST NOT 拖動視窗，這些控制項的操作 MUST NOT 受影響。
+桌面版 SHALL 能從視窗頂端的空白處拖動視窗，範圍包含側欄最上方、主區頁首、詳情按鈕那一排與 Changes 頁標題列的空白處。在空白處連按兩下 SHALL 依系統習慣放大或還原。從按鈕、分頁、清單或文字上按下 MUST NOT 拖動視窗，這些控制項的操作 MUST NOT 受影響。
 
-主區面板四周的留白、清單與詳情之間的間隔、品牌列的空白處 SHALL 也能拖動視窗。Settings 開啟時遮罩蓋住整個視窗，此時 MUST NOT 能拖動。沒有目標專案時主區沒有頁首，可以拖動的範圍只有側欄最上方、品牌列的空白處與面板四周的留白。
+主區面板四周的留白、三頁的清單與詳情之間的間隔、品牌列的空白處 SHALL 也能拖動視窗。Settings 開啟時遮罩蓋住整個視窗，此時 MUST NOT 能拖動。沒有目標專案時主區沒有頁首，可以拖動的範圍只有側欄最上方、品牌列的空白處與面板四周的留白。
 
 #### Scenario: 從側欄頂端拖
 - **WHEN** 使用者按住視窗按鈕右側的空白處移動
@@ -344,5 +344,9 @@ macOS 的桌面視窗 MUST NOT 有獨立的標題列：關閉、縮小、放大�
 - **THEN** 執行該控制項的動作，視窗不移動
 
 #### Scenario: 拖曳 change 不受影響
-- **WHEN** 使用者拖曳清單的一筆到 Parked
-- **THEN** 移動的是那一筆，視窗不動
+- **WHEN** 使用者按住切換選單裡的一筆移動
+- **THEN** 視窗不動，那一筆也留在原位
+
+#### Scenario: 從 Changes 頁的標題列拖
+- **WHEN** 使用者按住分頁與右邊按鈕之間的空白處移動
+- **THEN** 整個視窗跟著移動

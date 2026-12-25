@@ -8,8 +8,8 @@
  * 前綴 --sr-：避開 UnoCSS Wind4 自己產生的 --colors-* / --font-* / --text-* / --radius-* 變數空間。
  *
  * Elevation 規範：層次靠底色階做，清單列與面板不用 box-shadow。
- * 例外只有兩種：浮層（拖曳中的那一筆、升級指令的提示框用 --sr-shadow-overlay，Settings 用 --sr-shadow-modal，
- * toast 用 --sr-shadow-toast，錯誤原因彈窗用 --sr-shadow-dialog），
+ * 例外只有兩種：浮層（升級指令的提示框用 --sr-shadow-overlay，Settings 用 --sr-shadow-modal，
+ * toast 用 --sr-shadow-toast，切換選單用 --sr-shadow-menu，錯誤原因彈窗用 --sr-shadow-dialog），
  * 與按鈕的淡邊、輕陰影 --sr-shadow-control。
  * 帶遮罩的浮層只有 Settings（--sr-overlay）與錯誤原因彈窗（--sr-dialog-backdrop）。
  */
@@ -28,6 +28,17 @@
   --sr-dialog: #212125;
   --sr-reason: #19191c;
   --sr-toast: #35353b;
+  --sr-menu: #29292e;
+  --sr-menu-hover: #303035;
+  --sr-menu-action: #44444c;
+  --sr-menu-action-hover: #54545d;
+  --sr-menu-action-active: #5e5e68;
+  --sr-aside: #212125;
+  --sr-aside-hover: #2a2a2f;
+  --sr-aside-line: #303036;
+  --sr-track: #3b3b42;
+  --sr-step-ring: #5c5c66;
+  --sr-step-tick: #0d0d0f;
   --sr-toast-underline: #5a5a62;
 
   --sr-side-hover: #141416;
@@ -94,6 +105,7 @@
   --sr-shadow-overlay: 0 8px 24px -8px rgb(0 0 0 / 0.55);
   --sr-shadow-modal: 0 24px 60px rgb(0 0 0 / 0.47);
   --sr-shadow-toast: inset 0 0 0 1px rgb(255 255 255 / 0.07), var(--sr-shadow-overlay);
+  --sr-shadow-menu: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 32px -8px rgb(0 0 0 / 0.7);
   --sr-shadow-dialog: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 32px 80px -16px rgb(0 0 0 / 0.8);
 
   /* 按鈕的淡邊與輕陰影：用 box-shadow 畫邊，不佔版面 */

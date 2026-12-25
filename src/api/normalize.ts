@@ -350,7 +350,6 @@ function toSummary(
     lastModified,
     // 讀不到的 change 不在表中（也可能整個欄位缺席）→ 空摘錄，清單不顯示該區塊，不是錯誤
     summary: extractWhy(proposals?.[name] ?? ''),
-    // 建立時刻同理：不在表中（檔案系統未提供／讀取失敗）就是 null，詳情面板據此整欄不渲染
     createdAt: toEpochMs(createdAt?.[name]),
   }
 }

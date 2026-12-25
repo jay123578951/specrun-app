@@ -2,17 +2,19 @@
 
 ## Purpose
 
-change 的詳情：點開清單的一筆後，在清單旁並排顯示它的名稱、狀態、分頁與 Markdown 內容，讓使用者在 App 內直接閱讀 proposal／design／specs／tasks，並勾選任務。其他三頁的詳情沿用這裡的版面、開合與切換規則。
+change 的內容怎麼顯示：讓使用者在 App 內直接閱讀 proposal／design／specs／tasks 的 Markdown 內容，並勾選任務。另外規範 Specs、Archived、Roadmap 三頁的詳情：點開清單的一筆後在清單旁並排顯示，以及它的版面、開合與切換。Changes 頁不並排，版面見 `changes-page`。
 
 ## Requirements
 
 ### Requirement: 詳情與清單並排
+本需求與「詳情開合的動畫」「詳情的版面」「詳情的狀態列」「詳情開啟時切換到另一筆」適用 Specs、Archived、Roadmap 三頁；Changes 頁沒有常駐的清單，版面見 `changes-page`。
+
 點擊清單的一筆後，清單 SHALL 縮窄到左側，詳情 SHALL 出現在它右側，兩者同時看得到、都可以操作，MUST NOT 互相覆蓋，也 MUST NOT 使用遮罩或彈窗。縮窄後的清單寬度 SHALL 為 320px，且不超過主區的 40%，其餘寬度給詳情。按 Esc、按收合鈕、或再點一次目前這一筆，SHALL 收合詳情，清單恢復全寬，捲動位置與開啟前一致。收合鈕 SHALL 用收合語意的圖示，MUST NOT 用「✕」。
 
 詳情未開啟時點開一筆，該筆只露出一部分，清單 MUST NOT 捲動；完全在捲動範圍外時（例如由引用連結跳轉過來）SHALL 捲進視野。詳情已開啟時換到另一筆，該筆沒有完整露出時 SHALL 捲到完整可見。
 
 #### Scenario: 打開詳情
-- **WHEN** 使用者在 1280px 寬的視窗點擊某筆 change
+- **WHEN** 使用者在 Archived 頁、1280px 寬的視窗點擊一筆
 - **THEN** 清單縮成 320px，詳情佔滿右側其餘寬度，清單各筆的上下順序與高度不變
 
 #### Scenario: 較窄的視窗
@@ -55,13 +57,13 @@ change 的詳情：點開清單的一筆後，在清單旁並排顯示它的名�
 - **THEN** 清單立即變窄，詳情只以淡入出現，沒有移動
 
 ### Requirement: 詳情的版面
-詳情 SHALL 由上下兩塊組成。上面一排只放按鈕，由左到右為收合、分頁、批次勾選（有的時候）、複製名稱，MUST NOT 有手動 refresh，也 MUST NOT 隨內容捲動。下面整塊是內容，依序為名稱、一行狀態、內文，三者一起捲動並置中，最寬 680px。兩塊之間 MUST NOT 畫線，內容捲到上緣時 SHALL 淡出。
+詳情 SHALL 由上下兩塊組成。上面一排只放按鈕，由左到右為收合、分頁（有的時候）、複製名稱，MUST NOT 有手動 refresh，也 MUST NOT 隨內容捲動。下面整塊是內容，依序為名稱、一行狀態、內文，三者一起捲動並置中，最寬 680px。兩塊之間 MUST NOT 畫線，內容捲到上緣時 SHALL 淡出。
 
 複製名稱複製的 SHALL 是畫面上的名稱；封存的 change 不含日期前綴。
 
 #### Scenario: 打開一筆 change
-- **WHEN** 使用者打開一筆 7/8 完成的 change
-- **THEN** 最上面一排左起為收合鈕與各分頁，最右為複製鈕；下方依序為大字名稱、狀態圖示與 `7 of 8 tasks done`、`Created …`、內文
+- **WHEN** 使用者打開一筆 7/8 完成、2026-08-14 封存的 change
+- **THEN** 最上面一排左起為收合鈕與各分頁，最右為複製鈕；下方依序為大字名稱、狀態圖示與 `7 of 8 tasks done`、`Archived 2026-08-14`、內文
 
 #### Scenario: 往下捲
 - **WHEN** 使用者把內文往下捲
@@ -72,15 +74,15 @@ change 的詳情：點開清單的一筆後，在清單旁並排顯示它的名�
 - **THEN** 分頁在那一排裡橫向捲動，收合鈕與複製鈕不被擠出畫面，目前的分頁看得到
 
 ### Requirement: 詳情的狀態列
-名稱下方 SHALL 有一行狀態。change 為狀態圖示加 `n of m tasks done`（沒有任務時為 `No tasks`）與建立時刻，parked 時另加 `Parked, read-only`。打開或刷新時重新取得失敗、畫面仍是舊內容時，SHALL 在這一行加上 `Not refreshed`。取不到的項目 MUST NOT 呈現，也 MUST NOT 留空位。這一行 MUST NOT 含可以按的東西。
+Specs、Archived、Roadmap 三頁的詳情，名稱下方 SHALL 有一行狀態，各頁寫什麼由該頁的 capability 規範。打開或刷新時重新取得失敗、畫面仍是舊內容時，SHALL 在這一行加上 `Not refreshed`。取不到的項目 MUST NOT 呈現，也 MUST NOT 留空位。這一行 MUST NOT 含可以按的東西。Changes 頁沒有這一行，狀態寫在右欄（見 `changes-page`）。
 
 #### Scenario: parked 的 change
-- **WHEN** 使用者打開一筆 6/10 的 parked change
-- **THEN** 狀態列為灰色圖示、`6 of 10 tasks done`、`Created …`、`Parked, read-only`
+- **WHEN** 使用者在 Changes 頁打開一筆 6/10 的 parked change
+- **THEN** 內文上方沒有這一行，右欄的狀態為灰色圖示與 `Parked`
 
 #### Scenario: 勾選任務後
-- **WHEN** 使用者在 tasks 分頁勾選一項
-- **THEN** 狀態列的數字與圖示跟著更新，與清單上那一筆一致
+- **WHEN** 使用者在 Changes 頁的 tasks 分頁勾選一項
+- **THEN** 右欄的狀態與進度跟著更新，與切換選單上那一筆一致
 
 #### Scenario: 背景更新失敗
 - **WHEN** 畫面已有內容，打開或刷新時重新取得失敗
@@ -89,7 +91,7 @@ change 的詳情：點開清單的一筆後，在清單旁並排顯示它的名�
 ### Requirement: 詳情開啟時切換到另一筆
 詳情開啟期間，目前這一筆 SHALL 在清單上以選中的底色標示。點擊清單的另一筆，或按 ↑↓，SHALL 原地換成該筆，MUST NOT 收合再打開。↑↓ SHALL 依清單順序移動，目標在捲動範圍外時 SHALL 捲進視野。換內容時內容區 SHALL 以短淡入呈現，清單的選中底色 SHALL 立即更新。連續快速切換 SHALL 直接呈現最新一筆，MUST NOT 排隊播放。內容區 MUST NOT 左右位移。
 
-Changes 頁的順序為 Active 接 Parked，兩組之間連續。Active 與 Parked 有同名的 change 時，兩筆 SHALL 視為不同的兩筆：只有詳情開啟中的那一筆標示為選中，點擊另一筆 SHALL 換成該筆，MUST NOT 收合。開啟中的那一筆正在搬到另一組時，SHALL 從它在畫面上的新位置起算。
+Changes 頁從切換選單換到另一筆（見 `changes-page`），換內容時的淡入與快速切換 SHALL 照本需求，↑↓ MUST NOT 換到另一筆。Active 與 Parked 有同名的 change 時，兩筆 SHALL 視為不同的兩筆。
 
 #### Scenario: 點另一筆
 - **WHEN** 詳情開著 A，使用者點擊清單上的 B
@@ -108,12 +110,12 @@ Changes 頁的順序為 Active 接 Parked，兩組之間連續。Active 與 Park
 - **THEN** 內容以短淡入呈現，並回到最上面
 
 #### Scenario: Active 與 Parked 同名
-- **WHEN** Active 與 Parked 各有一筆 `add-x`，詳情開著 Active 的那一筆，使用者點擊 Parked 的那一筆
-- **THEN** 詳情換成 Parked 的 `add-x`，為唯讀；只有 Parked 的那一筆是選中的底色
+- **WHEN** Active 與 Parked 各有一筆 `add-x`，使用者看著 Active 的那一筆，在切換選單按下 Parked 的那一筆
+- **THEN** 內容換成 Parked 的 `add-x`，為唯讀；選單上只有 Parked 的那一筆是選中的底色
 
 #### Scenario: 從 Active 進到 Parked
-- **WHEN** 詳情開著 Active 的最後一筆，使用者按 ↓
-- **THEN** 換成 Parked 的第一筆，詳情為唯讀
+- **WHEN** 使用者看著 Active 的最後一筆，按 ↓
+- **THEN** 內容往下捲，仍是同一筆；要看 Parked 的 change 從切換選單打開
 
 ### Requirement: 分頁的外觀與切換
 分頁 SHALL 為兩端半圓的按鈕，與收合鈕、複製鈕同一排且同高。目前的分頁 SHALL 以最亮的底色與白字標示；還沒建立檔案的分頁 SHALL 只有外框、沒有底色。切換時只有底色與字色變化，MUST NOT 有移動的指示線。各分頁 SHALL 可用鍵盤操作，並讓輔助工具讀得出哪一個是目前的分頁。
@@ -152,17 +154,17 @@ Changes 頁的順序為 Active 接 Parked，兩組之間連續。Active 與 Park
 - **THEN** 檔案中被改寫的是該任務所在的那一行
 
 ### Requirement: 詳情的載入與新鮮度
-每次打開或切換到一筆，系統 SHALL 重新取得它的詳情。有先前內容時 SHALL 立即顯示，取得後有差異才更新並保留捲動位置，沒有差異 MUST NOT 重繪。先前內容 SHALL 跨 session 保留，保留失敗時 SHALL 靜默改為只存在記憶體。清單載入後 SHALL 依序在背景預載各 active change，使用者先點開的那一筆 SHALL 優先取得。除此、手動刷新、變動通知與下述搬移完成外，MUST NOT 自動重新載入。沒有內容可顯示時 SHALL 顯示佔位的文字行，MUST NOT 顯示前一筆的內容。
+每次打開或切換到一筆，系統 SHALL 重新取得它的詳情。有先前內容時 SHALL 立即顯示，取得後有差異才更新並保留捲動位置，沒有差異 MUST NOT 重繪。先前內容 SHALL 跨 session 保留，保留失敗時 SHALL 靜默改為只存在記憶體。清單載入後 SHALL 依序在背景預載各 active change，使用者先點開的那一筆 SHALL 優先取得。除此、手動刷新、變動通知、切回視窗（見 `changes-page`）與下述搬移完成外，MUST NOT 自動重新載入。沒有內容可顯示時 SHALL 顯示佔位的文字行，MUST NOT 顯示前一筆的內容。
 
-使用者在 Park 或 Restore 還沒完成時，從新的那一組點開正在搬移的那一筆，檔案可能還沒搬到。此時讀不到內容 MUST NOT 顯示為錯誤，SHALL 顯示佔位的文字行，搬移完成後 SHALL 自動取得內容。搬移失敗時，那一筆回到原來那一組，詳情 SHALL 關閉，由搬移失敗的提示說明原因。搬移前就開著詳情、途中再點清單上的那一筆，SHALL 視為從新的那一組點開。搬移完成後仍讀不到內容時，SHALL 照一般讀取失敗呈現。
+使用者在 Park 或 Restore 還沒完成時，從新的那一組點開正在搬移的那一筆，檔案可能還沒搬到。此時讀不到內容 MUST NOT 顯示為錯誤，SHALL 顯示佔位的文字行，搬移完成後 SHALL 自動取得內容。搬移失敗時，那一筆回到原來那一組，SHALL 改為顯示它在原來那一組的內容，並由搬移失敗的提示說明原因。搬移前就在看的那一筆，途中再從選單按下它，SHALL 視為從新的那一組點開。搬移完成後仍讀不到內容時，SHALL 照一般讀取失敗呈現。
 
 #### Scenario: 搬完之前就點開
-- **WHEN** 使用者把一筆拖到 Parked，在搬移完成前點開 Parked 裡的那一筆
-- **THEN** 詳情顯示佔位的文字行，搬移完成後自動顯示內容，過程中沒有出現讀取失敗的畫面
+- **WHEN** 使用者在切換選單按下某一筆的 Park，在搬移完成前點開 Parked 組裡的那一筆
+- **THEN** 內容區顯示佔位的文字行，搬移完成後自動顯示內容，過程中沒有出現讀取失敗的畫面
 
 #### Scenario: 搬完之前就點開，但搬移失敗
 - **WHEN** 同上，但搬移失敗
-- **THEN** 那一筆回到 Active，詳情關閉，只出現搬移失敗的提示
+- **THEN** 那一筆回到 Active，主區顯示它的內容並可以勾選任務，只出現搬移失敗的提示
 
 #### Scenario: 切換至有快取的 change
 - **WHEN** 使用者自 change A 切換至已有快取的 change B
@@ -185,68 +187,25 @@ Changes 頁的順序為 Active 接 Parked，兩組之間連續。Active 與 Park
 - **THEN** 內文區顯示佔位的文字行，該筆優先取得，不顯示前一筆的內容
 
 ### Requirement: 清單的刷新一起更新詳情
-詳情 MUST NOT 有自己的 refresh。使用者按下清單的 refresh 時，開啟中的詳情 SHALL 一起重新取得，四頁相同。取得期間 SHALL 保留既有內容，完成後有差異才更新並保留捲動位置。取得失敗時既有內容 SHALL 留著。
+詳情 MUST NOT 有自己的 refresh。使用者按下清單的 refresh 時，開啟中的詳情 SHALL 一起重新取得。Changes 頁的 Refresh 只在自動更新沒接上或內容沒更新到時出現（見 `changes-page`），按下時同樣一起更新。取得期間 SHALL 保留既有內容，完成後有差異才更新並保留捲動位置。取得失敗時既有內容 SHALL 留著。
 
-清單本身讀取失敗時，開啟中的詳情 SHALL 留著，MUST NOT 收合。使用者按 refresh 後詳情沒有取得最新內容時，四頁 SHALL 都在狀態列加上 `Not refreshed`。
+清單本身讀取失敗時，開啟中的詳情 SHALL 留著，MUST NOT 收合。使用者按 refresh 後詳情沒有取得最新內容時，SHALL 顯示 `Not refreshed`：Specs、Archived、Roadmap 三頁在狀態列，Changes 頁在標題列。
 
 #### Scenario: 一起更新
-- **WHEN** 外部工具改了開啟中的 change 的 design.md 與另一筆的任務，使用者按下 refresh
-- **THEN** 詳情與清單都更新成最新內容，過程中詳情不清空
+- **WHEN** Changes 頁出現 `Not live`，外部工具改了正在看的 change 的 design.md 與另一筆的任務，使用者按下 Refresh
+- **THEN** 內容與切換選單都更新成最新的，過程中內容不清空
 
 #### Scenario: Specs 與 Archived 也一起更新
 - **WHEN** Specs 頁開著一份 spec，外部工具改了它，使用者按下 refresh
 - **THEN** 詳情更新成新內容，捲動位置不變
 
 #### Scenario: 開啟中的項目已不存在
-- **WHEN** 開啟中的項目已被刪除，使用者按下 refresh
+- **WHEN** Specs 頁開啟中的項目已被刪除，使用者按下 refresh
 - **THEN** 詳情收合，清單不再含該筆，不顯示錯誤
 
 #### Scenario: 清單讀取失敗
 - **WHEN** 詳情開啟中，使用者在 Specs 頁按 refresh，清單讀取失敗
 - **THEN** 左側顯示讀取失敗的說明，右側的詳情留著
-
-### Requirement: 詳情面板顯示建立時刻
-詳情 SHALL 在名稱下方的狀態列顯示所檢視 change 的建立時刻，位置在任務進度之後。文案 SHALL 為 `Created ` 接不含年份的月日與時分（如 `Created 09-15 16:38`），時分 SHALL 為 24 小時制。滑鼠停留於該欄位時 SHALL 提供含年份的完整時刻（如 `2026-09-15 16:38`）——省略年份是為版面精簡，跨年後的判讀須仍有出處。
-
-該欄位 MUST NOT 呈現為可互動元素：MUST NOT 可聚焦、MUST NOT 有 hover 或 press 的外觀變化、MUST NOT 帶邊框或按鈕底色。其文字 SHALL 為最淡的一階。
-
-active 與 parked 兩種 change 的詳情面板 SHALL 一致顯示此欄位。建立時刻取不到時（來源未提供或讀取失敗），面板 MUST NOT 顯示該欄位、MUST NOT 保留佔位、也 MUST NOT 呈現為錯誤或缺件提示。
-
-封存 change 的詳情 MUST NOT 顯示此欄位；其狀態列的排法與本面板相同。
-
-搬移前就開著的詳情，在那一筆被 park 或 unpark 時 SHALL 關閉，因為它已經換到另一組、可以做的事也不同。搬移完成但清單沒有成功重新取得時，面板 SHALL 留到下一次成功取得才關閉。清單更新落地到面板關閉之間，建立時刻欄位可以比面板先消失，也可以同時消失，MUST NOT 顯示錯誤或缺件提示。
-
-#### Scenario: active change 的詳情顯示建立時刻
-- **WHEN** 使用者點開某 active change，該 change 建立於 2026-09-15 16:38
-- **THEN** 名稱下方的狀態列顯示「Created 09-15 16:38」，位置在任務進度之後
-
-#### Scenario: parked change 的詳情同樣顯示
-- **WHEN** 使用者點開某 parked change
-- **THEN** 面板以與 active change 相同的位置與文案顯示其建立時刻
-
-#### Scenario: 滑鼠停留取得含年份的完整值
-- **WHEN** 使用者將指標停留於建立時刻欄位
-- **THEN** 顯示含年份的完整時刻
-
-#### Scenario: 不被誤認為可點擊控制
-- **WHEN** 使用者將指標移入建立時刻欄位
-- **THEN** 該欄位不出現任何 hover 外觀變化、不可點擊、不可由鍵盤聚焦
-
-#### Scenario: 取不到建立時刻時整欄不出現
-- **WHEN** 某 change 的建立時刻無法取得
-- **THEN** 狀態列不顯示該欄位、不留空白佔位、不顯示錯誤或缺件提示
-
-#### Scenario: 檢視中的 parked change 被 restore
-- **WHEN** 使用者開著某 parked change 的詳情，把那一筆拖回 Active，搬移完成
-- **THEN** 詳情關閉，清單恢復全寬，該筆在 Active；搬移失敗時詳情維持開啟
-
-#### Scenario: 檢視中的 change 被 park 的過渡
-- **WHEN** 使用者正開著某 active change 的詳情面板，該 change 於此時被 park
-- **THEN** 面板關閉，過渡期間不顯示錯誤或缺件提示
-
-#### Scenario: 歸檔詳情不顯示建立時刻
-- **WHEN** 使用者於歸檔頁點開某已歸檔 change
-- **THEN** 其狀態列不含建立時刻
 
 ### Requirement: artifact tabs 動態列出
 內容面板 SHALL 依 gateway 回傳的 artifact 清單動態列出 tabs，MUST NOT 寫死 artifact 名稱（custom schema 必須可用）；首次進入詳情 SHALL 預設選 proposal tab；切換 change SHALL 保持當前 tab，目標 change 無同名 artifact 時 SHALL fallback 至 proposal（無 proposal 時取清單第一個）。
@@ -318,7 +277,7 @@ tasks artifact tab 內的 task list checkbox SHALL 可互動：點擊 SHALL 觸�
 ### Requirement: tasks 全部勾選
 tasks artifact tab SHALL 提供一個批次勾選入口，一次將當前 tasks 檔案中所有未勾選的 task 行標記為完成；已勾選的項目 MUST NOT 因此變動。批次為單向操作：系統 MUST NOT 提供「全部取消勾選」的反向入口，亦 MUST NOT 提供批次的復原（undo）——個別項目仍可由使用者單點改回。
 
-入口 SHALL 與 artifact tabs 同列，位於該列右端複製名稱控制的左邊，且 SHALL 位於不隨 artifact 內容捲動的區域——tasks 內容捲至任何位置時入口皆保持可見。入口 SHALL 標示文字，MUST NOT 僅以圖示呈現。
+入口 SHALL 與 artifact tabs 同列，位於該列右端複製名稱控制的左邊，且 SHALL 位於不隨 artifact 內容捲動的區域——tasks 內容捲至任何位置時入口皆保持可見。入口 SHALL 標示文字；只有視窗寬 960px 以下放不下時，才只留圖示並提供說明文字。
 
 入口的出現條件 SHALL 與該 tab 內 checkbox 可互動的條件同源：唯有非 parked change、當前 tab 為 tasks、且該 artifact 恰有單一檔案時才出現；任一條件不成立時入口 MUST NOT 出現（唯讀情境下 MUST NOT 出現任何批次寫入入口）。當前 tasks 檔案已無未勾選項（含完全沒有 task 行的情形）時，入口 SHALL 呈現為停用狀態，MUST NOT 隱藏。
 

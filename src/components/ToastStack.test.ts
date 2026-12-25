@@ -4,6 +4,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { useChangesStore } from '../stores/changes'
+import { useDetailStore } from '../stores/detail'
+import { useSettingsStore } from '../stores/settings'
+import { useViewStore } from '../stores/view'
 import { classesIn, element, generate, resolve } from '../styles/uno-styles'
 import ToastStack from './ToastStack.vue'
 
@@ -283,6 +286,34 @@ describe('膠囊的外觀與位置（實際產生的 CSS 宣告）', () => {
     modal.remove()
     for (const toast of toasts())
       expect(styles(toast)['pointer-events']).toBe('auto')
+  })
+
+  describe('右界', () => {
+    beforeEach(() => {
+      localStorage.clear()
+      useDetailStore().changeName = 'a'
+    })
+
+    async function rights() {
+      const { stack, css } = await rendered()
+      const wide = css.replace(/@media \(max-width: 1180px\)\{[\s\S]*?\n\}/g, '')
+      return [resolve(wide, stack()).right, resolve(css, stack()).right]
+    }
+
+    it('changes 頁的右欄看得到時讓開它，視窗窄時右欄也窄', async () => {
+      expect(await rights()).toEqual(['340px', '290px'])
+    })
+
+    it.each([
+      ['右欄收起', () => useViewStore().toggleDetails()],
+      ['沒有打開任何一筆', () => useDetailStore().changeName = null],
+      ['停在別頁', () => useViewStore().currentView = 'specs'],
+      ['settings 開著', () => useSettingsStore().isOpen = true],
+      ['不是 openspec 專案', () => useChangesStore().blockingError = { kind: 'not-openspec-project', message: 'x' }],
+    ])('%s：依整個主區', async (_, arrange) => {
+      arrange()
+      expect(await rights()).toEqual(['8px', '8px'])
+    })
   })
 
   it('失敗與告知同一個底色與尺寸，長文字換行而不截斷', async () => {

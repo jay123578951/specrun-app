@@ -223,16 +223,19 @@ export const useProjectsStore = defineStore('projects', () => {
     const changes = useChangesStore()
     const detail = useDetailStore()
 
-    // 換專案一律落在新專案的 Changes 主頁——加入與移除
-    // 也可能換掉目前專案，所以攔在這個唯一的匯流點，而不是各個按鈕上
-    useViewStore().show('changes')
     detail.resetForProject()
     useSpecsStore().reset()
     useArchivedStore().reset()
     useRoadmapStore().reset()
     changes.invalidate()
     changes.clearToasts()
+    // 換專案一律落在新專案的 Changes 主頁——加入與移除
+    // 也可能換掉目前專案，所以攔在這個唯一的匯流點，而不是各個按鈕上
+    useViewStore().pendingOpen = null
+    useViewStore().show('changes')
     await changes.load()
+    detail.reselect()
+    void changes.checkLive()
     detail.prefetch(changes.changes.map(change => change.name))
 
     // 徽章不擋切換的關鍵路徑：清單換好之後才去跑 N 趟 CLI

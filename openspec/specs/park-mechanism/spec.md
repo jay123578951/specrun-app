@@ -87,7 +87,7 @@ parked 卡片 SHALL 可點擊開啟詳情檢視；artifact tabs SHALL 依 park �
 - **THEN** 該路徑不被讀取，詳情照常開啟，其所屬 artifact 的 tab 在無其他既存檔案時呈現為尚未建立
 
 ### Requirement: 無正常 git 目錄時 park 降級
-目標專案無正常 `.git/` 目錄時（非 git repo，或 `.git` 為檔案的 git worktree），park 動作 SHALL 為禁用狀態並附說明提示；MUST NOT 靜默失敗或改存他處。此禁用 SHALL 涵蓋所有觸發 park 的途徑，包含動作按鈕與卡片拖曳（拖曳的關閉行為見 `change-list`「拖曳取消與禁用」）；不同途徑的說明提示 SHALL 陳述同一個原因。
+目標專案無正常 `.git/` 目錄時（非 git repo，或 `.git` 為檔案的 git worktree），park 動作 SHALL 為禁用狀態並附說明提示；MUST NOT 靜默失敗或改存他處。此禁用 SHALL 涵蓋標題列與切換選單裡的每一顆 Park 按鈕，說明提示 SHALL 陳述同一個原因。
 
 兩種降級原因 SHALL 在所有執行形態下都分辨得出來，且該判定 MUST NOT 依賴對 `.git` 本身的存取授權——在以白名單管理檔案存取的執行形態中，`.git` 是檔案時不會落在放行範圍內，直接查詢它會把 git worktree 誤報為非 git repository，提示因而陳述錯誤的原因。
 
@@ -95,15 +95,15 @@ parked 卡片 SHALL 可點擊開啟詳情檢視；artifact tabs SHALL 依 park �
 
 #### Scenario: 非 git repo
 - **WHEN** 目標專案沒有 `.git`
-- **THEN** active 卡片的 park 動作呈禁用狀態，附「非 git repository 不可 park」語意的英文提示
+- **THEN** 進行中 change 的 park 動作呈禁用狀態，附「非 git repository 不可 park」語意的英文提示
 
 #### Scenario: git worktree
 - **WHEN** 目標專案的 `.git` 是檔案（worktree）
 - **THEN** park 動作同樣禁用並提示不支援
 
 #### Scenario: 降級時拖曳一併禁用
-- **WHEN** 目標專案無正常 `.git/` 目錄，使用者嘗試以拖曳搬移卡片
-- **THEN** 拖曳不啟動，且畫面陳述的不可用原因與動作按鈕的提示一致
+- **WHEN** 目標專案無正常 `.git/` 目錄，使用者按住切換選單裡的一筆移動
+- **THEN** 沒有任何搬移發生，每一顆 Park 按鈕說明的原因都相同
 
 #### Scenario: worktree 在桌面形態不被誤報
 - **WHEN** 以打包後的桌面 App 開啟一個 `.git` 為檔案的 git worktree 專案

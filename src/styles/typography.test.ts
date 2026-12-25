@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import ArchivedPanel from '../components/ArchivedPanel.vue'
 import ArchivedView from '../components/ArchivedView.vue'
-import ArtifactPanel from '../components/ArtifactPanel.vue'
-import ChangeRow from '../components/ChangeRow.vue'
+import ChangeDetails from '../components/ChangeDetails.vue'
+import ChangeSwitcher from '../components/ChangeSwitcher.vue'
 import ListPane from '../components/ListPane.vue'
 import ProjectSwitcher from '../components/ProjectSwitcher.vue'
 import RoadmapPanel from '../components/RoadmapPanel.vue'
@@ -118,27 +118,26 @@ function useProjects(...names: string[]) {
   projects.projects = names.map((name, index) => ({ path: `/${name}`, name, current: index === 0, temporary: false, badge: 3 }))
 }
 
-function change(name: string, createdAt: number | null = null): ChangeSummary {
-  return { name, completedTasks: 1, totalTasks: 2, status: 'in-progress', lastModified: Date.now(), createdAt, summary: '' }
+function change(name: string): ChangeSummary {
+  return { name, completedTasks: 1, totalTasks: 2, status: 'in-progress', lastModified: Date.now(), createdAt: null, summary: '' }
 }
 
 describe('名稱與數量用一般介面字體', () => {
-  it('changes 清單：名稱與 n/m', async () => {
-    await mounted(ChangeRow, { change: change('add-thing') })
-    await expectNames('add-thing')
+  it('changes 的標題列與切換選單：名稱與 n/m', async () => {
+    useChangesStore().changes = [change('current'), change('other')]
+    void useDetailStore().show('current')
+    const wrapper = await mounted(ChangeSwitcher)
+    await expectNames('current')
+    await wrapper.get('[aria-expanded]').trigger('click')
+    await expectNames('current', 'other')
     await expectAlignedNumbers('1/2')
   })
 
-  it('change 詳情：名稱與建立時刻', async () => {
-    useChangesStore().changes = [change('add-thing', Date.UTC(2026, 0, 2))]
-    void useDetailStore().show('add-thing')
-    await mounted(ArtifactPanel)
-
-    await expectTitle('add-thing')
-    const type = await typography()
-    const created = document.body.querySelector('time')!
-    expect(type.mono(created)).toBe(false)
-    expect(type.tabular(created)).toBe(true)
+  it('changes 的右欄：更新時刻', async () => {
+    useChangesStore().changes = [change('current')]
+    void useDetailStore().show('current')
+    await mounted(ChangeDetails)
+    expect((await typography()).mono(document.body.querySelector('time')!)).toBe(false)
   })
 
   it('側欄：每個專案的名稱、四頁與專案的數量、移除確認句裡的名稱', async () => {

@@ -31,12 +31,20 @@ describe('tokens.css 色票', () => {
     expectReadable(name, ['row-hover', 'side-selected', 'tab'])
   })
 
+  it.each(['text', 'text-2', 'text-3', 'done'])('%s 在切換選單的底色、移上去、正在看的那一筆上不低於 4.5:1', (name) => {
+    expectReadable(name, ['menu', 'menu-hover', 'selected'])
+  })
+
+  it.each(['text', 'text-2', 'text-3'])('%s 在右欄的底色、移上去的底色上不低於 4.5:1', (name) => {
+    expectReadable(name, ['aside', 'aside-hover'])
+  })
+
   it.each(['progress', 'done', 'attention'])('%s 在清單列移上去的底色上不低於 4.5:1', (name) => {
     expectReadable(name, ['row-hover'])
   })
 
   it('選中的底色比同一處滑鼠移上去的更亮，分頁由一般、移上去到目前逐階變亮', () => {
-    for (const levels of [['panel', 'row-hover', 'selected'], ['bg', 'side-hover', 'side-selected'], ['tab', 'tab-hover', 'tab-active']]) {
+    for (const levels of [['panel', 'row-hover', 'selected'], ['bg', 'side-hover', 'side-selected'], ['tab', 'tab-hover', 'tab-active'], ['menu', 'menu-hover', 'selected']]) {
       const values = levels.map(name => luminance(token(name)))
       expect(values, levels.join('、')).toEqual([...values].sort((a, b) => a - b))
       expect(new Set(values).size).toBe(values.length)
@@ -57,6 +65,14 @@ describe('tokens.css 色票', () => {
     ['ring-tick-old', '#e0e0e5'],
     ['ring-bar', '#2a0f05'],
   ])('新增的 %s 是 design D1 的 %s', (name, hex) => {
+    expect(token(name)).toEqual(parseHexColor(hex))
+  })
+
+  it.each([
+    ['aside', '#212125'],
+    ['menu', '#29292e'],
+    ['track', '#3b3b42'],
+  ])('切換選單與右欄的 %s 是 %s', (name, hex) => {
     expect(token(name)).toEqual(parseHexColor(hex))
   })
 

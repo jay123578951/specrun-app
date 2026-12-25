@@ -74,14 +74,14 @@ describe('側欄：四頁列在目前專案底下', () => {
     expect(pages().map(page => page.attributes('aria-current'))).toEqual(['page', undefined, undefined, undefined])
   })
 
-  it('切頁時收合詳情、標示跟著移動、焦點留在該項', async () => {
+  it('離開 Changes 時留著正在看的那一筆、標示跟著移動、焦點留在該項', async () => {
     const { pages } = await sidebar(project('demo', true))
     void useDetailStore().show('a')
     const roadmap = pages()[3]!
     ;(roadmap.element as HTMLElement).focus()
     await roadmap.trigger('click')
     expect(useViewStore().currentView).toBe('roadmap')
-    expect(useDetailStore().isOpen).toBe(false)
+    expect(useDetailStore().changeName).toBe('a')
     expect(pages().map(page => page.attributes('aria-current'))).toEqual([undefined, undefined, undefined, 'page'])
     expect(document.activeElement).toBe(roadmap.element)
   })
@@ -273,23 +273,27 @@ describe('側欄：整個 App 裡的四頁', () => {
 
   it('啟動後停在 Changes 頁：不必進入各頁就依序顯示 6、12、46、7', async () => {
     const { wrapper, pages } = await app()
-    expect(wrapper.findAll('main article')).toHaveLength(6)
+    expect(wrapper.get('main header').text()).toContain('c0')
     expect(pages().map(page => words(page.text()))).toEqual(['Changes6', 'Specs12', 'Archived46', 'Roadmap7'])
     expect(useViewStore().currentView).toBe('changes')
   })
 
-  it('每一頁的詳情開啟時四頁都在，點另一頁就收合詳情、換成全寬清單；四頁之間的數字不掉', async () => {
+  it('每一頁的詳情開啟時四頁都在，點另一頁就換成全寬清單，回到 Changes 接著看原本那一筆；四頁之間的數字不掉', async () => {
     const { wrapper, pages, goTo, open } = await app()
     for (const from of [0, 1, 2, 3]) {
       await goTo(from)
-      await open()
+      if (from > 0) {
+        await open()
+        expect(wrapper.get('main').attributes('data-narrow'), `${from}`).toBe('')
+      }
       expect(wrapper.findAll('main'), `${from}`).toHaveLength(1)
-      expect(wrapper.get('main').attributes('data-narrow'), `${from}`).toBe('')
       expect(pages()).toHaveLength(4)
 
-      await goTo((from + 1) % 4)
+      const next = (from + 1) % 4
+      await goTo(next)
       expect(wrapper.get('main').attributes('data-narrow'), `${from}`).toBeUndefined()
       expect(wrapper.find('[data-status]').exists(), `${from}`).toBe(false)
+      expect(wrapper.find('main header [title="c0"]').exists(), `${from}`).toBe(next === 0)
       expect(pages().map(page => words(page.text()))).toEqual(['Changes6', 'Specs12', 'Archived46', 'Roadmap7'])
     }
   })

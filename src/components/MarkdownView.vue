@@ -21,6 +21,7 @@ const emit = defineEmits<{
   toggle: [line: number]
   /** 命中 `.md-ref`（design D4）；不受 `interactive` 限制，唯讀模式（roadmap 面板）也要能點 */
   ref: [payload: { kind: RoadmapRefKind, target: string }]
+  rendered: []
 }>()
 
 const TASK_BOX = '.task-list-item-checkbox[data-line]'
@@ -58,6 +59,7 @@ watch([() => props.source, () => props.interactive, () => props.roadmap, () => p
   const shownTasks = taskBoxes().map(taskText)
   shownItem = itemName
   html.value = rendered
+  void nextTick(() => emit('rendered'))
   if (focusedIndex === -1)
     return
 

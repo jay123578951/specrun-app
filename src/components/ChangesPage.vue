@@ -1,0 +1,272 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
+import { useChangesStore } from '../stores/changes'
+import { useDetailStore } from '../stores/detail'
+import { useProjectsStore } from '../stores/projects'
+import { useSettingsStore } from '../stores/settings'
+import { useViewStore } from '../stores/view'
+import { useContentFade } from '../utils/content-fade'
+import { useFocusFallback } from '../utils/focus-fallback'
+import ArtifactBody from './ArtifactBody.vue'
+import ArtifactSkeleton from './ArtifactSkeleton.vue'
+import ArtifactTabs from './ArtifactTabs.vue'
+import ChangeDetails from './ChangeDetails.vue'
+import ChangeSwitcher from './ChangeSwitcher.vue'
+import CheckAllButton from './CheckAllButton.vue'
+import CopyNameButton from './CopyNameButton.vue'
+import NoActiveChanges from './NoActiveChanges.vue'
+import ParkButton from './ParkButton.vue'
+import RefreshNotice from './RefreshNotice.vue'
+import StateNotice from './StateNotice.vue'
+
+type Screen = 'no-project' | 'loading' | 'not-openspec' | 'change' | 'load-failed' | 'cli-unavailable' | 'no-active'
+
+const SCROLL_STEP_PX = 80
+const COLUMN = 'mx-auto max-w-[744px] px-[32px]'
+const ICON = '[&>span]:h-[16px] [&>span]:w-[16px]'
+
+const changes = useChangesStore()
+const detail = useDetailStore()
+const projects = useProjectsStore()
+const settings = useSettingsStore()
+const view = useViewStore()
+
+const page = useTemplateRef<HTMLElement>('page')
+const scroller = useTemplateRef<HTMLElement>('scroller')
+
+const screen = computed<Screen>(() => {
+  const failure = changes.blockingError?.kind
+  if (projects.loaded && !projects.hasProject)
+    return 'no-project'
+  if (changes.firstLoadPending)
+    return 'loading'
+  if (failure === 'not-openspec-project')
+    return 'not-openspec'
+  if (detail.isOpen)
+    return 'change'
+  if (failure === 'call-failed')
+    return 'load-failed'
+  return changes.cliUnavailable ? 'cli-unavailable' : 'no-active'
+})
+
+const closable = computed(() => detail.isParked && changes.activeCount === 0)
+
+const outdated = computed(() => {
+  if (detail.staleWarning) {
+    return {
+      label: 'Not refreshed',
+      reason: 'The last refresh did not complete. Showing the content loaded earlier.',
+    }
+  }
+  if (!changes.live) {
+    return {
+      label: 'Not live',
+      reason: 'specrun is not receiving file changes for this project, so this page does not update on its own.',
+    }
+  }
+  return null
+})
+const refreshingFor = shallowRef<typeof outdated.value>(null)
+const notice = computed(() => refreshingFor.value ?? outdated.value)
+
+async function refresh(): Promise<void> {
+  refreshingFor.value = outdated.value
+  void changes.checkLive()
+  try {
+    await changes.load()
+    await detail.refresh()
+  }
+  finally {
+    refreshingFor.value = null
+  }
+}
+
+const fade = useContentFade(scroller, () => ({ identity: detail.openCount, content: detail.currentTab ?? '' }))
+
+const returnTo = detail.rememberedScroll()
+let rendersLeft = returnTo ? detail.currentArtifact?.files.length ?? 0 : 0
+
+function onRendered(): void {
+  if (rendersLeft === 0)
+    return
+  rendersLeft--
+  if (scroller.value)
+    scroller.value.scrollTop = returnTo
+}
+
+onBeforeUnmount(() => {
+  if (scroller.value)
+    detail.rememberScroll(scroller.value.scrollTop)
+})
+
+useFocusFallback(page, [screen, closable, () => notice.value === null, () => detail.error, () => detail.currentChange === null, () => changes.activeCount + changes.parkedCount > 1])
+
+function scrollsItself(target: EventTarget | null): boolean {
+  if (!(target instanceof Element) || !page.value?.contains(target))
+    return false
+  for (let el: Element | null = target; el && el !== page.value && el !== scroller.value; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el)
+    if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight && !el.matches('[role="tablist"]'))
+      return true
+  }
+  return false
+}
+
+function handleKey(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    if (screen.value !== 'change' || !closable.value)
+      return
+    event.preventDefault()
+    detail.close()
+    return
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')
+    return
+  if (!scroller.value || scrollsItself(event.target))
+    return
+  event.preventDefault()
+  scroller.value.scrollTop += event.key === 'ArrowDown' ? SCROLL_STEP_PX : -SCROLL_STEP_PX
+}
+
+defineExpose({ handleKey })
+</script>
+
+<template>
+  <main ref="page" class="relative h-full flex flex-col rounded-lg bg-panel outline-none" tabindex="-1">
+    <div
+      v-if="changes.cliUnavailable && screen !== 'no-project'"
+      class="mx-[16px] mt-[14px] flex shrink-0 items-start gap-[12px] border border-error/40 rounded bg-error/10 px-[16px] py-[12px]"
+    >
+      <span class="i-lucide-unplug mt-[4px] h-[16px] w-[16px] shrink-0 text-error" aria-hidden="true" />
+      <div class="min-w-0">
+        <p class="text-ui-base text-text">
+          openspec CLI not available
+        </p>
+        <p class="mt-[2px] text-pretty text-ui-sm text-text-2">
+          specrun could not run the openspec command. Point it at the executable in settings, or install
+          openspec if it is missing.
+        </p>
+        <p
+          v-if="changes.blockingError?.detail"
+          class="mt-[6px] truncate text-ui-sm text-text-3 font-mono"
+          :title="changes.blockingError.detail"
+        >
+          {{ changes.blockingError.detail }}
+        </p>
+        <button type="button" class="btn-sm mt-[12px]" @click="settings.open('connection')">
+          <span class="i-lucide-settings h-[16px] w-[16px]" aria-hidden="true" />
+          Open settings
+        </button>
+      </div>
+    </div>
+
+    <template v-if="screen === 'change'">
+      <header class="flex shrink-0 items-center gap-[12px] px-[16px] py-[14px]" data-tauri-drag-region>
+        <button v-if="closable" type="button" class="icon-btn" aria-label="Close" title="Close (Esc)" @click="detail.close()">
+          <span class="i-lucide-x h-[16px] w-[16px]" aria-hidden="true" />
+        </button>
+        <ChangeSwitcher class="shrink-[999]" />
+        <ArtifactTabs
+          v-if="detail.artifacts.length"
+          class="ml-[4px] !flex-initial"
+          :items="detail.artifacts"
+          :current="detail.currentTab"
+          id-prefix=""
+          @select="detail.selectTab($event)"
+        />
+        <div class="flex-1 self-stretch" data-tauri-drag-region />
+
+        <RefreshNotice v-if="notice" :label="notice.label" :reason="notice.reason" :busy="refreshingFor !== null" @refresh="refresh()" />
+        <CheckAllButton v-if="detail.tasksEditable" />
+        <CopyNameButton :key="detail.openCount" :name="detail.changeName ?? ''" :class="ICON" />
+        <ParkButton v-if="detail.currentChange" :change="detail.currentChange" :class="ICON" />
+        <button
+          type="button"
+          class="icon-btn"
+          :class="view.detailsCollapsed
+            ? 'w-auto gap-[7px] px-[14px] text-ui-sm font-medium max-[960px]:w-[32px] max-[960px]:px-0'
+            : 'bg-control-hover text-bright'"
+          aria-label="Details"
+          :aria-expanded="!view.detailsCollapsed"
+          :title="view.detailsCollapsed ? 'Show details' : 'Hide details'"
+          @click="view.toggleDetails()"
+        >
+          <span
+            class="h-[16px] w-[16px]"
+            :class="view.detailsCollapsed ? 'i-lucide-panel-right-open' : 'i-lucide-panel-right-close'"
+            aria-hidden="true"
+          />
+          <span v-if="view.detailsCollapsed" class="max-[960px]:hidden">Details</span>
+        </button>
+      </header>
+
+      <div class="min-h-0 flex flex-1 overflow-hidden rounded-b-lg">
+        <div
+          ref="scroller"
+          class="min-w-0 flex-1 overflow-y-auto [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]"
+          :class="fade"
+        >
+          <div class="pb-[30vh] pt-[20px]" :class="COLUMN">
+            <ArtifactBody @rendered="onRendered()" />
+          </div>
+        </div>
+        <ChangeDetails v-if="view.detailsVisible" class="mb-[12px] mr-[12px] mt-[4px]" />
+      </div>
+    </template>
+
+    <div v-else-if="screen === 'loading'" class="pt-[84px]" :class="view.detailsCollapsed ? '' : 'pr-[332px] max-[1180px]:pr-[282px]'">
+      <div :class="COLUMN">
+        <ArtifactSkeleton />
+      </div>
+    </div>
+
+    <div v-else-if="screen !== 'cli-unavailable'" class="min-h-0 flex flex-1 overflow-y-auto py-[44px] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]">
+      <NoActiveChanges v-if="screen === 'no-active'" class="m-auto" />
+
+      <StateNotice
+        v-else-if="screen === 'no-project'"
+        class="m-auto"
+        icon="i-lucide-folder-plus"
+        title="No project yet"
+        body="Add a folder that contains an openspec/ directory and its changes show up here."
+      >
+        <button type="button" class="btn" :disabled="projects.picking" @click="projects.startAdd()">
+          <span class="i-lucide-plus h-[16px] w-[16px]" aria-hidden="true" />
+          Add project
+        </button>
+      </StateNotice>
+
+      <StateNotice
+        v-else-if="screen === 'not-openspec'"
+        class="m-auto"
+        icon="i-lucide-folder-x"
+        title="Not an OpenSpec project"
+        body="specrun found no openspec/ directory at this path. The folder may have moved — switch to another project, or remove this one from the list."
+        :detail="changes.targetPath"
+      />
+
+      <StateNotice
+        v-else
+        class="m-auto"
+        icon="i-lucide-file-warning"
+        tone="error"
+        title="Could not load changes"
+        body="The request did not complete, so this list may be missing. This is usually temporary."
+        :detail="changes.blockingError?.detail"
+      >
+        <button type="button" class="btn" :aria-disabled="changes.busy" @click="changes.busy || changes.load()">
+          Try again
+        </button>
+      </StateNotice>
+    </div>
+
+    <RefreshNotice
+      v-if="screen === 'no-active' && notice"
+      class="absolute right-[16px] top-[14px]"
+      :label="notice.label"
+      :reason="notice.reason"
+      :busy="refreshingFor !== null"
+      @refresh="refresh()"
+    />
+  </main>
+</template>

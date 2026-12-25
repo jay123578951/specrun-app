@@ -26,7 +26,6 @@ onUnmounted(() => {
   specs.reset()
 })
 
-/** 與 ChangeList 同一套分層：無專案是「還沒開始」，排在所有錯誤分支之前 */
 const noProject = computed(() => projects.loaded && !projects.hasProject)
 const showSkeleton = computed(() => specs.firstLoadPending && !noProject.value)
 const notOpenSpecProject = computed(() => specs.listError?.kind === 'not-openspec-project')
@@ -36,7 +35,6 @@ const isEmpty = computed(() => !specs.listError && specs.count === 0)
 const showCount = computed(() => !showSkeleton.value && !specs.listError)
 
 function toggle(id: string): void {
-  // 點當前列＝收合，點其他列＝面板原地換內容（與 ChangeRow 同一套語意）
   if (specs.openId === id)
     specs.close()
   else

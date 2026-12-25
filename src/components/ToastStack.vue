@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import type { Toast } from '../stores/changes'
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useChangesStore } from '../stores/changes'
+import { useSettingsStore } from '../stores/settings'
+import { useViewStore } from '../stores/view'
 import ToastDetails from './ToastDetails.vue'
 
 const store = useChangesStore()
+const settings = useSettingsStore()
+const view = useViewStore()
+const besideDetails = computed(() => view.detailsVisible && !settings.isOpen)
 const opened = shallowRef<Toast>()
 
 const stack = ref<HTMLElement>()
@@ -49,10 +54,12 @@ watch(() => store.toasts.map(toast => toast.id), (ids, previous) => {
 <template>
   <Teleport to="body">
     <!-- 左右界是主區：側欄寬 224px 與右邊距 8px 跟 App.vue 一致，改的時候一起改。
+         右欄看得到時再讓開它：寬 320px（1180px 以下 270px）加右側留白 12px，跟 ChangeDetails.vue、ChangesPage.vue 一致。
          用 pointerover 而非 pointerenter：版面移動讓另一則滑到靜止的指標下時，容器未必算離開過 -->
     <div
       ref="stack"
-      class="z-toast pointer-events-none fixed bottom-[28px] left-[224px] right-[8px] flex flex-col items-center gap-[8px] px-[24px]"
+      class="z-toast pointer-events-none fixed bottom-[28px] left-[224px] flex flex-col items-center gap-[8px] px-[24px]"
+      :class="besideDetails ? 'right-[340px] max-[1180px]:right-[290px]' : 'right-[8px]'"
       data-test="toast-stack"
       @pointerover="setHovered(true)"
       @pointerleave="setHovered(false)"

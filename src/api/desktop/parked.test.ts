@@ -127,6 +127,7 @@ describe('desktop/parked', () => {
         totalTasks: 2,
         status: 'in-progress',
         parkedAt: Date.parse('2026-01-02T03:04:05.000Z'),
+        currentSection: 'Tasks',
         summary: 'Because it hurts.',
         createdAt: 1_700_000_000_000,
       }])
@@ -172,6 +173,13 @@ describe('desktop/parked', () => {
         reason: 'not-git-repo',
         items: [],
       })
+    })
+
+    it('git worktree（`.git` 是檔案）：park 關掉，原因是 git-worktree', async () => {
+      const shell = makeShell({ dirs: [REPO], files: { [GIT]: 'gitdir: /elsewhere\n' } })
+      const { listParked } = await load(shell, makeProjects(REPO))
+
+      expect(await listParked()).toEqual({ ok: true, parkAvailable: false, reason: 'git-worktree', items: [] })
     })
 
     it('parked 目錄還不存在：空清單，不是錯誤', async () => {

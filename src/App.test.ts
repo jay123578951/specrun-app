@@ -6,8 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import ArchivedPanel from './components/ArchivedPanel.vue'
 import ArchivedView from './components/ArchivedView.vue'
-import ArtifactPanel from './components/ArtifactPanel.vue'
-import ChangeList from './components/ChangeList.vue'
+import ChangesPage from './components/ChangesPage.vue'
 import RoadmapPanel from './components/RoadmapPanel.vue'
 import RoadmapView from './components/RoadmapView.vue'
 import SpecPanel from './components/SpecPanel.vue'
@@ -15,7 +14,9 @@ import SpecsView from './components/SpecsView.vue'
 import { useArchivedStore } from './stores/archived'
 import { useChangesStore } from './stores/changes'
 import { useDetailStore } from './stores/detail'
+import { useProjectsStore } from './stores/projects'
 import { useRoadmapStore } from './stores/roadmap'
+import { useSettingsStore } from './stores/settings'
 import { useSpecsStore } from './stores/specs'
 import { useViewStore } from './stores/view'
 import { classesIn, generate, resolve } from './styles/uno-styles'
@@ -32,6 +33,7 @@ import { classesIn, generate, resolve } from './styles/uno-styles'
 
 const gateway = vi.hoisted(() => ({
   subscribeToChanges: vi.fn(() => () => {}),
+  getDiagnostics: vi.fn(),
   listProjects: vi.fn(),
   listChanges: vi.fn(),
   listParked: vi.fn(),
@@ -44,6 +46,7 @@ const gateway = vi.hoisted(() => ({
   getArchivedDetail: vi.fn(),
   parkChange: vi.fn(),
   unparkChange: vi.fn(),
+  switchProject: vi.fn(),
   checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
 }))
 
@@ -67,6 +70,8 @@ function item(file: string, group: RoadmapSummary['group'], overrides: Partial<R
   }
 }
 
+let app: ReturnType<typeof mount>
+
 async function mountOnRoadmap(items: RoadmapSummary[]) {
   gateway.listProjects.mockResolvedValue({ ok: true, snapshot: { projects: [], currentPath: null, badgesIncluded: true } })
   gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '', changes: [] })
@@ -81,9 +86,9 @@ async function mountOnRoadmap(items: RoadmapSummary[]) {
   })
 
   useViewStore().currentView = 'roadmap'
-  const wrapper = mount(App, { attachTo: document.body })
+  app = mount(App, { attachTo: document.body })
   await flushPromises()
-  return wrapper
+  return app
 }
 
 describe('app.vue：Roadmap 頁槽位與鍵盤分派', () => {
@@ -94,12 +99,13 @@ describe('app.vue：Roadmap 頁槽位與鍵盤分派', () => {
     // watcher 會真的呼叫到它，不 stub 會變成未處理的 rejection 污染其他測試
     Element.prototype.scrollIntoView = vi.fn()
   })
+  afterEach(() => app.unmount())
 
   it('view.currentView 為 roadmap 時渲染 RoadmapView，不渲染其他三頁', async () => {
     const wrapper = await mountOnRoadmap([item('a.md', 'other')])
 
     expect(wrapper.findComponent({ name: 'RoadmapView' }).exists()).toBe(true)
-    expect(wrapper.findComponent({ name: 'ChangeList' }).exists()).toBe(false)
+    expect(wrapper.findComponent(ChangesPage).exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'SpecsView' }).exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'ArchivedView' }).exists()).toBe(false)
   })
@@ -159,6 +165,7 @@ describe('app.vue：變動通知與 Roadmap 重讀', () => {
     vi.clearAllMocks()
     Element.prototype.scrollIntoView = vi.fn()
   })
+  afterEach(() => app.unmount())
 
   function lastNotify(): () => Promise<void> {
     const calls = gateway.subscribeToChanges.mock.calls as unknown as Array<[() => Promise<void>]>
@@ -179,7 +186,7 @@ describe('app.vue：變動通知與 Roadmap 重讀', () => {
     gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '', changes: [] })
     gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
     useViewStore().currentView = 'changes'
-    mount(App, { attachTo: document.body })
+    app = mount(App, { attachTo: document.body })
     await flushPromises()
 
     await lastNotify()()
@@ -188,7 +195,7 @@ describe('app.vue：變動通知與 Roadmap 重讀', () => {
   })
 })
 
-describe('app.vue：清單與詳情並排', () => {
+describe('app.vue：三頁的清單與詳情並排', () => {
   let wrapper: ReturnType<typeof mount>
 
   beforeEach(async () => {
@@ -212,7 +219,6 @@ describe('app.vue：清單與詳情並排', () => {
   afterEach(() => wrapper.unmount())
 
   const pages = [
-    { view: 'changes', list: ChangeList, panel: ArtifactPanel, open: () => void useDetailStore().show('a') },
     { view: 'specs', list: SpecsView, panel: SpecPanel, open: () => void useSpecsStore().open('a') },
     { view: 'archived', list: ArchivedView, panel: ArchivedPanel, open: () => void useArchivedStore().open('a') },
     { view: 'roadmap', list: RoadmapView, panel: RoadmapPanel, open: () => useRoadmapStore().openFile('a.md') },
@@ -223,6 +229,16 @@ describe('app.vue：清單與詳情並排', () => {
   const listBox = () => pane().parentElement!
   // @vue/test-utils 預設把 <Transition> 換成 <transition-stub> 元素，真實 DOM 沒有這一層
   const detailPane = () => stage().querySelector<HTMLElement>(':scope > transition-stub > section')
+
+  it('changes 頁一塊佔滿主區，切到別頁時面板的位置與大小不變', async () => {
+    expect(wrapper.findComponent(ChangesPage).exists()).toBe(true)
+    expect([...stage().children]).toEqual([pane()])
+    const style = await styles()
+    expect(style(pane()).flex).toBe('1 1 0%')
+    expect(style(pane()).height).toBe('100%')
+    expect(style(pane())['background-color']).toContain('var(--sr-panel)')
+    expect(style(pane())['border-radius']).toBe('var(--radius-lg)')
+  })
 
   async function goTo(page: (typeof pages)[number]) {
     useViewStore().show(page.view)
@@ -248,7 +264,7 @@ describe('app.vue：清單與詳情並排', () => {
     expect(style.overflow).toBe('clip')
   })
 
-  it('沒有詳情時四頁的清單都佔滿主區，切頁不換外層元素', async () => {
+  it('沒有詳情時三頁的清單都佔滿主區，切頁不換外層元素', async () => {
     const boxes = new Set<Element>()
     for (const page of pages) {
       await goTo(page)
@@ -292,6 +308,7 @@ describe('app.vue：清單與詳情並排', () => {
   })
 
   it('清單的寬度有補間，減少動態效果時立即到位', async () => {
+    await goTo(pages[0])
     const css = await generate(classesIn(document.body))
     const style = resolve(css.replace(/@media[^{]*\{[\s\S]*?\n\}/g, ''), listBox())
     expect(style['transition-property']).toBe('width')
@@ -299,15 +316,14 @@ describe('app.vue：清單與詳情並排', () => {
     expect(listBox().className).toContain('motion-reduce:transition-none')
   })
 
-  describe('changes 頁的開合與切換', () => {
-    const change = (name: string) => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, lastModified: 1, createdAt: null, summary: '' })
+  describe('打開的那一筆在清單上看不看得到', () => {
+    const archivedItem = (dir: string) => ({ dir, name: dir, archivedAt: null, completedTasks: 1, totalTasks: 2, status: 'in-progress' as const })
     const rows = () => [...stage().querySelectorAll<HTMLElement>('main article')]
     const scroller = () => pane().lastElementChild as HTMLElement
-    const detail = () => useDetailStore()
 
     beforeEach(async () => {
-      useChangesStore().changes = ['a', 'b', 'c'].map(change)
-      await flushPromises()
+      gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: ['a', 'b', 'c'].map(archivedItem) })
+      await goTo(pages[1])
       vi.mocked(Element.prototype.scrollIntoView).mockClear()
     })
 
@@ -316,192 +332,12 @@ describe('app.vue：清單與詳情並排', () => {
       row.getBoundingClientRect = () => ({ top, bottom: top + 60 }) as DOMRect
     }
 
-    it('點一筆打開、再點同一筆收合、點另一筆原地換', async () => {
-      rows()[0]!.click()
-      await flushPromises()
-      const section = detailPane()
-      expect(detail().changeName).toBe('a')
-
-      rows()[1]!.click()
-      await flushPromises()
-      expect(detail().changeName).toBe('b')
-      expect(detailPane()).toBe(section)
-
-      rows()[1]!.click()
-      await flushPromises()
-      expect(detail().isOpen).toBe(false)
-      expect(detailPane()).toBeNull()
-    })
-
-    it('↑↓ 依清單順序切換並捲進視野，到頭就停', async () => {
-      rows()[0]!.click()
-      await flushPromises()
-      vi.mocked(Element.prototype.scrollIntoView).mockClear()
-
-      await press('ArrowDown')
-      expect(detail().changeName).toBe('b')
-      expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toEqual([rows()[1]])
-      await press('ArrowUp')
-      await press('ArrowUp')
-      expect(detail().changeName).toBe('a')
-    })
-
-    describe('↑↓ 跨 Active 與 Parked', () => {
-      const parkedChange = (name: string) => {
-        const { lastModified, ...rest } = change(name)
-        return { ...rest, parkedAt: lastModified }
-      }
-      const opened = () => [detail().changeName, detail().isParked]
-      const rowNames = (root: ParentNode = pane()) => [...root.querySelectorAll<HTMLElement>('article h3')].map(name => name.title)
-
-      async function loadLists(active: string[], parked: string[]) {
-        serveLists(active, parked)
-        await useChangesStore().load()
-        await flushPromises()
-      }
-
-      function serveLists(active: string[], parked: string[]) {
-        gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: active.map(change) })
-        gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: parked.map(parkedChange) })
-      }
-
-      beforeEach(async () => {
-        gateway.getParkedDetail.mockImplementation(async (name: string) => ({
-          ok: true,
-          detail: { name, artifacts: [{ id: 'tasks', missing: false, files: [{ path: 'tasks.md', content: '- [ ] 1.1 x' }] }] },
-        }))
-        await loadLists(['a', 'b'], ['p', 'q'])
-      })
-
-      it('active 最後一筆按 ↓ 進到 parked 第一筆的唯讀詳情，按 ↑ 回到 active 最後一筆', async () => {
-        rows()[1]!.click()
-        await flushPromises()
-        const section = detailPane()
-        vi.mocked(Element.prototype.scrollIntoView).mockClear()
-
-        await press('ArrowDown')
-        expect(opened()).toEqual(['p', true])
-        expect(detailPane()).toBe(section)
-        expect(gateway.getParkedDetail).toHaveBeenCalledWith('p')
-        expect(gateway.getChangeDetail).not.toHaveBeenCalledWith('p')
-        expect(section!.textContent).toContain('Parked, read-only')
-        await vi.waitFor(() => expect(section!.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true))
-        expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(rows()[2])
-
-        await press('ArrowUp')
-        expect(opened()).toEqual(['b', false])
-        expect(section!.textContent).not.toContain('Parked, read-only')
-      })
-
-      it('在 parked 內上下移動，最後一筆再按 ↓ 不動也不收合', async () => {
-        rows()[2]!.click()
-        await flushPromises()
-
-        await press('ArrowDown')
-        expect(opened()).toEqual(['q', true])
-        await press('ArrowDown')
-        expect(opened()).toEqual(['q', true])
-        expect(detailPane()).not.toBeNull()
-        await press('ArrowUp')
-        expect(opened()).toEqual(['p', true])
-      })
-
-      it.each([
-        { action: 'unpark', name: 'q', key: 'ArrowDown', order: ['q', 'a', 'b', 'c', 'p'], expected: 'a' },
-        { action: 'unpark', name: 'q', key: 'ArrowUp', order: ['q', 'a', 'b', 'c', 'p'], expected: 'q' },
-        { action: 'park', name: 'b', key: 'ArrowDown', order: ['a', 'c', 'b', 'p', 'q'], expected: 'p' },
-        { action: 'park', name: 'b', key: 'ArrowUp', order: ['a', 'c', 'b', 'p', 'q'], expected: 'c' },
-      ] as const)('開著的 $name 正在 $action、還沒完成時按 $key，從它的新位置起算換到 $expected', async ({ action, name, key, order, expected }) => {
-        await loadLists(['a', 'b', 'c'], ['p', 'q'])
-        void detail().show(name, action === 'unpark')
-        await flushPromises()
-        gateway[`${action}Change`].mockReturnValue(new Promise(() => {}))
-        void useChangesStore()[action](name)
-        await flushPromises()
-        expect(rowNames()).toEqual(order)
-        expect(opened()).toEqual([name, action === 'unpark'])
-
-        await press(key)
-        expect(detail().changeName).toBe(expected)
-        expect(detailPane()).not.toBeNull()
-      })
-
-      const selected = () => rows().map(row => row.getAttribute('aria-current') === 'true')
-
-      it('active 與 parked 同名：只有開著的那一筆選中，點另一筆換過去而不收合', async () => {
-        gateway.getChangeDetail.mockImplementation(gateway.getParkedDetail.getMockImplementation()!)
-        await loadLists(['a'], ['a'])
-        rows()[0]!.click()
-        await flushPromises()
-        const section = detailPane()!
-        expect(selected()).toEqual([true, false])
-        const scroll = section.querySelector('h2')!.closest<HTMLElement>('.overflow-y-auto')!
-        scroll.scrollTop = 50
-        vi.mocked(Element.prototype.scrollIntoView).mockClear()
-
-        rows()[1]!.click()
-        await flushPromises()
-        expect(opened()).toEqual(['a', true])
-        expect(detailPane()).toBe(section)
-        expect(section.textContent).toContain('Parked, read-only')
-        expect(selected()).toEqual([false, true])
-        expect(scroll.scrollTop).toBe(0)
-        expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(rows()[1])
-
-        rows()[0]!.click()
-        await flushPromises()
-        expect(opened()).toEqual(['a', false])
-        expect(selected()).toEqual([true, false])
-      })
-
-      it.each([
-        { action: 'park', name: 'b', from: false, index: 1 },
-        { action: 'unpark', name: 'q', from: true, index: 0 },
-      ] as const)('開著的 $name 正在 $action：新位置維持選中，點它換成新那一組的那一筆，再點才收合', async ({ action, name, from, index }) => {
-        void detail().show(name, from)
-        await flushPromises()
-        gateway[`${action}Change`].mockReturnValue(new Promise(() => {}))
-        void useChangesStore()[action](name)
-        await flushPromises()
-        expect(selected()).toEqual([0, 1, 2, 3].map(i => i === index))
-
-        rows()[index]!.click()
-        await flushPromises()
-        expect(opened()).toEqual([name, !from])
-        expect(selected()).toEqual([0, 1, 2, 3].map(i => i === index))
-
-        rows()[index]!.click()
-        await flushPromises()
-        expect(detail().isOpen).toBe(false)
-      })
-
-      it('開著的 parked 項目 restore 完成後詳情關閉，清單恢復全寬，那一筆在 Active', async () => {
-        rows()[2]!.click()
-        await flushPromises()
-        expect(opened()).toEqual(['p', true])
-        expect(pane().dataset.narrow).toBe('')
-        expect((await styles())(listBox()).width).not.toBe('100%')
-
-        gateway.unparkChange.mockResolvedValue({ ok: true })
-        serveLists(['p', 'a', 'b'], ['q'])
-        await useChangesStore().unpark('p')
-        await flushPromises()
-
-        expect(detailPane()).toBeNull()
-        expect(pane().dataset.narrow).toBeUndefined()
-        expect((await styles())(listBox()).width).toBe('100%')
-        const [active, parked] = [...pane().querySelectorAll('section')]
-        expect(rowNames(active)).toEqual(['p', 'a', 'b'])
-        expect(rowNames(parked)).toEqual(['q'])
-      })
-    })
-
     it('打開一筆只露出一半的項目不捲動清單，收合後捲動位置不變', async () => {
       scroller().scrollTop = 120
       visibleAt(rows()[2]!, 80)
       rows()[2]!.click()
       await flushPromises()
-      expect(detail().changeName).toBe('c')
+      expect(useArchivedStore().openDir).toBe('c')
       expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
 
       await press('Escape')
@@ -510,14 +346,14 @@ describe('app.vue：清單與詳情並排', () => {
 
     it('打開的項目在捲動範圍外時捲進視野', async () => {
       visibleAt(rows()[2]!, 400)
-      void detail().show('c')
+      void useArchivedStore().open('c')
       await flushPromises()
       expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toEqual([rows()[2]])
     })
   })
 })
 
-describe('app.vue：清單的 Refresh、收合鈕、鍵盤與開合過場（四頁接線）', () => {
+describe('app.vue：清單的 Refresh、收合鈕、鍵盤與開合過場（三頁接線）', () => {
   let wrapper: ReturnType<typeof mount>
   let version: string
 
@@ -534,7 +370,6 @@ describe('app.vue：清單的 Refresh、收合鈕、鍵盤與開合過場（四�
   }
 
   const contents = [
-    { view: 'changes', read: gateway.getChangeDetail, answer: artifactsOf },
     { view: 'specs', read: gateway.getSpecContent, answer: (content: string) => ({ ok: true, id: 'a', content }) },
     { view: 'archived', read: gateway.getArchivedDetail, answer: artifactsOf },
     { view: 'roadmap', read: null, answer: null },
@@ -675,6 +510,431 @@ describe('app.vue：清單的 Refresh、收合鈕、鍵盤與開合過場（四�
   })
 })
 
+describe('app.vue：Changes 頁接著看同一筆', () => {
+  let wrapper: ReturnType<typeof mount>
+  const change = (name: string) => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, lastModified: 1, createdAt: null, summary: '' })
+
+  beforeEach(async () => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    Element.prototype.scrollIntoView = vi.fn()
+    gateway.subscribeToChanges.mockReturnValue(() => {})
+    gateway.listProjects.mockResolvedValue({ ok: true, snapshot: { projects: [{ path: '/p', name: 'p', current: true, temporary: false, badge: null }], currentPath: '/p', badgesIncluded: true } })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: ['a', 'b'].map(change) })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '/p', specs: [{ id: 's', requirementCount: 1 }] })
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [] })
+    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    gateway.getChangeDetail.mockReturnValue(new Promise(() => {}))
+    gateway.getSpecContent.mockReturnValue(new Promise(() => {}))
+    document.body.replaceChildren()
+    wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+  })
+  afterEach(() => wrapper.unmount())
+
+  it('啟動後打開第一筆，它的內容最先取得，而且只取一次', () => {
+    expect([useDetailStore().changeName, useDetailStore().isParked]).toEqual(['a', false])
+    expect(gateway.getChangeDetail.mock.calls).toEqual([['a']])
+  })
+
+  it('記著 Changes 的那一筆時，在 Specs 點開只露出一半的項目，清單仍不捲動', async () => {
+    useViewStore().show('specs')
+    await flushPromises()
+    vi.mocked(Element.prototype.scrollIntoView).mockClear()
+    const row = document.querySelector<HTMLElement>('main article, main [role="button"]')!
+    const list = document.querySelector('main')!.lastElementChild!
+    list.getBoundingClientRect = () => ({ top: 0, bottom: 100 }) as DOMRect
+    row.getBoundingClientRect = () => ({ top: 80, bottom: 140 }) as DOMRect
+    row.click()
+    await flushPromises()
+    expect(useSpecsStore().openId).toBe('s')
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+  })
+})
+
+describe('app.vue：Changes 頁的鍵盤、捲動位置與切回視窗', () => {
+  let wrapper: ReturnType<typeof mount>
+  const change = (name: string) => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, lastModified: 1, createdAt: null, summary: '' })
+  const parkedChange = (name: string) => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, parkedAt: 1, currentSection: null, createdAt: null, summary: '' })
+  const answer = (content: string) => ({ ok: true, detail: { name: 'a', artifacts: ['proposal', 'design'].map(id => ({ id, missing: false, files: [{ path: `${id}.md`, content }] })) } })
+
+  function serve(active: string[], parked: string[] = []) {
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: active.map(change) })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: parked.map(parkedChange) })
+  }
+
+  async function settle() {
+    await flushPromises()
+    await new Promise(resolve => setImmediate(resolve))
+    await flushPromises()
+  }
+
+  async function start(active: string[], parked: string[] = []) {
+    serve(active, parked)
+    wrapper = mount(App, { attachTo: document.body })
+    await settle()
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-25T10:00:00'))
+    Element.prototype.scrollIntoView = vi.fn()
+    gateway.subscribeToChanges.mockReturnValue(() => {})
+    gateway.checkAppUpdate.mockResolvedValue({ status: 'current' })
+    gateway.getDiagnostics.mockResolvedValue({ projectPath: '/p', watching: true })
+    gateway.listProjects.mockResolvedValue({ ok: true, snapshot: { projects: [{ path: '/p', name: 'p', current: true, temporary: false, badge: null }], currentPath: '/p', badgesIncluded: true } })
+    gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '/p', specs: [] })
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [] })
+    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    gateway.getChangeDetail.mockResolvedValue(answer('內文'))
+    gateway.getParkedDetail.mockResolvedValue(answer('停放的內文'))
+    document.body.replaceChildren()
+  })
+  afterEach(() => {
+    wrapper.unmount()
+    vi.useRealTimers()
+  })
+
+  const scroller = () => document.querySelector<HTMLElement>('main .md-body')!.closest<HTMLElement>('.overflow-y-auto')!
+  const shown = () => [useDetailStore().changeName, useDetailStore().isParked]
+
+  async function press(key: string, target: EventTarget = window) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    target.dispatchEvent(event)
+    await flushPromises()
+    return event.defaultPrevented
+  }
+
+  async function focusWindow() {
+    window.dispatchEvent(new Event('focus'))
+    await settle()
+  }
+
+  it('↑↓ 捲動內容，不換到另一筆', async () => {
+    await start(['a', 'b'])
+    await press('ArrowDown')
+    await press('ArrowDown')
+    expect(scroller().scrollTop).toBe(160)
+    await press('ArrowUp')
+    expect(scroller().scrollTop).toBe(80)
+    expect(shown()).toEqual(['a', false])
+  })
+
+  it('選單展開時 ↑↓ 不捲內容、Esc 只收起選單', async () => {
+    await start([], ['p', 'q'])
+    void useDetailStore().show('p', true)
+    await settle()
+    const trigger = document.querySelector<HTMLElement>('header [aria-expanded][aria-controls]')!
+    trigger.click()
+    await flushPromises()
+
+    await press('ArrowDown', trigger)
+    expect(scroller().scrollTop).toBe(0)
+    await press('Escape', trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(shown()).toEqual(['p', true])
+  })
+
+  it('焦點在右欄自己會捲的清單時不搶 ↑↓；那份清單沒有東西可捲時照樣捲內容', async () => {
+    await start(['a'])
+    const list = document.createElement('div')
+    list.style.overflowY = 'auto'
+    list.innerHTML = '<button type="button">x</button>'
+    document.querySelector('aside[aria-label="Details"]')!.append(list)
+    const button = list.querySelector('button')!
+    Object.defineProperty(list, 'scrollHeight', { value: 300, configurable: true })
+
+    expect(await press('ArrowDown', button)).toBe(false)
+    expect(scroller().scrollTop).toBe(0)
+
+    Object.defineProperty(list, 'scrollHeight', { value: 0 })
+    await press('ArrowDown', button)
+    expect(scroller().scrollTop).toBe(80)
+  })
+
+  it('沒有進行中、打開著 Parked：Esc 回到 No active changes', async () => {
+    await start([], ['p'])
+    void useDetailStore().show('p', true)
+    await settle()
+    expect(await press('Escape')).toBe(true)
+    expect(shown()).toEqual([null, false])
+    expect(document.querySelector('main')!.textContent).toContain('No active changes')
+  })
+
+  it.each([
+    { title: '看著進行中的', parked: [] as string[], open: ['a', false] as [string, boolean] },
+    { title: '還有進行中的、看著 Parked', parked: ['p'], open: ['p', true] as [string, boolean] },
+  ])('$title：Esc 沒有作用', async ({ parked, open }) => {
+    await start(['a'], parked)
+    void useDetailStore().show(...open)
+    await settle()
+    expect(await press('Escape')).toBe(false)
+    expect(shown()).toEqual(open)
+  })
+
+  it('settings 開著時 ↑↓ 與 Esc 都不作用在 Changes 頁', async () => {
+    await start([], ['p'])
+    void useDetailStore().show('p', true)
+    await settle()
+    useSettingsStore().isOpen = true
+    await press('ArrowDown')
+    await press('Escape')
+    expect(scroller().scrollTop).toBe(0)
+    expect(shown()).toEqual(['p', true])
+  })
+
+  describe('從別頁回來', () => {
+    async function leaveAndReturn(whileAway: () => unknown = () => {}) {
+      useViewStore().show('specs')
+      await settle()
+      await whileAway()
+      await settle()
+      useViewStore().show('changes')
+      await settle()
+    }
+
+    it('同一筆同一個分頁：捲動位置與離開前相同', async () => {
+      await start(['a', 'b'])
+      await useDetailStore().show('b')
+      useDetailStore().selectTab('design')
+      await settle()
+      scroller().scrollTop = 320
+      await leaveAndReturn()
+      expect([useDetailStore().changeName, useDetailStore().currentTab]).toEqual(['b', 'design'])
+      expect(scroller().scrollTop).toBe(320)
+
+      useDetailStore().selectTab('proposal')
+      await settle()
+      expect(scroller().scrollTop).toBe(0)
+    })
+
+    it('離開期間那一筆不見了：新打開的那一筆從最上面開始', async () => {
+      await start(['a', 'b'])
+      scroller().scrollTop = 320
+      await leaveAndReturn(() => {
+        serve(['b'])
+        return useChangesStore().loadSilently()
+      })
+      expect(shown()).toEqual(['b', false])
+      expect(scroller().scrollTop).toBe(0)
+    })
+  })
+
+  const names = () => document.querySelector<HTMLElement>('main header [title]')!.title
+  const switcher = () => document.querySelector<HTMLElement>('main header [aria-expanded][aria-controls]')!
+
+  async function notified() {
+    const [onChange] = gateway.subscribeToChanges.mock.calls[0] as unknown as [() => Promise<void>]
+    await onChange()
+    await settle()
+  }
+
+  it('啟動途中從頭到尾沒有出現過 No active changes，停下來時是第一筆的 proposal', async () => {
+    let flashed = false
+    const observer = new MutationObserver(() => {
+      flashed ||= document.body.textContent!.includes('No active changes')
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    await start(['a', 'b'])
+    observer.disconnect()
+    expect(flashed).toBe(false)
+    expect([names(), useDetailStore().currentTab]).toEqual(['a', 'proposal'])
+  })
+
+  it('別的 change 更新、順序改變：正在看的與捲動位置不變；正在看的被封存才換，從最上面開始', async () => {
+    await start(['a', 'b'])
+    scroller().scrollTop = 200
+    serve(['b', 'a', 'c'])
+    await notified()
+    expect(names()).toBe('a')
+    expect(scroller().scrollTop).toBe(200)
+    expect(switcher().textContent).toContain('3')
+
+    serve(['b', 'c'])
+    await notified()
+    expect(names()).toBe('b')
+    expect(scroller().scrollTop).toBe(0)
+    expect(document.querySelector('main')!.textContent).not.toContain('Could not')
+    expect(useChangesStore().toasts).toEqual([])
+  })
+
+  it('看著 Parked 時出現第一筆進行中的：仍是那一筆 Parked，切換按鈕寫 1 active', async () => {
+    await start([], ['p'])
+    void useDetailStore().show('p', true)
+    await settle()
+    serve(['x'], ['p'])
+    await notified()
+    expect(shown()).toEqual(['p', true])
+    expect(switcher().textContent).toContain('1 active')
+  })
+
+  it('啟動時監看沒接上：建立途中不寫 Not live，1.5 秒後仍沒接上才出現', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    gateway.getDiagnostics.mockResolvedValue({ projectPath: '/p', watching: false })
+    await start(['a'])
+    const header = () => document.querySelector('main header')!.textContent
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(header()).not.toContain('Not live')
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
+    expect(header()).toContain('Not live')
+  })
+
+  it('焦點在輸入框、或按著組合鍵：↑↓ 與 Esc 不作用在 Changes 頁', async () => {
+    await start([], ['p'])
+    void useDetailStore().show('p', true)
+    await settle()
+    const input = document.body.appendChild(document.createElement('input'))
+    expect(await press('ArrowDown', input)).toBe(false)
+    expect(await press('Escape', input)).toBe(false)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', metaKey: true }))
+    expect(scroller().scrollTop).toBe(0)
+    expect(shown()).toEqual(['p', true])
+  })
+
+  it('焦點在橫向捲動的分頁列上：↓ 仍捲內容', async () => {
+    await start(['a'])
+    const tabs = document.querySelector<HTMLElement>('main header [role="tablist"]')!
+    tabs.style.overflowY = 'auto'
+    Object.defineProperty(tabs, 'scrollHeight', { value: 300, configurable: true })
+    await press('ArrowDown', tabs.querySelector('[role="tab"]')!)
+    expect(scroller().scrollTop).toBe(80)
+    expect(shown()).toEqual(['a', false])
+  })
+
+  it('由連結跳到另一筆：打開連結指的那一筆，從最上面開始', async () => {
+    await start(['a', 'b'])
+    scroller().scrollTop = 320
+    useViewStore().show('roadmap')
+    await settle()
+    useViewStore().openOn('changes', 'b')
+    await settle()
+    expect(shown()).toEqual(['b', false])
+    expect(scroller().scrollTop).toBe(0)
+  })
+
+  it('從 Specs 頁點側欄的目前專案：回到 Changes 接著看剛才那一筆', async () => {
+    await start(['a', 'b'])
+    await useDetailStore().show('b')
+    useViewStore().show('specs')
+    await settle()
+    vi.advanceTimersByTime(1)
+    document.querySelector<HTMLElement>('button[data-project-path="/p"]')!.click()
+    await settle()
+    expect(useViewStore().currentView).toBe('changes')
+    expect(names()).toBe('b')
+  })
+
+  describe('切回視窗', () => {
+    it('重新讀取進行中、Parked、正在看的內容與監看狀態；捲動位置不變', async () => {
+      await start(['a'])
+      scroller().scrollTop = 200
+      gateway.getChangeDetail.mockResolvedValue(answer('改過的內文'))
+      serve(['a', 'b'], ['p'])
+      gateway.getDiagnostics.mockClear()
+      await focusWindow()
+
+      expect([useChangesStore().activeCount, useChangesStore().parkedCount]).toEqual([2, 1])
+      expect(document.querySelector('.md-body')!.textContent).toContain('改過的內文')
+      expect(scroller().scrollTop).toBe(200)
+      expect(gateway.getDiagnostics).toHaveBeenCalledTimes(1)
+    })
+
+    it('正在看 Parked 時一起重新讀取它的內容', async () => {
+      await start([], ['p'])
+      void useDetailStore().show('p', true)
+      await settle()
+      gateway.getParkedDetail.mockResolvedValue(answer('改過的停放內文'))
+      await focusWindow()
+      expect(document.querySelector('.md-body')!.textContent).toContain('改過的停放內文')
+    })
+
+    it('正在看的 Parked 已在外面刪除：換到第一筆進行中的', async () => {
+      await start(['a'], ['p'])
+      void useDetailStore().show('p', true)
+      await settle()
+      serve(['a'])
+      await focusWindow()
+      expect(shown()).toEqual(['a', false])
+    })
+
+    it.each([['a'], []])('正在看的 Parked 在外面被 Restore、進行中清單讀取失敗：留在同一筆（其他進行中：%j）', async (...others: string[]) => {
+      await start(others, ['p'])
+      void useDetailStore().show('p', true)
+      await settle()
+      serve(others)
+      gateway.listChanges.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } })
+      gateway.getParkedDetail.mockResolvedValue({ ok: false, error: { kind: 'call-failed', message: 'x' } })
+      await focusWindow()
+      expect(shown()).toEqual(['p', true])
+      expect(document.querySelector('.md-body')!.textContent).toContain('停放的內文')
+
+      serve([...others, 'p'])
+      vi.advanceTimersByTime(3000)
+      await focusWindow()
+      expect(shown()).toEqual(['p', false])
+      expect(document.querySelector('.md-body')!.textContent).toContain('內文')
+    })
+
+    it('3 秒內多次只重讀一次，滿 3 秒後再重讀', async () => {
+      await start(['a'])
+      gateway.listChanges.mockClear()
+      await focusWindow()
+      vi.advanceTimersByTime(1000)
+      await focusWindow()
+      vi.advanceTimersByTime(1999)
+      await focusWindow()
+      expect(gateway.listChanges).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1)
+      await focusWindow()
+      expect(gateway.listChanges).toHaveBeenCalledTimes(2)
+    })
+
+    it('停在 Roadmap 時一併重讀規劃檔，不取正在看的內容', async () => {
+      await start(['a'])
+      useViewStore().show('roadmap')
+      await settle()
+      gateway.listRoadmap.mockClear()
+      gateway.getChangeDetail.mockClear()
+      await focusWindow()
+      expect(gateway.listRoadmap).toHaveBeenCalledTimes(1)
+      expect(gateway.getChangeDetail).not.toHaveBeenCalled()
+    })
+
+    it('重讀失敗：內容留著，沒有提示', async () => {
+      await start(['a'])
+      const failed = { ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } }
+      for (const read of [gateway.listChanges, gateway.listParked, gateway.getChangeDetail])
+        read.mockResolvedValue(failed)
+      gateway.getDiagnostics.mockRejectedValue(new Error('x'))
+      await focusWindow()
+      expect(document.querySelector('.md-body')!.textContent).toContain('內文')
+      expect(useChangesStore().toasts).toEqual([])
+      expect(document.querySelector('header')!.textContent).not.toContain('Not refreshed')
+    })
+
+    it('第一次載入還沒完成時不重讀；卸載後不再重讀', async () => {
+      gateway.listChanges.mockReturnValue(new Promise(() => {}))
+      gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+      wrapper = mount(App, { attachTo: document.body })
+      await settle()
+      await focusWindow()
+      expect(gateway.listChanges).toHaveBeenCalledTimes(1)
+
+      wrapper.unmount()
+      useChangesStore().firstLoadPending = false
+      await focusWindow()
+      expect(gateway.listChanges).toHaveBeenCalledTimes(1)
+      wrapper = mount({ render: () => null })
+    })
+  })
+})
+
 describe('app.vue：拖動視窗的範圍', () => {
   let wrapper: ReturnType<typeof mount>
 
@@ -701,10 +961,20 @@ describe('app.vue：拖動視窗的範圍', () => {
 
   afterEach(() => wrapper.unmount())
 
+  async function openArchived() {
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [{ dir: 'a', name: 'a', archivedAt: null, completedTasks: 1, totalTasks: 2, status: 'in-progress' }] })
+    gateway.getArchivedDetail.mockImplementation(gateway.getChangeDetail.getMockImplementation()!)
+    useViewStore().show('archived')
+    await flushPromises()
+    await useArchivedStore().open('a')
+    await flushPromises()
+  }
+
   const draggable = (el: Element) => el.getAttribute('data-tauri-drag-region') === ''
   const hasOwnText = (el: Element) => [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent!.trim())
 
-  it('頁首、詳情按鈕那一排與品牌列：只負責排版的每一層都能拖，文字與按鈕都不能', () => {
+  it('頁首、詳情按鈕那一排與品牌列：只負責排版的每一層都能拖，文字與按鈕都不能', async () => {
+    await openArchived()
     const [listHeader, detailHeader] = wrapper.findAll('header').map(header => header.element)
     const brand = wrapper.get('aside').element.firstElementChild!
     expect(detailHeader!.querySelectorAll('[role="tab"]')).toHaveLength(2)
@@ -717,7 +987,8 @@ describe('app.vue：拖動視窗的範圍', () => {
     }
   })
 
-  it('面板上緣與兩塊面板之間的留白能拖；清單、詳情內文與側欄清單裡沒有任何拖動範圍', () => {
+  it('面板上緣與兩塊面板之間的留白能拖；清單、詳情內文與側欄清單裡沒有任何拖動範圍', async () => {
+    await openArchived()
     const stage = wrapper.get('aside').element.nextElementSibling!
     expect(draggable(stage)).toBe(true)
     expect(draggable(stage.parentElement!)).toBe(true)
@@ -761,5 +1032,138 @@ describe('app.vue：App 新版檢查', () => {
     await vi.advanceTimersByTimeAsync(24 * HOUR)
 
     expect(gateway.checkAppUpdate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('app.vue：Changes 清單第一次載入完成前點了 Roadmap 的 change 連結', () => {
+  let wrapper: ReturnType<typeof mount>
+  let arrive: (result: unknown) => void
+  const change = (name: string) => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, lastModified: 1, createdAt: null, summary: '' })
+  const loaded = { ok: true, targetPath: '/p', changes: ['a', 'b'].map(change) }
+  const messages = () => useChangesStore().toasts.map(toast => toast.message)
+  const opened = () => [useViewStore().currentView, useDetailStore().changeName]
+
+  beforeEach(async () => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    Element.prototype.scrollIntoView = vi.fn()
+    gateway.subscribeToChanges.mockReturnValue(() => {})
+    gateway.listProjects.mockResolvedValue({ ok: true, snapshot: { projects: [{ path: '/p', name: 'p', current: true, temporary: false, badge: null }], currentPath: '/p', badgesIncluded: true } })
+    gateway.listChanges.mockReturnValue(new Promise(resolve => (arrive = resolve)))
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '/p', specs: [] })
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [] })
+    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    gateway.getChangeDetail.mockReturnValue(new Promise(() => {}))
+    document.body.replaceChildren()
+    useViewStore().currentView = 'roadmap'
+    wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+  })
+  afterEach(() => wrapper.unmount())
+
+  async function click(name: string) {
+    useViewStore().openOn('changes', name)
+    await flushPromises()
+  }
+
+  async function finish(result: unknown = loaded) {
+    arrive(result)
+    await flushPromises()
+  }
+
+  it('載入完成前不提示找不到，載入完成後打開連結指的那一筆', async () => {
+    await click('b')
+    expect(messages()).toEqual([])
+    await finish()
+    expect(opened()).toEqual(['changes', 'b'])
+    expect(messages()).toEqual([])
+  })
+
+  it('載入完成後找不到：照平常打開第一筆，這時才提示一次', async () => {
+    await click('ghost')
+    expect(messages()).toEqual([])
+    await finish()
+    expect(opened()).toEqual(['changes', 'a'])
+    expect(messages()).toEqual(['Could not find "ghost". It may have been moved or removed.'])
+  })
+
+  it('清單讀取失敗：不出現找不到的提示', async () => {
+    await click('b')
+    await finish({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } })
+    expect(opened()).toEqual(['changes', null])
+    expect(messages()).toEqual([])
+  })
+
+  it('載入完成前就切到別頁：放棄開啟且不提示，之後回來打開第一筆', async () => {
+    await click('b')
+    useViewStore().show('specs')
+    await finish()
+    expect(messages()).toEqual([])
+    useViewStore().show('changes')
+    await flushPromises()
+    expect(useDetailStore().changeName).not.toBe('b')
+    expect(messages()).toEqual([])
+  })
+
+  it.each([
+    { title: '新專案沒有同名的', names: ['x', 'y'] },
+    { title: '新專案剛好有同名的', names: ['x', 'b'] },
+  ])('載入完成前就切換專案（$title）：放棄連結目標，打開新專案最近修改的那一筆', async ({ names }) => {
+    await click('b')
+    const arriveOld = arrive
+    const snapshot = { projects: [{ path: '/q', name: 'q', current: true, temporary: false, badge: null }], currentPath: '/q', badgesIncluded: true }
+    gateway.switchProject.mockResolvedValue({ ok: true, snapshot })
+    gateway.listProjects.mockResolvedValue({ ok: true, snapshot })
+
+    gateway.listChanges.mockReturnValue(new Promise(resolve => (arrive = resolve)))
+
+    void useProjectsStore().switchTo('/q')
+    await flushPromises()
+    arriveOld(loaded)
+    await flushPromises()
+    await finish({ ok: true, targetPath: '/q', changes: names.map(change) })
+
+    expect(opened()).toEqual(['changes', 'x'])
+    expect(messages()).toEqual([])
+  })
+
+  async function finishFirstLoadWhileRereading() {
+    const arriveFirst = arrive
+    let arriveReread!: (result: unknown) => void
+    gateway.listChanges.mockReturnValue(new Promise(resolve => (arriveReread = resolve)))
+    const [notify] = gateway.subscribeToChanges.mock.lastCall as unknown as [() => void]
+    notify()
+    await flushPromises()
+    arriveFirst(loaded)
+    await flushPromises()
+    return async (result: unknown) => {
+      arriveReread(result)
+      await flushPromises()
+    }
+  }
+
+  it('第一次載入途中收到變動通知：重讀回來之前不提示找不到，回來後打開連結指的那一筆', async () => {
+    await click('b')
+    const finishReread = await finishFirstLoadWhileRereading()
+    expect(messages()).toEqual([])
+
+    await finishReread(loaded)
+    expect(opened()).toEqual(['changes', 'b'])
+    expect(messages()).toEqual([])
+  })
+
+  it.each([
+    { title: '重讀成功', reread: loaded },
+    { title: '重讀失敗', reread: { ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } } },
+  ])('第一次載入途中收到變動通知（$title）：從頭到尾不顯示 No active changes', async ({ reread }) => {
+    useViewStore().show('changes')
+    await flushPromises()
+    const finishReread = await finishFirstLoadWhileRereading()
+    expect(document.body.textContent).not.toContain('No active changes')
+
+    await finishReread(reread)
+    expect(document.body.textContent).not.toContain('No active changes')
   })
 })

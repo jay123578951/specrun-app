@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import type { ArchivedSummary, ChangeSummary, ParkedSummary, SpecSummary } from '../api'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useArchivedStore } from './archived'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
@@ -8,6 +10,8 @@ import { useSpecsStore } from './specs'
 import { useViewStore } from './view'
 
 const gateway = vi.hoisted(() => ({
+  listChanges: vi.fn(),
+  listParked: vi.fn(),
   getChangeDetail: vi.fn(),
   getParkedDetail: vi.fn(),
   listSpecs: vi.fn(),
@@ -31,7 +35,7 @@ function active(name: string): ChangeSummary {
 }
 
 function parkedItem(name: string): ParkedSummary {
-  return { name, completedTasks: 1, totalTasks: 3, status: 'in-progress', parkedAt: 1, summary: '', createdAt: null }
+  return { name, completedTasks: 1, totalTasks: 3, status: 'in-progress', parkedAt: 1, currentSection: null, summary: '', createdAt: null }
 }
 
 describe('view store：openOn／pendingOpen', () => {
@@ -62,6 +66,7 @@ describe('view store：openOn／pendingOpen', () => {
   })
 
   it('目標是 Changes 的 active change：切頁當下直接開啟，pendingOpen 不留存', () => {
+    useChangesStore().firstLoadPending = false
     useChangesStore().changes = [active('a')]
     const view = useViewStore()
     view.show('specs') // 先離開預設的 changes 頁，換頁動作才會真的發生
@@ -75,6 +80,7 @@ describe('view store：openOn／pendingOpen', () => {
   })
 
   it('目標是 Changes 的 parked change：同樣切頁當下直接開啟', () => {
+    useChangesStore().firstLoadPending = false
     useChangesStore().parked = [parkedItem('b')]
     const view = useViewStore()
     view.show('specs')
@@ -85,15 +91,36 @@ describe('view store：openOn／pendingOpen', () => {
     expect(useDetailStore().isParked).toBe(true)
   })
 
-  it('目標在 Changes 的 active／parked 清單中都找不到：停在清單、不開詳情，並留下 toast', () => {
+  it('目標在 Changes 的 active／parked 清單中都找不到：照平常打開第一筆，並留下 toast', () => {
     const changes = useChangesStore()
+    changes.firstLoadPending = false
+    changes.changes = [active('a'), active('b')]
     const view = useViewStore()
     view.show('specs')
 
     view.openOn('changes', 'ghost')
 
+    expect(useDetailStore().changeName).toBe('a')
+    expect(changes.toasts.map(toast => toast.message)).toEqual(['Could not find "ghost". It may have been moved or removed.'])
+  })
+
+  it.each([
+    { title: '目標不在清單上', parkedItems: [] },
+    { title: '目標在讀得到的 Parked 裡', parkedItems: [parkedItem('ghost')] },
+  ])('清單讀取失敗、$title：放棄開啟，不出現找不到的提示', ({ parkedItems }) => {
+    const changes = useChangesStore()
+    changes.firstLoadPending = false
+    changes.parked = parkedItems
+    changes.blockingError = { kind: 'call-failed', message: 'x' }
+    const view = useViewStore()
+    view.show('specs')
+
+    view.openOn('changes', 'ghost')
+
+    expect(view.currentView).toBe('changes')
+    expect(view.pendingOpen).toBeNull()
     expect(useDetailStore().isOpen).toBe(false)
-    expect(changes.toasts).toHaveLength(1)
+    expect(changes.toasts).toEqual([])
   })
 
   it('openOn(specs, x) 後，Specs 還沒載入完成就切到別頁：pendingOpen 作廢，之後進 Specs 即使 x 存在也不會自動開啟、不會 toast', async () => {
@@ -134,5 +161,166 @@ describe('view store：openOn／pendingOpen', () => {
 
     expect(archivedStore.openDir).toBeNull()
     expect(changes.toasts).toHaveLength(0)
+  })
+})
+
+describe('view store：離開 Changes 再回來', () => {
+  const detailOf = (name: string, content: string) => ({ name, artifacts: ['proposal', 'design'].map(id => ({ id, missing: false, files: [{ path: `${id}.md`, content }] })) })
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.getChangeDetail.mockImplementation(async (name: string) => ({ ok: true, detail: detailOf(name, 'old') }))
+    gateway.getParkedDetail.mockImplementation(async (name: string) => ({ ok: true, detail: detailOf(name, 'old') }))
+  })
+
+  const shown = () => {
+    const { changeName, isParked, currentTab, artifacts } = useDetailStore()
+    return [changeName, isParked, currentTab, artifacts[0]?.files[0]?.content]
+  }
+
+  function serve(names: string[], parkedNames: string[] = []) {
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: names.map(active) })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: parkedNames.map(parkedItem) })
+  }
+
+  async function reading(name: string, isParked = false) {
+    serve(['a', 'b'], ['p'])
+    await useChangesStore().load()
+    await useDetailStore().show(name, isParked)
+    useDetailStore().selectTab('design')
+    await flushPromises()
+    vi.clearAllMocks()
+  }
+
+  async function goTo(view: 'specs' | 'changes') {
+    useViewStore().show(view)
+    await flushPromises()
+  }
+
+  async function notify() {
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await flushPromises()
+  }
+
+  it.each([
+    { name: 'b', isParked: false, read: gateway.getChangeDetail },
+    { name: 'p', isParked: true, read: gateway.getParkedDetail },
+  ])('回來仍是同一筆、同一個分頁，並重新取得一次（$name）', async ({ name, isParked, read }) => {
+    await reading(name, isParked)
+    await goTo('specs')
+    expect(shown()).toEqual([name, isParked, 'design', 'old'])
+    expect(read).not.toHaveBeenCalled()
+
+    read.mockResolvedValue({ ok: true, detail: detailOf(name, 'new') })
+    await goTo('changes')
+    expect(shown()).toEqual([name, isParked, 'design', 'new'])
+    expect(read).toHaveBeenCalledExactlyOnceWith(name)
+  })
+
+  it('離開期間收到變動通知，不重新取得內容；在 Changes 頁收到才會', async () => {
+    await reading('b')
+    await goTo('specs')
+    serve(['b', 'a'])
+    await notify()
+    expect(shown()).toEqual(['b', false, 'design', 'old'])
+    expect(gateway.getChangeDetail).not.toHaveBeenCalled()
+
+    await goTo('changes')
+    gateway.getChangeDetail.mockClear()
+    await notify()
+    expect(gateway.getChangeDetail).toHaveBeenCalledExactlyOnceWith('b')
+  })
+
+  it('離開期間被封存：回來才打開那時候最近改過的那一筆', async () => {
+    await reading('b')
+    serve(['a', 'c'])
+    await goTo('specs')
+    await notify()
+    expect(gateway.getChangeDetail).not.toHaveBeenCalled()
+
+    serve(['c', 'a'])
+    await notify()
+    await goTo('changes')
+    expect(shown().slice(0, 2)).toEqual(['c', false])
+    expect(useDetailStore().error).toBeNull()
+    expect(gateway.getChangeDetail).toHaveBeenCalledExactlyOnceWith('c')
+  })
+
+  it('連結指的那一筆找不到：仍是離開前的那一筆（不是最近改過的），重新取得一次並提示', async () => {
+    await reading('b')
+    await goTo('specs')
+    useViewStore().openOn('changes', 'ghost')
+    await flushPromises()
+    expect(shown()).toEqual(['b', false, 'design', 'old'])
+    expect(gateway.getChangeDetail).toHaveBeenCalledExactlyOnceWith('b')
+    expect(useChangesStore().toasts.map(toast => toast.message)).toEqual(['Could not find "ghost". It may have been moved or removed.'])
+  })
+
+  it('由連結跳回正在看的那一筆：只取得一次', async () => {
+    await reading('b')
+    await goTo('specs')
+    useViewStore().openOn('changes', 'b')
+    await flushPromises()
+    expect(shown()).toEqual(['b', false, 'design', 'old'])
+    expect(gateway.getChangeDetail).toHaveBeenCalledExactlyOnceWith('b')
+  })
+})
+
+describe('view store：右欄的收起', () => {
+  const KEY = 'specrun.details-collapsed.v1'
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    gateway.getChangeDetail.mockResolvedValue({ ok: true, detail: { name: 'x', artifacts: [] } })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  function restarted() {
+    setActivePinia(createPinia())
+    return useViewStore()
+  }
+
+  it('第一次使用是展開；收起、再展開之後重建 store 都維持', () => {
+    expect(useViewStore().detailsCollapsed).toBe(false)
+    useViewStore().toggleDetails()
+    expect(localStorage.getItem(KEY)).toBe('true')
+    expect(restarted().detailsCollapsed).toBe(true)
+    useViewStore().toggleDetails()
+    expect(restarted().detailsCollapsed).toBe(false)
+  })
+
+  it('存的內容看不懂時是展開', () => {
+    localStorage.setItem(KEY, '{')
+    expect(restarted().detailsCollapsed).toBe(false)
+  })
+
+  it('localStorage 丟錯：是展開，按下仍能收起', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    const view = restarted()
+    expect(view.detailsCollapsed).toBe(false)
+    view.toggleDetails()
+    expect(view.detailsCollapsed).toBe(true)
+    expect(restarted().detailsCollapsed).toBe(false)
+  })
+
+  it('右欄看得到：在 Changes 頁、打開著一筆、沒有收起', async () => {
+    const view = useViewStore()
+    expect(view.detailsVisible).toBe(false)
+    await useDetailStore().show('x')
+    expect(view.detailsVisible).toBe(true)
+    view.toggleDetails()
+    expect(view.detailsVisible).toBe(false)
+    view.toggleDetails()
+    view.show('specs')
+    expect(view.detailsVisible).toBe(false)
   })
 })

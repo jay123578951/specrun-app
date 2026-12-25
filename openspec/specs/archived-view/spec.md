@@ -62,8 +62,8 @@ Archived 頁：以清單呈現目標專案的 archived change（名稱、歸檔�
 - **THEN** 勾選狀態不變，沒有任何寫入
 
 #### Scenario: 與 change 詳情一致
-- **WHEN** 使用者先後在 Changes 頁與 Archived 頁打開、切換、收合詳情
-- **THEN** 兩頁的版面、寬度與動畫相同
+- **WHEN** 使用者先後在 Changes 頁與 Archived 頁看同一種檔案
+- **THEN** 兩頁的分頁外觀與內文呈現相同；標題列與右欄只有 Changes 頁有
 
 ### Requirement: 鍵盤行為
 面板開啟期間 SHALL 支援 ↑↓ 鍵切換相鄰 archived change 與 Esc 收合面板，行為與 `artifact-view`「詳情開啟時切換到另一筆」一致；面板未開啟時鍵盤 MUST NOT 搶任何行為。

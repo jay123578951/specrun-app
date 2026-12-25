@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { useProjectsStore } from '../stores/projects'
 import { classesIn, generate, resolve } from '../styles/uno-styles'
+import ListHeading from './ListHeading.vue'
 import ListPane from './ListPane.vue'
 import ListRow from './ListRow.vue'
 import ListSkeleton from './ListSkeleton.vue'
@@ -216,14 +217,6 @@ describe('listRow', () => {
     expect(of(wrapper.get('#action').element.parentElement!).gap).toBe('5px')
   })
 
-  it('parked 的名稱比進行中的暗', async () => {
-    for (const [muted, tone] of [[false, '--sr-text)'], [true, '--sr-text-2)']] as const) {
-      const wrapper = mount(ListRow, { props: { ...row, muted }, attachTo: document.body })
-      const { of } = await sheet(wrapper.element)
-      expect(of(wrapper.get('h3').element).color).toContain(tone)
-    }
-  })
-
   it('鍵盤聚焦到動作按鈕時也浮現', async () => {
     const wrapper = mount(ListRow, { props: row, slots: rowSlots(), attachTo: document.body })
     const action = wrapper.get('#action').element as HTMLElement
@@ -312,14 +305,25 @@ describe('listRow', () => {
     expect((await look(time())).color).toContain('--sr-text-2)')
   })
 
-  it('動作按鈕靜止時透明、移上去浮現；actionsPinned 時常駐', async () => {
+  it('動作按鈕靜止時透明、移上去浮現', async () => {
     const wrapper = mount(ListRow, { props: row, slots: rowSlots(), attachTo: document.body })
     const opacity = async (hover = false) =>
       resolve(await generate(classesIn(wrapper.element)), wrapper.get('#action').element.parentElement!, hover ? ['hover'] : []).opacity
     expect(await opacity()).toBe('0%')
     expect(await opacity(true)).toBe('100%')
-    await wrapper.setProps({ actionsPinned: true })
-    expect(await opacity()).toBe('100%')
+  })
+})
+
+describe('listHeading', () => {
+  it('數字比標題淡；與佔位列之前的留白同高，換成清單時第一筆不會移動', async () => {
+    const heading = mount(ListHeading, { props: { label: 'Blocked', count: 2 }, attachTo: document.body })
+    const skeleton = mount(ListSkeleton, { props: { grouped: true }, attachTo: document.body })
+    const css = await generate(classesIn(document.body))
+    const own = resolve(css, heading.element)
+    expect(own['font-weight']).toContain('medium')
+    expect(resolve(css, heading.get('span').element)['font-weight']).toContain('normal')
+    expect(own['line-height']).toBe('1.5')
+    expect(resolve(css, skeleton.element.firstElementChild!).height).toBe(`${13 * 1.5 + Number.parseFloat(own['padding-bottom']!)}px`)
   })
 })
 
@@ -380,11 +384,5 @@ describe('stateNotice', () => {
     expect(of(title!)['font-weight']).toContain('semibold')
     expect([size(body!), of(body!)['max-width']]).toEqual(['13px', '46ch'])
     expect(of(root)['padding-block']).toBe('44px')
-  })
-
-  it('當拖曳落點時才有虛線框與底色', async () => {
-    const own = await frame({ target: true })
-    expect(own.outline).toBe('dashed')
-    expect(own.background).toContain('--sr-control)')
   })
 })

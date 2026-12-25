@@ -12,6 +12,7 @@ import { defineConfig, presetIcons, presetWind4 } from 'unocss'
 const text = {
   'ui-xs': { fontSize: '11px' }, // 暫存專案的標記
   'ui-tag': { fontSize: '12px' },
+  'ui-menu': { fontSize: '12.5px' },
   'ui-sm': { fontSize: '13px' }, // 群組標題、相對時間、n/m 進度數字、按鈕
   'ui-note': { fontSize: '13.5px' },
   'ui-count': { fontSize: '14px' },
@@ -93,6 +94,8 @@ export default defineConfig<Theme>({
 
     'icon-btn-row': '[--sr-control:var(--sr-control-row)] [--sr-control-hover:var(--sr-control-row-hover)] [--sr-control-active:var(--sr-control-row-active)] h-[26px] w-[26px] before:-inset-x-[2px] before:-inset-y-[9px]',
 
+    'icon-btn-menu': '[--sr-control:var(--sr-menu-action)] [--sr-control-hover:var(--sr-menu-action-hover)] [--sr-control-active:var(--sr-menu-action-active)] h-[28px] w-[28px] before:-inset-[8px]',
+
     // 具名層級，template 不出現裸 z 值。toast 疊在 modal 之上——Settings 內觸發的失敗提示必須看得見
     'z-popover': 'z-10',
     'z-modal': 'z-50',
@@ -148,6 +151,13 @@ export default defineConfig<Theme>({
       'dialog': 'var(--sr-dialog)',
       'reason': 'var(--sr-reason)',
       'toast': 'var(--sr-toast)',
+      'menu': 'var(--sr-menu)',
+      'menu-hover': 'var(--sr-menu-hover)',
+      'aside': 'var(--sr-aside)',
+      'aside-hover': 'var(--sr-aside-hover)',
+      'aside-line': 'var(--sr-aside-line)',
+      'track': 'var(--sr-track)',
+      'step-tick': 'var(--sr-step-tick)',
       'toast-underline': 'var(--sr-toast-underline)',
       // Roadmap 清單與詳情標題的行內 code（真 DOM 節點，非 v-html）沿用 markdown 行內 code 同一色板
       'code-bg': 'var(--sr-code-bg)',

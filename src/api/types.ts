@@ -11,7 +11,7 @@ export interface ChangeSummary {
   lastModified: number
   /**
    * change 目錄的建立時刻（epoch ms）；不經 CLI，檔案層直讀目錄的 `birthtime`。
-   * 取不到（檔案系統未提供、讀取失敗）一律為 `null`，清單不受影響，僅詳情面板據此顯示。
+   * 取不到（檔案系統未提供、讀取失敗）一律為 `null`，清單不受影響。
    */
   createdAt: number | null
   /**
@@ -150,6 +150,7 @@ export interface ParkedSummary {
   status: ChangeStatus
   /** park 時點（epoch ms）；metadata 缺項時為 null，清單顯示未知 */
   parkedAt: number | null
+  currentSection: string | null
   /** proposal `## Why` 首句的機械摘錄；抽不到就是空字串 */
   summary: string
   /** change 目錄的建立時刻（epoch ms）；取得規則與 `ChangeSummary.createdAt` 相同，park 不改寫它 */

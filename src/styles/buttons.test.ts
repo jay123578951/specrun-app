@@ -3,15 +3,18 @@ import type { State, Styles } from './uno-styles'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import ArtifactPanel from '../components/ArtifactPanel.vue'
-import ChangeList from '../components/ChangeList.vue'
-import ChangeRow from '../components/ChangeRow.vue'
+import ChangesPage from '../components/ChangesPage.vue'
+import ParkButton from '../components/ParkButton.vue'
 import RoadmapView from '../components/RoadmapView.vue'
 import SettingsModal from '../components/SettingsModal.vue'
+import SpecPanel from '../components/SpecPanel.vue'
+import SpecsView from '../components/SpecsView.vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
 import { useProjectsStore } from '../stores/projects'
+import { useRoadmapStore } from '../stores/roadmap'
 import { useSettingsStore } from '../stores/settings'
+import { useSpecsStore } from '../stores/specs'
 import { useViewStore } from '../stores/view'
 import { classesIn, contrast, element, generate, resolve, token, tokensCss } from './uno-styles'
 
@@ -20,6 +23,8 @@ const gateway = vi.hoisted(() => ({
   listChanges: vi.fn(),
   listParked: vi.fn(),
   getChangeDetail: vi.fn(),
+  listSpecs: vi.fn(),
+  getSpecContent: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -197,21 +202,12 @@ describe('清單上的按鈕', () => {
     expect(sizeOf(active)).toEqual(sizeOf(rest))
   }
 
-  it('changeRow 的複製與 Park 兩顆', async () => {
-    useChangesStore().parkAvailable = true
-    const wrapper = mount(ChangeRow, { props: { change }, attachTo: document.body })
-    const buttons = wrapper.element.querySelectorAll('button')
-    expect(buttons).toHaveLength(2)
-    for (const button of buttons)
-      await expectRowButton(button, wrapper.element)
-  })
-
   it('不能 park 時：移上去與按下維持停用的樣子，仍有說明', async () => {
-    const wrapper = mount(ChangeRow, { props: { change }, attachTo: document.body })
-    const park = wrapper.element.querySelector('button[aria-disabled="true"]')!
+    const { element: park } = mount(ParkButton, { props: { change }, attachTo: document.body }).get('button')
+    expect(park.getAttribute('aria-disabled')).toBe('true')
     expect(park.getAttribute('title')).toBeTruthy()
 
-    const css = await generate(classesIn(wrapper.element))
+    const css = await generate(classesIn(park))
     const rest = resolve(css, park)
     expect(rest.color).toEqual(fill('text-3'))
     expect(rest.cursor).toBe('not-allowed')
@@ -310,7 +306,7 @@ describe('按鈕底色疊在實際底色上的結果（design D1）', () => {
 
   const change = (name: string) => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, lastModified: 0, createdAt: null, summary: '' })
 
-  function useProject(view: 'changes' | 'roadmap') {
+  function useProject(view: 'changes' | 'specs' | 'roadmap') {
     const projects = useProjectsStore()
     projects.loaded = true
     projects.currentPath = '/p'
@@ -322,12 +318,23 @@ describe('按鈕底色疊在實際底色上的結果（design D1）', () => {
     return `${tokensCss}\n${await generate(classesIn(document.body))}`
   }
 
-  async function changeList() {
+  async function changesPage() {
     useProject('changes')
-    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [change('a'), change('b')] })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [change('a')] })
     gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.getChangeDetail.mockResolvedValue({ ok: true, detail: { name: 'a', artifacts: [{ id: 'tasks', missing: false, files: [{ path: 'tasks.md', content: '- [ ] one' }] }] } })
     await useChangesStore().load()
-    const wrapper = mount(ChangeList, { attachTo: document.body })
+    await useDetailStore().show('a')
+    const wrapper = mount(ChangesPage, { attachTo: document.body })
+    await flushPromises()
+    return wrapper
+  }
+
+  async function roadmapList() {
+    const item = (file: string) => ({ name: file, file, title: file, statusText: '', group: 'other' as const, progress: null, next: null, needs: null, partOf: 'parent', updatedAt: 0, readFailed: false, body: '' })
+    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [item('a.md'), item('b.md')], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    useProject('roadmap')
+    const wrapper = mount(RoadmapView, { attachTo: document.body })
     await flushPromises()
     return wrapper
   }
@@ -337,34 +344,35 @@ describe('按鈕底色疊在實際底色上的結果（design D1）', () => {
     expectClose(painted(css, el, ['hover'], ancestors), hover, `${label} 移上去`)
   }
 
-  it('面板上的圓形按鈕：頁首 Refresh、詳情的收合與複製', async () => {
-    gateway.getChangeDetail.mockReturnValue(new Promise(() => {}))
-    const list = await changeList()
-    void useDetailStore().show('a')
-    const detail = mount(ArtifactPanel, { attachTo: document.body })
-    await flushPromises()
+  it('面板上的圓形按鈕：頁首 Refresh、詳情的收合與複製、Changes 標題列的複製與 Park', async () => {
+    useProject('specs')
+    gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '/p', specs: [{ id: 'a', requirementCount: 1 }] })
+    gateway.getSpecContent.mockReturnValue(new Promise(() => {}))
+    const list = mount(SpecsView, { attachTo: document.body })
+    void useSpecsStore().open('a')
+    const detail = mount(SpecPanel, { attachTo: document.body })
+    const changes = await changesPage()
     const css = await sheetFor()
-    const buttons = [list.get('header button').element, ...detail.element.parentElement!.querySelectorAll('header button.icon-btn')]
+    const buttons = [
+      list.get('header button').element,
+      ...detail.element.querySelectorAll('header button.icon-btn'),
+      ...changes.element.querySelectorAll('header button.icon-btn:not([aria-expanded])'),
+    ]
 
-    expect(buttons).toHaveLength(3)
+    expect(buttons).toHaveLength(5)
     for (const button of buttons)
       expectPair(css, button, CIRCLE, button.getAttribute('aria-label')!)
   })
 
-  it('面板上的文字按鈕：讀取失敗的 Try again 與詳情的 Check all', async () => {
-    useProject('changes')
-    gateway.listChanges.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } })
-    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
-    gateway.getChangeDetail.mockResolvedValue({ ok: true, detail: { name: 'a', artifacts: [{ id: 'tasks', missing: false, files: [{ path: 'tasks.md', content: '- [ ] one' }] }] } })
-    await useChangesStore().load()
-    const list = mount(ChangeList, { attachTo: document.body })
-    await useDetailStore().show('a')
-    const detail = mount(ArtifactPanel, { attachTo: document.body })
-    await flushPromises()
+  it('面板上的文字按鈕：讀取失敗的 Try again 與標題列的 Check all', async () => {
+    useProject('specs')
+    gateway.listSpecs.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } })
+    const list = mount(SpecsView, { attachTo: document.body })
+    const changes = await changesPage()
     const css = await sheetFor()
     const buttons = [
       ...list.element.querySelectorAll('button.btn'),
-      ...[...detail.element.parentElement!.querySelectorAll('button')].filter(el => el.textContent!.trim() === 'Check all'),
+      ...changes.element.querySelectorAll('header button.btn-sm'),
     ]
 
     expect(buttons.map(el => el.textContent!.trim())).toEqual(['Try again', 'Check all'])
@@ -373,25 +381,24 @@ describe('按鈕底色疊在實際底色上的結果（design D1）', () => {
   })
 
   it('清單列上的動作：滑鼠在那一列上時', async () => {
-    const list = await changeList()
+    const list = await roadmapList()
     const css = await sheetFor()
     const buttons = list.element.querySelectorAll('article button')
 
-    expect(buttons).toHaveLength(4)
+    expect(buttons).toHaveLength(2)
     for (const button of buttons)
       expectPair(css, button, ROW, button.getAttribute('aria-label')!, ['hover'])
   })
 
   it('選中的那一筆上的按鈕仍比選中的灰底亮', async () => {
-    gateway.getChangeDetail.mockReturnValue(new Promise(() => {}))
-    const list = await changeList()
-    void useDetailStore().show('a')
+    const list = await roadmapList()
+    useRoadmapStore().openFile('a.md')
     await flushPromises()
     const css = await sheetFor()
     const buttons = list.element.querySelectorAll('article[aria-current="true"] button')
     const luma = ([r, g, b]: Rgba) => 0.2126 * r + 0.7152 * g + 0.0722 * b
 
-    expect(buttons).toHaveLength(2)
+    expect(buttons).toHaveLength(1)
     for (const button of buttons) {
       const under = beneath(css, button)
       expectClose(under, '#35353b', '選中的底色')
@@ -401,11 +408,7 @@ describe('按鈕底色疊在實際底色上的結果（design D1）', () => {
   })
 
   it('每個 part of 標籤', async () => {
-    const item = (file: string) => ({ name: file, file, title: file, statusText: '', group: 'other' as const, progress: null, next: null, needs: null, partOf: 'parent', updatedAt: 0, readFailed: false, body: '' })
-    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [item('a.md'), item('b.md')], refs: { specs: [], changes: [], archived: [], parked: [] } })
-    useProject('roadmap')
-    const wrapper = mount(RoadmapView, { attachTo: document.body })
-    await flushPromises()
+    const wrapper = await roadmapList()
     const css = await sheetFor()
     const tags = [...wrapper.element.querySelectorAll('article span')].filter(el => el.classList.contains('bg-control'))
 

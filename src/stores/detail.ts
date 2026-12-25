@@ -1,10 +1,13 @@
-import type { ArtifactFile, ChangeDetail, ChangeDetailResult, GatewayError } from '../api'
+import type { ArtifactFile, ChangeDetail, ChangeDetailResult, ChangeSummary, GatewayError, ParkedSummary } from '../api'
 import type { TaskLineEdit } from '../utils/task-line'
+import type { TaskSection } from '../utils/task-sections'
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { gateway } from '../api'
 import { isCheckedLine, isTaskLine, lineTextAt, lineTexts, toggleTaskLines } from '../utils/task-line'
+import { currentSection, taskSections } from '../utils/task-sections'
 import { useChangesStore } from './changes'
+import { useViewStore } from './view'
 
 /**
  * 詳情檢視的狀態。詳情開合只是同一個畫面的變形，沒有 URL 需求，所以不引入 router。
@@ -14,7 +17,6 @@ import { useChangesStore } from './changes'
  * 內容有變才靜默換上。旁邊跑 Claude Code 改檔案的場景下保鮮語意不丟。
  */
 export const useDetailStore = defineStore('detail', () => {
-  /** 目前開啟的 change 名；null＝詳情未開 */
   const changeName = ref<string | null>(null)
   /**
    * 開著的是 parked change，資料路徑就此分流：parked change 已從專案的 changes 目錄
@@ -22,12 +24,12 @@ export const useDetailStore = defineStore('detail', () => {
    * 詳情也整份唯讀（tasks 不可勾）——全 App 的寫入點只開給 active change 的 tasks。
    */
   const isParked = ref(false)
+  const openCount = ref(0)
   const detail = shallowRef<ChangeDetail | null>(null)
   /** 跨 change 記住的 tab 選取，fallback 後會被覆寫成實際落點 */
   const currentTab = ref<string | null>(null)
   /** 冷路徑載入中（無內容可顯示）；暖路徑的背景重取不打開這個旗標 */
   const loading = ref(false)
-  const refreshing = ref(false)
   /** 冷路徑失敗才進這裡；畫面上已有內容時的失敗走 staleWarning */
   const error = ref<GatewayError | null>(null)
   /** 背景重取失敗但畫面已有快取內容：不打斷閱讀，只留一個小提示 */
@@ -38,8 +40,27 @@ export const useDetailStore = defineStore('detail', () => {
     () => artifacts.value.find(artifact => artifact.id === currentTab.value) ?? null,
   )
 
+  /**
+   * 勾選只在單檔 tasks tab 開放：其他 artifact、多檔 tasks（非預設 schema）
+   * 與 custom schema 的任何 tab 一律維持唯讀。parked change 整份唯讀——渲染端把
+   * checkbox 交回 markdown-it 的 disabled 預設（視覺與行為一次到位）。
+   */
+  const tasksEditable = computed(() =>
+    !isParked.value && currentArtifact.value?.id === 'tasks' && currentArtifact.value.files.length === 1)
+
+  const currentChange = computed<ChangeSummary | ParkedSummary | null>(() => {
+    const { visibleChanges, visibleParked, moving } = useChangesStore()
+    const isCurrent = (change: { name: string }) => change.name === changeName.value
+    if (moving?.name === changeName.value)
+      return [...visibleChanges, ...visibleParked].find(isCurrent) ?? null
+    return (isParked.value ? visibleParked : visibleChanges).find(isCurrent) ?? null
+  })
+
+  const sections = computed(() => sectionsOf(detail.value))
+
   /** 看過的 change → 上次取得的內容；跨 session 存 localStorage */
-  const cache = new Map<string, ChangeDetail>(readPersistedCache())
+  const cache = shallowReactive(new Map<string, ChangeDetail>(readPersistedCache()))
+  const fetchedAt = new Map<string, number>()
 
   function remember(name: string, value: ChangeDetail): void {
     cache.set(name, value)
@@ -51,6 +72,7 @@ export const useDetailStore = defineStore('detail', () => {
   let loadUnsettled = false
 
   let awaitingMove = false
+  let parkedAheadAt: number | null = null
 
   /** 同一個 change 同時只發一次請求：預載與使用者點開撞在一起時共用同一趟 CLI */
   const inflight = new Map<string, Promise<ChangeDetailResult>>()
@@ -60,9 +82,25 @@ export const useDetailStore = defineStore('detail', () => {
     if (running)
       return running
 
-    const request = gateway.getChangeDetail(name).finally(() => inflight.delete(name))
+    const startedAt = Date.now()
+    const request: Promise<ChangeDetailResult> = gateway.getChangeDetail(name)
+      .then((result) => {
+        if (result.ok && inflight.get(name) === request) {
+          remember(name, result.detail)
+          fetchedAt.set(name, startedAt)
+        }
+        return result
+      })
+      .finally(() => {
+        if (inflight.get(name) === request)
+          inflight.delete(name)
+      })
     inflight.set(name, request)
     return request
+  }
+
+  function fetchCurrent(name: string): Promise<ChangeDetailResult> {
+    return isParked.value ? gateway.getParkedDetail(name) : fetchDetail(name)
   }
 
   /** 還沒輪到的預載對象；使用者點開時從這裡拿掉（該項改由 load() 立刻插隊取得） */
@@ -74,12 +112,8 @@ export const useDetailStore = defineStore('detail', () => {
    * 換來之後點開零等待。依序發、不並發轟 CLI；失敗就算了，點開時還會重取。
    */
   async function prefetch(names: string[]): Promise<void> {
-    // 沒快取的排前面——只有這些會讓使用者踩到「點開沒東西可顯示」的墊底路徑
-    const ordered = [...names].sort((a, b) => Number(cache.has(a)) - Number(cache.has(b)))
-    for (const name of ordered) {
-      if (!prefetchQueue.includes(name))
-        prefetchQueue.push(name)
-    }
+    const rank = (name: string) => inflight.has(name) ? 0 : cache.has(name) ? 2 : 1
+    enqueue([...names].sort((a, b) => rank(a) - rank(b)))
 
     // archive／刪掉的 change 不會再被看到，留著只會讓持久化的快取無限長大
     if (names.length) {
@@ -90,26 +124,43 @@ export const useDetailStore = defineStore('detail', () => {
       writePersistedCache(cache)
     }
 
+    await drain()
+  }
+
+  async function refreshOutdated(): Promise<void> {
+    enqueue(useChangesStore().changes
+      .filter(({ name, lastModified }) => !inflight.has(name) && !(cache.has(name) && fetchedAt.get(name)! >= lastModified))
+      .map(change => change.name))
+    await drain()
+  }
+
+  function enqueue(names: string[]): void {
+    prefetchQueue.push(...names.filter(name => !prefetchQueue.includes(name)))
+  }
+
+  async function drain(): Promise<void> {
     if (draining)
       return
     draining = true
 
     try {
-      while (prefetchQueue.length) {
-        const name = prefetchQueue.shift()!
-        const result = await fetchDetail(name)
-        if (result.ok)
-          remember(name, result.detail)
-      }
+      while (prefetchQueue.length)
+        await fetchDetail(prefetchQueue.shift()!)
     }
     finally {
       draining = false
     }
   }
 
+  function cachedSection(name: string): string | null {
+    return currentSection(sectionsOf(cache.get(name)))?.title ?? null
+  }
+
   async function show(name: string, parked = false): Promise<void> {
+    openCount.value++
     changeName.value = name
     isParked.value = parked
+    parkedAheadAt = null
     awaitingMove = isArriving()
 
     // parked 詳情不進快取：鍵是 change 名，與 active 撞名就會互相餵錯內容，
@@ -146,14 +197,12 @@ export const useDetailStore = defineStore('detail', () => {
     if (queued !== -1)
       prefetchQueue.splice(queued, 1)
 
-    const result = isParked.value ? await gateway.getParkedDetail(name) : await fetchDetail(name)
+    const result = await fetchCurrent(name)
     if (mine !== seq)
       return
 
     loadUnsettled = false
     if (result.ok) {
-      if (!isParked.value)
-        remember(name, result.detail)
       // 內容一模一樣就不動 detail：重賦值會整片重繪 markdown、白費一次高亮與捲動
       if (!warm || !isSameDetail(detail.value, result.detail)) {
         detail.value = result.detail
@@ -176,27 +225,10 @@ export const useDetailStore = defineStore('detail', () => {
       staleWarning.value = true
   }
 
-  /**
-   * watcher 通知觸發：先看重載後的清單還有沒有這個 change——不在＝被 archive／刪除，
-   * 那是正常消失不是錯誤，走 Esc 同一條返回路徑；還在才靜默重取內容。
-   */
-  async function syncWithChanges(names: string[]): Promise<void> {
-    const name = changeName.value
-    if (!name)
-      return
-
-    // parked 是冷凍狀態：watcher 只看 `openspec/changes/`，那裡本來就不會有它——
-    // 拿 active 清單來判斷「還在不在」會立刻把畫面關掉
-    if (isParked.value)
-      return
-
-    if (!names.includes(name) && !useChangesStore().blockingError) {
-      if (!isArriving())
-        close()
-      return
-    }
-
-    await loadSilently()
+  async function syncWithChanges({ parkedToo = false } = {}): Promise<void> {
+    reselect()
+    if (useViewStore().currentView === 'changes' && (parkedToo || !isParked.value))
+      await loadSilently()
   }
 
   /**
@@ -206,11 +238,11 @@ export const useDetailStore = defineStore('detail', () => {
    */
   async function loadSilently(): Promise<void> {
     const name = changeName.value
-    if (!name || isParked.value)
+    if (!name)
       return
 
     const mine = ++seq
-    const result = await fetchDetail(name)
+    const result = await fetchCurrent(name)
     if (mine !== seq)
       return
 
@@ -227,7 +259,6 @@ export const useDetailStore = defineStore('detail', () => {
     loading.value = false
     error.value = null
     staleWarning.value = false
-    remember(name, result.detail)
     if (!isSameDetail(detail.value, result.detail)) {
       detail.value = result.detail
       currentTab.value = resolveTab(result.detail, currentTab.value)
@@ -236,88 +267,124 @@ export const useDetailStore = defineStore('detail', () => {
 
   function isArriving(): boolean {
     const { moving } = useChangesStore()
-    return moving?.name === changeName.value && (moving.direction === 'park') === isParked.value
+    return moving?.name === changeName.value && !moving.landedFloor && (moving.direction === 'park') === isParked.value
   }
 
-  function isMissing(): boolean {
-    const name = changeName.value
-    if (!name || isArriving())
-      return false
-
+  function reselect(): void {
     const changes = useChangesStore()
-    return isParked.value
-      ? !changes.parked.some(item => item.name === name)
-      : !changes.blockingError && !changes.changes.some(change => change.name === name)
+    const name = changeName.value
+    if (changes.firstLoadPending)
+      return
+    const openedFromLink = useViewStore().consumeForChanges()
+    if (openedFromLink || changes.blockingError)
+      return
+    if (name && changes.moving?.name === name)
+      return
+
+    const isActive = changes.changes.some(change => change.name === name)
+    if (isParked.value ? changes.parked.some(item => item.name === name) : isActive)
+      return
+
+    if (isActive) {
+      isParked.value = false
+      void load()
+      return
+    }
+
+    if (isParked.value && changes.changesLandSeq === parkedAheadAt)
+      return
+
+    const next = changes.changes.find(change => change.name !== changes.moving?.name)
+    if (next && useViewStore().currentView === 'changes')
+      void show(next.name)
+    else
+      close()
   }
 
-  watch(() => useChangesStore().parkedLandSeq, () => {
-    if (isParked.value && isMissing())
-      close()
-  })
-
-  watch(() => useChangesStore().changesLandSeq, () => {
-    if (!isParked.value && isMissing())
-      close()
-  })
-
-  watch(() => useChangesStore().moveResult, (move) => {
+  function followMove(move: { direction: 'park' | 'unpark', ok: boolean }): void {
     const name = changeName.value
-    if (!awaitingMove || !name || move?.name !== name || (move.direction === 'park') !== isParked.value)
+    if (!awaitingMove || !name || (move.direction === 'park') !== isParked.value)
       return
 
     awaitingMove = false
     if (!move.ok) {
-      close()
+      void show(name, !isParked.value)
       return
     }
 
     inflight.delete(name)
-    load()
+    void load()
+  }
+
+  // 兩件事放在同一個 watch：Vue 依觸發的先後執行各個 watch，分開寫就不保證搬移結果先處理
+  watch([
+    () => useChangesStore().moveResult,
+    () => useChangesStore().moving,
+    () => useChangesStore().changesLandSeq,
+    () => useChangesStore().parkedLandSeq,
+    () => useChangesStore().firstLoadPending,
+  ], ([move, , changesLand, parkedLand], [previousMove, , previousChangesLand, previousParkedLand]) => {
+    if (move && move !== previousMove && move.name === changeName.value) {
+      followMove(move)
+      if (!move.ok)
+        return
+    }
+    if (parkedLand !== previousParkedLand && changesLand === previousChangesLand)
+      parkedAheadAt = changesLand
+    reselect()
   })
+
+  async function resume(): Promise<void> {
+    const before = seq
+    reselect()
+    if (seq === before)
+      await load()
+  }
 
   async function refresh(): Promise<void> {
     if (!changeName.value)
       return
 
-    if (isMissing()) {
-      close()
-      return
-    }
-
-    refreshing.value = true
-    try {
-      await load()
-    }
-    finally {
-      refreshing.value = false
-    }
+    await resume()
   }
 
   function close(): void {
     seq++ // 讓飛在路上的請求作廢，免得關掉後才回來寫狀態
     awaitingMove = false
+    parkedAheadAt = null
     changeName.value = null
     isParked.value = false
     detail.value = null
     error.value = null
     staleWarning.value = false
     loading.value = false
-    refreshing.value = false
   }
 
   function selectTab(id: string): void {
     currentTab.value = id
   }
 
+  let leftAt = { openCount: 0, tab: null as string | null, top: 0 }
+
+  function rememberScroll(top: number): void {
+    leftAt = { openCount: openCount.value, tab: currentTab.value, top }
+  }
+
+  function rememberedScroll(): number {
+    return leftAt.openCount === openCount.value && leftAt.tab === currentTab.value ? leftAt.top : 0
+  }
+
   /**
-   * 切換專案：關掉詳情、清空快取與預載隊伍。
+   * 切換專案：關掉詳情、清空快取、預載隊伍與還沒回來的請求。
    * 快取以 change 名為鍵，跨專案可能撞名——留著就會拿 A 專案的內容墊 B 專案的底。
    * 代價是切回來時快取要重建，比餵錯內容划算得多。
    */
   function resetForProject(): void {
     close()
     prefetchQueue.length = 0
+    inflight.clear()
     cache.clear()
+    fetchedAt.clear()
     writePersistedCache(cache)
   }
 
@@ -431,15 +498,18 @@ export const useDetailStore = defineStore('detail', () => {
   return {
     changeName,
     isParked,
+    openCount,
+    currentChange,
     detail,
     currentTab,
     loading,
-    refreshing,
     error,
     staleWarning,
     isOpen,
     artifacts,
     currentArtifact,
+    tasksEditable,
+    sections,
     pendingTaskLines,
     hasUncheckedTasks,
     toggleTask,
@@ -448,10 +518,16 @@ export const useDetailStore = defineStore('detail', () => {
     load,
     syncWithChanges,
     prefetch,
+    refreshOutdated,
+    cachedSection,
+    reselect,
+    resume,
     refresh,
     close,
     resetForProject,
     selectTab,
+    rememberScroll,
+    rememberedScroll,
   }
 })
 
@@ -509,6 +585,11 @@ function resolveTab(detail: ChangeDetail, preferred: string | null): string | nu
   if (ids.includes('proposal'))
     return 'proposal'
   return ids[0] ?? null
+}
+
+function sectionsOf(detail: ChangeDetail | null | undefined): TaskSection[] {
+  const files = detail?.artifacts.find(artifact => artifact.id === 'tasks')?.files ?? []
+  return files.flatMap(file => taskSections(file.content))
 }
 
 /** 可寫入的 tasks 檔案：恰一個既存檔才算，其餘情形一律唯讀 */
