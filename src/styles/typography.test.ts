@@ -115,7 +115,7 @@ function useProjects(...names: string[]) {
   const projects = useProjectsStore()
   projects.loaded = true
   projects.currentPath = `/${names[0]}`
-  projects.projects = names.map((name, index) => ({ path: `/${name}`, name, current: index === 0, temporary: false, badge: 3 }))
+  projects.projects = names.map((name, index) => ({ path: `/${name}`, name, current: index === 0, temporary: false, badge: Array.from({ length: 3 }, () => ({ completedTasks: 1, totalTasks: 2 })) }))
 }
 
 function change(name: string): ChangeSummary {
@@ -140,7 +140,7 @@ describe('名稱與數量用一般介面字體', () => {
     expect((await typography()).mono(document.body.querySelector('time')!)).toBe(false)
   })
 
-  it('側欄：每個專案的名稱、四頁與專案的數量、移除確認句裡的名稱', async () => {
+  it('側欄：每個專案的名稱、四頁的數量、移除確認句裡的名稱', async () => {
     useProjects('alpha', 'beta')
     const changes = useChangesStore()
     changes.changes = [change('one'), change('two')]
@@ -152,7 +152,7 @@ describe('名稱與數量用一般介面字體', () => {
     for (const name of ['alpha', 'beta', 'Changes', 'Roadmap'])
       expect(type.mono(holding(name)), name).toBe(false)
     expect(type.weight(holding('alpha'))).toContain('semibold')
-    await expectAlignedNumbers('2', '3')
+    await expectAlignedNumbers('2')
 
     document.body.querySelector<HTMLButtonElement>('button[aria-label^="Remove beta"]')!.click()
     await nextTick()

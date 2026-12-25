@@ -42,7 +42,7 @@ export const useProjectsStore = defineStore('projects', () => {
    * 這裡就地改掉目前專案那一項——不呼叫 refreshBadges()，那支要對清單裡每個專案各跑一趟
    * `openspec list --json`（約 1s／個），旁邊每存一次檔就壓 N 個 node process，不划算。
    *
-   * 數字取自 `changes.changes`（真實資料）而非 `changes.visibleChanges`（含樂觀搬移層）：
+   * 進度取自 `changes.changes`（真實資料）而非 `changes.visibleChanges`（含樂觀搬移層）：
    * park／unpark 進行中那一刻兩者會差 1，但 visibleChanges 只是「畫面上暫時多顯示一張卡」
    * 的呈現手法，真正落地的 change 數以伺服端資料為準——徽章若跟著樂觀層走，操作失敗、
    * 項目彈回原群組時徽章又要再跳一次，反而製造抖動。
@@ -59,7 +59,9 @@ export const useProjectsStore = defineStore('projects', () => {
       return
 
     const changes = useChangesStore()
-    const badge = changes.blockingError ? null : changes.changes.length
+    const badge = changes.blockingError
+      ? null
+      : changes.changes.map(({ completedTasks, totalTasks }) => ({ completedTasks, totalTasks }))
     projects.value = projects.value.map(each => (each.path === project.path ? { ...each, badge } : each))
   // sync flush：badge 更新本身很輕（一次陣列 map），沒有等下個 tick 的理由；
   // 用預設的 pre/post flush 會讓 `await changes.load()` 之後立刻讀 projects.projects
@@ -243,18 +245,40 @@ export const useProjectsStore = defineStore('projects', () => {
   }
 
   /**
-   * 帶徽章的完整清單重取；期間又切過專案就丟棄（晚到的數字屬於上一個世代）。
+   * 重取清單，只依路徑換非目前專案的徽章：等待期間使用者可能調過順序、移除過專案，
+   * 目前專案的徽章也可能已由 changesLandSeq 更新。期間又切過專案就丟棄（晚到的數字屬於上一個世代）。
    * 換 CLI 執行檔後也走這裡——徽章同樣是 CLI 算出來的。
    */
   async function refreshBadges(): Promise<void> {
     const mine = generation.value
     const result = await gateway.listProjects()
-    if (result.ok && mine === generation.value)
-      applySnapshot(result.snapshot)
+    if (!result.ok || mine !== generation.value)
+      return
+    const fresh = new Map(result.snapshot.projects.map(each => [each.path, each.badge]))
+    projects.value = projects.value.map((each) => {
+      const badge = fresh.get(each.path)
+      return badge === undefined || each.current ? each : { ...each, badge }
+    })
+  }
+
+  let refreshingBadges = false
+
+  async function refreshBadgesInPlace(): Promise<void> {
+    if (busy.value || refreshingBadges)
+      return
+
+    refreshingBadges = true
+    try {
+      await refreshBadges()
+    }
+    catch {}
+    finally {
+      refreshingBadges = false
+    }
   }
 
   function applySnapshot(snapshot: ProjectsSnapshot): void {
-    // 不帶徽章的回應（切換／加入／移除）沿用既有數字，等 refreshBadges 換上新的
+    // 不帶徽章的回應（切換／加入／移除）沿用既有徽章，等 refreshBadges 換上新的
     const known = new Map(projects.value.map(each => [each.path, each.badge]))
     projects.value = snapshot.badgesIncluded
       ? snapshot.projects
@@ -276,5 +300,6 @@ export const useProjectsStore = defineStore('projects', () => {
     switchTo,
     reorder,
     refreshBadges,
+    refreshBadgesInPlace,
   }
 })

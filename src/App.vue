@@ -101,6 +101,7 @@ async function onFocus(): Promise<void> {
   if (store.firstLoadPending || Date.now() - rereadAt < REREAD_GAP_MS)
     return
   rereadAt = Date.now()
+  void projects.refreshBadgesInPlace()
   void store.checkLive()
   await store.loadParked()
   await syncFromWatcher({ parkedToo: true })

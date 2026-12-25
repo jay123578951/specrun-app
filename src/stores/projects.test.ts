@@ -38,11 +38,15 @@ function project(path: string, overrides: Partial<ProjectEntry> = {}): ProjectEn
   return { path, name: path, current: false, temporary: false, badge: null, ...overrides }
 }
 
+function counted(length: number): ProjectEntry['badge'] {
+  return Array.from({ length }, () => ({ completedTasks: 1, totalTasks: 3 }))
+}
+
 /** 兩個專案的清單，第一項是目前專案；徽章由呼叫端指定，模擬 refreshBadges 之外的既有數字 */
 function twoProjects(currentBadge: number | null, otherBadge: number | null): ProjectEntry[] {
   return [
-    project('/current', { current: true, badge: currentBadge }),
-    project('/other', { current: false, badge: otherBadge }),
+    project('/current', { current: true, badge: currentBadge === null ? null : counted(currentBadge) }),
+    project('/other', { current: false, badge: otherBadge === null ? null : counted(otherBadge) }),
   ]
 }
 
@@ -70,7 +74,7 @@ describe('projects store：目前專案徽章的即時更新', () => {
     gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/current', changes: [active('a'), active('b')] })
     await changes.loadSilently()
 
-    expect(projects.projects.find(each => each.path === '/current')?.badge).toBe(2)
+    expect(projects.projects.find(each => each.path === '/current')?.badge).toEqual(counted(2))
   })
 
   it('移除 change 後（手動 Refresh／load 落地）目前專案的徽章跟著減少', async () => {
@@ -79,7 +83,7 @@ describe('projects store：目前專案徽章的即時更新', () => {
     gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/current', changes: [active('a')] })
     await changes.load()
 
-    expect(projects.projects.find(each => each.path === '/current')?.badge).toBe(1)
+    expect(projects.projects.find(each => each.path === '/current')?.badge).toEqual(counted(1))
   })
 
   it('park 之後（runParkAction 內部的 load 落地）目前專案的徽章跟著減少', async () => {
@@ -87,7 +91,7 @@ describe('projects store：目前專案徽章的即時更新', () => {
 
     gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/current', changes: [active('a'), active('b')] })
     await changes.load()
-    expect(projects.projects.find(each => each.path === '/current')?.badge).toBe(2)
+    expect(projects.projects.find(each => each.path === '/current')?.badge).toEqual(counted(2))
 
     gateway.parkChange.mockImplementation(async () => {
       gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/current', changes: [active('b')] })
@@ -95,7 +99,7 @@ describe('projects store：目前專案徽章的即時更新', () => {
     })
     await changes.park('a')
 
-    expect(projects.projects.find(each => each.path === '/current')?.badge).toBe(1)
+    expect(projects.projects.find(each => each.path === '/current')?.badge).toEqual(counted(1))
   })
 
   it('取數失敗（CLI 失敗、非 openspec 專案）落地時徽章寫回 null，不編造成 0', async () => {
@@ -117,7 +121,7 @@ describe('projects store：目前專案徽章的即時更新', () => {
     // 先有一筆真實資料，讓 changes.value 非空——這樣 call-failed 分支才會走「既有卡片留著」
     gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/current', changes: [active('a')] })
     await changes.load()
-    expect(projects.projects.find(each => each.path === '/current')?.badge).toBe(1)
+    expect(projects.projects.find(each => each.path === '/current')?.badge).toEqual(counted(1))
 
     gateway.listChanges.mockResolvedValue({
       ok: false,
@@ -127,7 +131,23 @@ describe('projects store：目前專案徽章的即時更新', () => {
     await changes.load()
 
     // call-failed 不算真實落地：changesLandSeq 不動，徽章沿用上一次的真實數字，不被編成 0
-    expect(projects.projects.find(each => each.path === '/current')?.badge).toBe(1)
+    expect(projects.projects.find(each => each.path === '/current')?.badge).toEqual(counted(1))
+  })
+
+  it('目前專案的徽章依清單順序帶各筆自己的進度；全部沒了是空陣列', async () => {
+    const { projects, changes } = await seeded(1, 5)
+
+    gateway.listChanges.mockResolvedValue({
+      ok: true,
+      targetPath: '/current',
+      changes: [{ ...active('b'), completedTasks: 3, totalTasks: 8 }, { ...active('a'), completedTasks: 8, totalTasks: 8 }],
+    })
+    await changes.load()
+    expect(projects.projects[0]!.badge).toEqual([{ completedTasks: 3, totalTasks: 8 }, { completedTasks: 8, totalTasks: 8 }])
+
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/current', changes: [] })
+    await changes.load()
+    expect(projects.projects[0]!.badge).toEqual([])
   })
 
   it('非目前專案的徽章不受本次改動影響', async () => {
@@ -136,7 +156,287 @@ describe('projects store：目前專案徽章的即時更新', () => {
     gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/current', changes: [active('a'), active('b'), active('c')] })
     await changes.loadSilently()
 
-    expect(projects.projects.find(each => each.path === '/other')?.badge).toBe(5)
+    expect(projects.projects.find(each => each.path === '/other')?.badge).toEqual(counted(5))
+  })
+})
+
+describe('projects store：切回視窗只更新徽章', () => {
+  const one = [{ completedTasks: 1, totalTasks: 3 }]
+  const done = [{ completedTasks: 3, totalTasks: 3 }]
+
+  function listed(entries: ProjectEntry[]) {
+    return { ok: true, snapshot: { projects: entries, currentPath: '/a', badgesIncluded: true } }
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+  })
+
+  async function seeded() {
+    gateway.listProjects.mockResolvedValue(listed([project('/a', { current: true }), project('/b', { badge: one })]))
+    const store = useProjectsStore()
+    await store.load()
+    gateway.listProjects.mockClear()
+    return store
+  }
+
+  it('只換徽章，順序、名稱與目前專案照舊', async () => {
+    const store = await seeded()
+    gateway.listProjects.mockResolvedValue({
+      ok: true,
+      snapshot: {
+        projects: [project('/b', { name: 'x', current: true, badge: done }), project('/a')],
+        currentPath: '/b',
+        badgesIncluded: true,
+      },
+    })
+
+    await store.refreshBadgesInPlace()
+
+    expect(store.projects.map(each => [each.path, each.name, each.current, each.badge]))
+      .toEqual([['/a', '/a', true, null], ['/b', '/b', false, done]])
+    expect(store.currentPath).toBe('/a')
+  })
+
+  it.each([
+    ['帶著舊進度', one],
+    ['讀不到目前專案', null],
+  ])('等待期間目前專案的進度變了，回應%s：保留新的進度', async (_, stale) => {
+    const store = await seeded()
+    let answer: (value: unknown) => void = () => {}
+    gateway.listProjects.mockReturnValue(new Promise(resolve => answer = resolve))
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/a', changes: [active('a'), active('b')] })
+
+    const refreshed = store.refreshBadgesInPlace()
+    await useChangesStore().load()
+    answer(listed([project('/a', { current: true, badge: stale }), project('/b', { badge: done })]))
+    await refreshed
+
+    expect(store.projects.map(each => each.badge)).toEqual([counted(2), done])
+  })
+
+  it('每個專案各自換上新的進度；讀不到的那一個變空白；回來之前原本的留著', async () => {
+    gateway.listProjects.mockResolvedValue(listed([project('/a', { current: true }), project('/b', { badge: one }), project('/c', { badge: one }), project('/d', { badge: one })]))
+    const store = useProjectsStore()
+    await store.load()
+    let answer: (value: unknown) => void = () => {}
+    gateway.listProjects.mockReturnValue(new Promise(resolve => answer = resolve))
+
+    const refreshed = store.refreshBadgesInPlace()
+    expect(store.projects.map(each => each.badge)).toEqual([null, one, one, one])
+
+    answer(listed([project('/a', { current: true }), project('/b', { badge: done }), project('/c'), project('/d', { badge: [] })]))
+    await refreshed
+    expect(store.projects.map(each => each.badge)).toEqual([null, done, null, []])
+  })
+
+  it('等待期間使用者調整了順序：維持新順序，只有徽章更新', async () => {
+    gateway.listProjects.mockResolvedValue(listed([project('/a', { current: true }), project('/b', { badge: one }), project('/c', { badge: one })]))
+    const store = useProjectsStore()
+    await store.load()
+    let answer: (value: unknown) => void = () => {}
+    gateway.listProjects.mockReturnValue(new Promise(resolve => answer = resolve))
+    gateway.reorderProjects.mockReturnValue(new Promise(() => {}))
+
+    const refreshed = store.refreshBadgesInPlace()
+    void store.reorder(['/c', '/a', '/b'])
+    answer(listed([project('/a', { current: true }), project('/b', { badge: done }), project('/c', { badge: [] })]))
+    await refreshed
+
+    expect(store.projects.map(each => [each.path, each.badge])).toEqual([['/c', []], ['/a', null], ['/b', done]])
+  })
+
+  it.each([
+    ['成功', () => Promise.resolve(listed([project('/b', { badge: one })]))],
+    ['回報失敗', () => Promise.resolve({ ok: false, message: 'x' })],
+    ['丟出例外', () => Promise.reject(new Error('x'))],
+  ])('上一次%s之後可以再刷新', async (_, respond) => {
+    const store = await seeded()
+    gateway.listProjects.mockImplementationOnce(respond)
+    await store.refreshBadgesInPlace()
+    gateway.listProjects.mockResolvedValue(listed([project('/b', { badge: done })]))
+
+    await store.refreshBadgesInPlace()
+
+    expect(store.projects[1]!.badge).toEqual(done)
+  })
+
+  it('切換專案後重取徽章', async () => {
+    const store = await seeded()
+    gateway.switchProject.mockResolvedValue({
+      ok: true,
+      snapshot: { projects: [project('/a'), project('/b', { current: true })], currentPath: '/b', badgesIncluded: false },
+    })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/b', changes: [] })
+    gateway.listProjects.mockResolvedValue(listed([project('/a', { badge: done }), project('/b', { current: true })]))
+
+    void store.switchTo('/b')
+    await flushPromises()
+
+    expect(gateway.listProjects).toHaveBeenCalledTimes(1)
+    expect(store.projects[0]!.badge).toEqual(done)
+  })
+
+  it('上一次還沒回來時略過', async () => {
+    const store = await seeded()
+    let answer: (value: unknown) => void = () => {}
+    gateway.listProjects.mockReturnValue(new Promise(resolve => answer = resolve))
+
+    const first = store.refreshBadgesInPlace()
+    await store.refreshBadgesInPlace()
+    expect(gateway.listProjects).toHaveBeenCalledTimes(1)
+
+    answer(listed([project('/b', { badge: done })]))
+    await first
+    expect(store.projects[1]!.badge).toEqual(done)
+  })
+
+  it('busy 時略過', async () => {
+    const store = await seeded()
+    gateway.switchProject.mockReturnValue(new Promise(() => {}))
+    void store.switchTo('/b')
+    await flushPromises()
+
+    await store.refreshBadgesInPlace()
+
+    expect(gateway.listProjects).not.toHaveBeenCalled()
+  })
+
+  it('期間切過專案就丟掉結果', async () => {
+    const store = await seeded()
+    let answer: (value: unknown) => void = () => {}
+    gateway.listProjects.mockReturnValueOnce(new Promise(resolve => answer = resolve))
+    gateway.listProjects.mockReturnValue(new Promise(() => {}))
+    gateway.switchProject.mockResolvedValue({
+      ok: true,
+      snapshot: { projects: [project('/a'), project('/b', { current: true })], currentPath: '/b', badgesIncluded: false },
+    })
+    gateway.listChanges.mockReturnValue(new Promise(() => {}))
+
+    const refreshed = store.refreshBadgesInPlace()
+    void store.switchTo('/b')
+    await flushPromises()
+    answer(listed([project('/b', { badge: done })]))
+    await refreshed
+
+    expect(store.projects[1]!.badge).toEqual(one)
+  })
+
+  it.each([
+    ['回報失敗', () => Promise.resolve({ ok: false, message: 'x' })],
+    ['丟出例外', () => Promise.reject(new Error('x'))],
+  ])('請求%s：保留原本的徽章、沒有提示', async (_, respond) => {
+    const store = await seeded()
+    gateway.listProjects.mockImplementation(respond)
+
+    await store.refreshBadgesInPlace()
+
+    expect(store.projects[1]!.badge).toEqual(one)
+    expect(useChangesStore().toasts).toEqual([])
+  })
+})
+
+describe('projects store：切換專案與換 CLI 後的刷新只更新徽章', () => {
+  const one = [{ completedTasks: 1, totalTasks: 3 }]
+  const done = [{ completedTasks: 3, totalTasks: 3 }]
+
+  function listed(entries: ProjectEntry[], currentPath: string) {
+    return { ok: true, snapshot: { projects: entries, currentPath, badgesIncluded: true } }
+  }
+
+  const stale = () => listed([project('/a', { badge: done }), project('/b', { current: true, badge: done }), project('/c', { badge: [] })], '/b')
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/b', changes: [active('x')] })
+    gateway.getChangeDetail.mockReturnValue(new Promise(() => {}))
+    gateway.reorderProjects.mockResolvedValue({ ok: true })
+    gateway.switchProject.mockResolvedValue({
+      ok: true,
+      snapshot: { projects: [project('/a'), project('/b', { current: true }), project('/c')], currentPath: '/b', badgesIncluded: false },
+    })
+  })
+
+  async function seeded() {
+    gateway.listProjects.mockResolvedValue(listed([project('/a', { current: true }), project('/b', { badge: one }), project('/c', { badge: one })], '/a'))
+    const store = useProjectsStore()
+    await store.load()
+    gateway.listProjects.mockClear()
+    return store
+  }
+
+  async function switched() {
+    const store = await seeded()
+    let answer: (value: unknown) => void = () => {}
+    gateway.listProjects.mockReturnValue(new Promise(resolve => answer = resolve))
+    await store.switchTo('/b')
+    const settle = async (value: unknown) => {
+      answer(value)
+      await flushPromises()
+    }
+    return { store, settle }
+  }
+
+  const rows = (store: ReturnType<typeof useProjectsStore>) => store.projects.map(each => [each.path, each.current, each.badge])
+
+  it('切換後在刷新回來前調整順序：維持新順序，非目前專案的徽章各自更新', async () => {
+    const { store, settle } = await switched()
+
+    await store.reorder(['/c', '/a', '/b'])
+    await settle(stale())
+
+    expect(rows(store)).toEqual([['/c', false, []], ['/a', false, done], ['/b', true, counted(1)]])
+  })
+
+  it('切換後在刷新回來前移除別的專案：不會再出現', async () => {
+    const { store, settle } = await switched()
+    gateway.removeProject.mockResolvedValue({
+      ok: true,
+      snapshot: { projects: [project('/a'), project('/b', { current: true })], currentPath: '/b', badgesIncluded: false },
+    })
+
+    await store.remove('/c')
+    await settle(stale())
+
+    expect(rows(store)).toEqual([['/a', false, done], ['/b', true, counted(1)]])
+  })
+
+  it('刷新等待期間目前專案的進度變了：不被較舊的結果蓋掉', async () => {
+    const { store, settle } = await switched()
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/b', changes: [active('x'), active('y')] })
+    await useChangesStore().load()
+
+    await settle(stale())
+
+    expect(store.currentProject?.badge).toEqual(counted(2))
+  })
+
+  it('直接刷新（換 CLI）：回應的順序、項目、名稱與目前專案都不採用', async () => {
+    const store = await seeded()
+    gateway.listProjects.mockResolvedValue(listed([project('/d'), project('/c', { name: 'x', current: true, badge: done }), project('/a')], '/c'))
+
+    await store.refreshBadges()
+
+    expect(store.projects.map(each => [each.path, each.name, each.current, each.badge]))
+      .toEqual([['/a', '/a', true, null], ['/b', '/b', false, one], ['/c', '/c', false, done]])
+    expect(store.currentPath).toBe('/a')
+  })
+
+  it('切回視窗的刷新還沒回來時切換專案：切換後的刷新照樣跑', async () => {
+    const store = await seeded()
+    gateway.listProjects.mockReturnValueOnce(new Promise(() => {}))
+    gateway.listProjects.mockResolvedValue(stale())
+    void store.refreshBadgesInPlace()
+
+    await store.switchTo('/b')
+    await flushPromises()
+
+    expect(gateway.listProjects).toHaveBeenCalledTimes(2)
+    expect(store.projects[0]!.badge).toEqual(done)
   })
 })
 
@@ -267,7 +567,7 @@ describe('projects store：reorder', () => {
     // 回傳的是存檔當下的舊快照：順序、current、徽章都與畫面不同
     gateway.reorderProjects.mockResolvedValue({
       ok: true,
-      snapshot: { projects: [project('/a'), project('/b', { current: true, badge: 9 }), project('/c')], currentPath: '/b', badgesIncluded: false },
+      snapshot: { projects: [project('/a'), project('/b', { current: true, badge: counted(9) }), project('/c')], currentPath: '/b', badgesIncluded: false },
     })
 
     await store.reorder(['/c', '/a', '/b'])
@@ -282,7 +582,7 @@ describe('projects store：reorder', () => {
     const store = await seeded()
     gateway.reorderProjects.mockImplementation(async () => {
       // 存檔途中目前專案的徽章被背景刷新
-      store.projects = store.projects.map(each => (each.path === '/a' ? { ...each, badge: 4 } : each))
+      store.projects = store.projects.map(each => (each.path === '/a' ? { ...each, badge: counted(4) } : each))
       return { ok: false, message: 'The project list has changed. Try again.' }
     })
 
@@ -291,7 +591,7 @@ describe('projects store：reorder', () => {
     expect(paths(store)).toEqual(['/a', '/b', '/c'])
     const a = store.projects.find(each => each.path === '/a')
     expect(a?.current).toBe(true)
-    expect(a?.badge).toBe(4)
+    expect(a?.badge).toEqual(counted(4))
     expect(useChangesStore().toasts[0]?.message).toBe('The project list has changed. Try again.')
   })
 

@@ -427,3 +427,77 @@ describe('projectSwitcher 滑鼠拖曳', () => {
     expect(reorder).not.toHaveBeenCalled()
   })
 })
+
+describe('projectSwitcher 狀態圖示', () => {
+  const change = (completedTasks: number, totalTasks: number) => ({ completedTasks, totalTasks })
+  const row = (wrapper: ReturnType<typeof setup>['wrapper'], name: string) => wrapper.get(`button[data-project-path="/p/${name}"]`)
+  const icons = (wrapper: ReturnType<typeof setup>['wrapper'], name: string) => row(wrapper, name).findAll('svg')
+  const shapes = (wrapper: ReturnType<typeof setup>['wrapper'], name: string) => icons(wrapper, name).map(svg => svg.attributes('data-shape'))
+  const filled = (icon: ReturnType<typeof icons>[number]) => {
+    const [arc, whole] = icon.get('[data-pie]').attributes('stroke-dasharray')!.split(' ').map(Number)
+    return arc! / whole!
+  }
+
+  it('兩筆照順序畫兩個，說明寫 2 筆', () => {
+    const { wrapper } = setup([entry('A'), entry('B', { badge: [change(3, 8), change(8, 8)] })])
+    expect(shapes(wrapper, 'B')).toEqual(['part', 'done'])
+    expect(row(wrapper, 'B').get('.sr-only').text()).toBe('2 active changes')
+  })
+
+  it('超過三筆取最前面的三筆，不加 +2 之類的字，說明寫全部筆數', () => {
+    const badge = [change(8, 8), change(0, 8), change(0, 0), change(1, 8), change(2, 8)]
+    const { wrapper } = setup([entry('A'), entry('B', { badge })])
+    expect(shapes(wrapper, 'B')).toEqual(['done', 'todo', 'empty'])
+    expect(row(wrapper, 'B').text()).toBe('B5 active changes')
+    expect(row(wrapper, 'B').get('.sr-only').text()).toBe('5 active changes')
+    expect(row(wrapper, 'B').attributes('title')).toContain('5 active changes')
+  })
+
+  it('零筆、null、目前專案都沒有圖示與筆數說明', () => {
+    const { wrapper } = setup([entry('A', { badge: [change(1, 8)] }), entry('B', { badge: [] }), entry('C')])
+    for (const name of ['A', 'B', 'C']) {
+      expect(shapes(wrapper, name)).toEqual([])
+      expect(row(wrapper, name).text()).toBe(name)
+      expect(row(wrapper, name).attributes('title')).not.toContain('active')
+    }
+  })
+
+  it('暫時項的 temp 與圖示並存', () => {
+    const { wrapper } = setup([entry('T', { temporary: true, badge: [change(1, 8)] }), entry('A')])
+    expect(row(wrapper, 'T').text()).toContain('temp')
+    expect(shapes(wrapper, 'T')).toEqual(['part'])
+    expect(row(wrapper, 'T').get('.sr-only').text()).toBe('1 active change')
+  })
+
+  it('每個專案各畫自己的扇形大小與顏色', () => {
+    const { wrapper } = setup([
+      entry('A'),
+      entry('B', { badge: [change(3, 8), change(8, 8)] }),
+      entry('C', { badge: [change(7, 8), change(0, 8), change(0, 0)] }),
+    ])
+    const [b1, b2] = icons(wrapper, 'B')
+    const [c1, c2, c3] = icons(wrapper, 'C')
+    expect(filled(b1!)).toBeCloseTo(3 / 8)
+    expect(filled(c1!)).toBeCloseTo(7 / 8)
+    expect([b1, b2, c1, c2, c3].map(each => each!.classes().find(name => name.startsWith('text-'))))
+      .toEqual(['text-progress', 'text-done', 'text-progress', 'text-ring', 'text-ring'])
+  })
+
+  it('圖示對輔助工具隱藏，筆數文字不在隱藏範圍裡', () => {
+    const { wrapper } = setup([entry('A'), entry('B', { badge: [change(3, 8), change(8, 8)] })])
+    expect(icons(wrapper, 'B').map(each => each.attributes('aria-hidden'))).toEqual(['true', 'true'])
+    expect(row(wrapper, 'B').get('.sr-only').element.closest('[aria-hidden="true"]')).toBeNull()
+  })
+
+  it('資料更新後圖示與說明跟著換，清空後整組消失', async () => {
+    const { store, wrapper } = setup([entry('A'), entry('B', { badge: [change(3, 8)] })])
+    store.projects = [store.projects[0]!, { ...store.projects[1]!, badge: [change(8, 8), change(0, 4)] }]
+    await nextTick()
+    expect(icons(wrapper, 'B').map(each => each.attributes('data-shape'))).toEqual(['done', 'todo'])
+    expect(row(wrapper, 'B').attributes('title')).toContain('2 active changes')
+    store.projects = [store.projects[0]!, { ...store.projects[1]!, badge: [] }]
+    await nextTick()
+    expect(icons(wrapper, 'B')).toEqual([])
+    expect(row(wrapper, 'B').text()).toBe('B')
+  })
+})

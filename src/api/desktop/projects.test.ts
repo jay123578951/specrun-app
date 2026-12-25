@@ -377,12 +377,12 @@ describe('desktop/projects', () => {
     expect(result).toEqual({ ok: false, message: 'That project is not in the list.' })
   })
 
-  it('清單端點會帶徽章數；implicit root（非 openspec 專案）視為沒有專案不編數字', async () => {
+  it('清單端點會帶徽章；implicit root（非 openspec 專案）視為沒有專案不編數字', async () => {
     const store = makeConfigStore(makeConfig({ projects: ['/a', '/b'], lastActivePath: '/a' }))
     vi.doMock('./config-store', () => store)
     vi.doMock('./shell', () => makeShell())
     vi.doMock('./cli', () => makeCli({
-      '/a': { ok: true, stdout: JSON.stringify({ changes: [{ name: 'x' }, { name: 'y' }] }) },
+      '/a': { ok: true, stdout: JSON.stringify({ changes: [{ name: 'x', completedTasks: 1, totalTasks: 2 }, { name: 'y', completedTasks: 0, totalTasks: 0 }] }) },
       '/b': { ok: true, stdout: JSON.stringify({ changes: [], root: { source: 'implicit' } }) },
     }))
     const { listProjects } = await import('./projects')
@@ -392,8 +392,28 @@ describe('desktop/projects', () => {
     if (!result.ok)
       return
     const badgeOf = (path: string) => result.snapshot.projects.find(each => each.path === path)?.badge
-    expect(badgeOf('/a')).toBe(2)
+    expect(badgeOf('/a')).toEqual([{ completedTasks: 1, totalTasks: 2 }, { completedTasks: 0, totalTasks: 0 }])
     expect(badgeOf('/b')).toBeNull()
+  })
+
+  it('徽章各專案各自取得：讀不到的是 null，沒有 change 的是空陣列，不影響其他專案', async () => {
+    const changes = (...done: number[]) => JSON.stringify({ changes: done.map(completedTasks => ({ completedTasks, totalTasks: 8 })) })
+    const projects = ['/a', '/gone', '/empty', '/b', '/c']
+    vi.doMock('./config-store', () => makeConfigStore(makeConfig({ projects, lastActivePath: '/a' })))
+    vi.doMock('./shell', () => makeShell())
+    vi.doMock('./cli', () => makeCli({
+      '/a': { ok: true, stdout: changes(3, 8) },
+      '/empty': { ok: true, stdout: changes() },
+      '/b': { ok: true, stdout: changes(1) },
+      '/c': { ok: true, stdout: changes(0, 2, 4, 6, 8) },
+    }))
+    const { listProjects } = await import('./projects')
+
+    const result = await listProjects()
+
+    const done = (...values: number[]) => values.map(completedTasks => ({ completedTasks, totalTasks: 8 }))
+    expect(result.ok && result.snapshot.projects.map(each => each.badge))
+      .toEqual([done(3, 8), null, [], done(1), done(0, 2, 4, 6, 8)])
   })
 
   it('加入／切換／移除不帶徽章：badgesIncluded 為 false 且完全不呼叫 CLI', async () => {

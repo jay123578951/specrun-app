@@ -1,4 +1,5 @@
 import type { ChangeListProbe, ProjectActionResult, ProjectEntry, ProjectsSnapshot } from '../types'
+import { parseProjectBadge } from '../project-badge'
 import { projectDisplayNames } from '../project-display-names'
 import { runCli } from './cli'
 import { config, persist, persistOrThrow } from './config-store'
@@ -278,7 +279,7 @@ function noAccess(error: unknown): string {
 }
 
 /**
- * 側欄清單的組裝：持久化清單原序（暫時項置頂）＋顯示名消歧＋徽章數。
+ * 側欄清單的組裝：持久化清單原序（暫時項置頂）＋顯示名消歧＋徽章。
  *
  * 徽章是每項一趟 CLI，所以是可選的：清單端點帶，切換／加入／移除不帶
  * ——那些操作的關鍵路徑不該被 N 趟 CLI 拖住。
@@ -297,7 +298,7 @@ async function buildSnapshot(options: { badges: boolean }): Promise<ProjectsSnap
 
   const paths = entries.map(entry => entry.path)
   const names = projectDisplayNames(paths)
-  const badges = options.badges ? await countAll(paths) : null
+  const badges = options.badges ? await readAll(paths) : null
 
   const projects: ProjectEntry[] = entries.map((entry, index) => ({
     path: entry.path,
@@ -332,8 +333,8 @@ async function inspect(dir: string): Promise<{ exists: boolean, hasOpenSpec: boo
   }
 }
 
-async function countAll(paths: string[]): Promise<Array<number | null>> {
-  const counts = Array.from<number | null>({ length: paths.length }).fill(null)
+async function readAll(paths: string[]): Promise<Array<ProjectEntry['badge']>> {
+  const badges = Array.from<ProjectEntry['badge']>({ length: paths.length }).fill(null)
   let cursor = 0
 
   const workers = Array.from(
@@ -341,32 +342,20 @@ async function countAll(paths: string[]): Promise<Array<number | null>> {
     async () => {
       while (cursor < paths.length) {
         const index = cursor++
-        counts[index] = await countActiveChanges(paths[index]!)
+        badges[index] = await readBadge(paths[index]!)
       }
     },
   )
   await Promise.all(workers)
 
-  return counts
+  return badges
 }
 
-/** 徽章只要「數得出來或數不出來」：runCli 的分類在這裡收束回一個是非題 */
-async function countActiveChanges(dir: string): Promise<number | null> {
+/** 徽章只要「讀得出來或讀不出來」：runCli 的分類在這裡收束回一個是非題 */
+async function readBadge(dir: string): Promise<ProjectEntry['badge']> {
   const outcome = await runCli(['list', '--json'], dir)
   if (!outcome.ok || outcome.exitCode !== 0)
     return null
 
-  try {
-    const parsed = JSON.parse(outcome.stdout) as {
-      changes?: unknown
-      root?: { source?: unknown } | null
-    }
-    // CLI 在非 openspec 目錄會以 cwd 造一個 implicit root：那是「沒有專案」不是「零個 change」
-    if (parsed.root?.source === 'implicit')
-      return null
-    return Array.isArray(parsed.changes) ? parsed.changes.length : null
-  }
-  catch {
-    return null
-  }
+  return parseProjectBadge(outcome.stdout)
 }

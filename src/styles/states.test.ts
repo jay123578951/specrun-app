@@ -515,7 +515,7 @@ describe('側欄', () => {
     const projects = useProjectsStore()
     projects.loaded = true
     projects.currentPath = '/b'
-    projects.projects = ['a', 'b', 'c'].map(name => ({ path: `/${name}`, name, current: name === 'b', temporary: false, badge: 3 }))
+    projects.projects = ['a', 'b', 'c'].map(name => ({ path: `/${name}`, name, current: name === 'b', temporary: false, badge: Array.from({ length: 3 }, () => ({ completedTasks: 1, totalTasks: 2 })) }))
     await mounted(AppSidebar)
     const aside = document.querySelector('aside')!
     const wrapper = { element: aside }
@@ -528,10 +528,10 @@ describe('側欄', () => {
     const style = await look()
 
     expect(background(style(wrapper.element))).toEqual(token('bg'))
-    expect(all(wrapper.element).filter(el => borders(style(el)).length > 0)).toEqual([])
+    expect(all(wrapper.element).filter(el => borders(style(el)).some(key => style(el)[key]!.split(/\s+/).some(width => Number.parseFloat(width) !== 0)))).toEqual([])
   })
 
-  it('目前的專案字最亮且較粗、沒有底色；另外兩個字較暗，各顯示自己的數量', async () => {
+  it('目前的專案字最亮且較粗、沒有底色；另外兩個字較暗，各顯示自己的圖示', async () => {
     const { rows } = await sidebar()
     const style = await look()
 
@@ -543,19 +543,93 @@ describe('側欄', () => {
     }
     expect(style(current).color).toEqual(token('text'))
     expect(style(current)['font-weight']).toContain('semibold')
-    expect(current.textContent).not.toContain('3')
+    expect(current.querySelectorAll('svg')).toHaveLength(0)
     for (const other of [a, c]) {
       expect(style(other).color).toEqual(token('text-3'))
       expect(style(other)['font-weight']).toBeUndefined()
-      expect(colors(style(byText(other, '3')))).not.toMatch(VIVID)
+      expect(other.querySelectorAll('svg')).toHaveLength(3)
     }
+  })
+
+  it('專案旁的圖示 15px、間距 4px；滑過時淡出讓給同一側的移除鈕，不改版面', async () => {
+    const { rows } = await sidebar()
+    const style = await look()
+
+    for (const row of [rows[0]!, rows[2]!]) {
+      const icons = [...row.querySelectorAll('svg')]
+      for (const icon of icons) {
+        expect(style(icon).width).toBe('15px')
+        expect(style(icon).height).toBe('15px')
+      }
+      const group = icons[0]!.parentElement!
+      expect(style(group).gap).toBe('4px')
+      expect(style(group).opacity).toBeUndefined()
+      const hovered = style(group, ['hover'])
+      expect(Number.parseFloat(hovered.opacity!)).toBe(0)
+      expect({ ...hovered, opacity: undefined }).toEqual({ ...style(group), opacity: undefined })
+
+      const remove = row.parentElement!.querySelector('button[data-remove]')!
+      expect(style(remove).position).toBe('absolute')
+      expect(Number.parseFloat(style(remove).opacity!)).toBe(0)
+      expect(Number.parseFloat(style(remove, ['hover']).opacity!)).toBe(100)
+    }
+  })
+
+  it('拖曳中每個專案的 temp 與圖示滑過也不淡出；放開後恢復淡出', async () => {
+    const projects = useProjectsStore()
+    projects.loaded = true
+    projects.currentPath = '/current'
+    const badge = [{ completedTasks: 1, totalTasks: 2 }]
+    projects.projects = ['temp', 'current', 'one', 'two'].map(name => ({ path: `/${name}`, name, current: name === 'current', temporary: name === 'temp', badge }))
+    const wrapper = await mounted(ProjectSwitcher)
+    const items = [...wrapper.element.querySelectorAll('li')]
+    items.forEach((li, index) => {
+      li.getBoundingClientRect = () => ({ top: index * 34, height: 30 }) as DOMRect
+    })
+    const fire = async (type: string, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientY })
+      Object.defineProperty(event, 'pointerId', { value: 1 })
+      items[3]!.dispatchEvent(event)
+      await nextTick()
+    }
+    const marks = () => [
+      byText(wrapper.element, 'temp'),
+      ...['temp', 'one', 'two'].map(name => wrapper.element.querySelector(`button[data-project-path="/${name}"] svg`)!.parentElement!),
+    ]
+    const faded = async () => {
+      const style = await look()
+      return marks().map(mark => style(mark, ['hover']).opacity !== undefined)
+    }
+
+    await fire('pointerdown', 110)
+    await fire('pointermove', 40)
+    expect(wrapper.element.querySelectorAll('[data-remove]')).toHaveLength(0)
+    expect(await faded()).toEqual([false, false, false, false])
+
+    await fire('pointerup', 110)
+    expect(await faded()).toEqual([true, true, true, true])
+  })
+
+  it('沒有 change 與取不到的專案都預留移除鈕的 20px，有圖示的不預留', async () => {
+    const projects = useProjectsStore()
+    projects.loaded = true
+    projects.currentPath = '/current'
+    const badges = { current: null, none: [], failed: null, busy: [{ completedTasks: 1, totalTasks: 2 }] }
+    projects.projects = Object.entries(badges).map(([name, badge]) => ({ path: `/${name}`, name, current: name === 'current', temporary: false, badge }))
+    const wrapper = await mounted(ProjectSwitcher)
+    const style = await look()
+
+    const reserved = (name: string) => [...wrapper.element.querySelector(`button[data-project-path="/${name}"]`)!.children]
+      .filter(el => style(el).width === '20px')
+      .length
+    expect(['none', 'failed', 'busy'].map(reserved)).toEqual([1, 1, 0])
   })
 
   it('每個專案旁的移除鈕：靜止、移上去、按下都不用紅色，移上去與按下的底色跟靜止不同', async () => {
     const projects = useProjectsStore()
     projects.loaded = true
     projects.currentPath = '/alpha'
-    projects.projects = ['alpha', 'beta'].map((name, index) => ({ path: `/${name}`, name, current: index === 0, temporary: false, badge: 3 }))
+    projects.projects = ['alpha', 'beta'].map((name, index) => ({ path: `/${name}`, name, current: index === 0, temporary: false, badge: Array.from({ length: 3 }, () => ({ completedTasks: 1, totalTasks: 2 })) }))
     const wrapper = await mounted(ProjectSwitcher)
     const style = await look()
 

@@ -1,13 +1,14 @@
 import type { ProjectEntry, ProjectsSnapshot } from '../../src/api/types'
+import { parseProjectBadge } from '../../src/api/project-badge'
 import { projectDisplayNames } from '../../src/api/project-display-names'
 import { runCli } from './openspec-cli'
 import { currentProjectPath, projectEntries } from './project-state'
 
 /**
- * 側欄清單的組裝：清單原料（project-state）＋顯示名消歧＋徽章數。
+ * 側欄清單的組裝：清單原料（project-state）＋顯示名消歧＋徽章。
  *
  * 徽章是每項一趟 CLI（~1s），所以是可選的：清單端點帶、切換／加入／移除不帶
- * ——那些操作的關鍵路徑不該被 N 趟 CLI 拖住（spec 徽章只要求啟動與切換時刷新）。
+ * ——那些操作的關鍵路徑不該被 N 趟 CLI 拖住。
  */
 
 /** 並行取數的上限：清單通常個位數，開太寬只是同時壓 N 個 node process */
@@ -17,7 +18,7 @@ export async function buildSnapshot(options: { badges: boolean }): Promise<Proje
   const entries = await projectEntries()
   const paths = entries.map(entry => entry.path)
   const names = projectDisplayNames(paths)
-  const badges = options.badges ? await countAll(paths) : null
+  const badges = options.badges ? await readAll(paths) : null
 
   const projects: ProjectEntry[] = entries.map((entry, index) => ({
     path: entry.path,
@@ -34,8 +35,8 @@ export async function buildSnapshot(options: { badges: boolean }): Promise<Proje
   }
 }
 
-async function countAll(paths: string[]): Promise<Array<number | null>> {
-  const counts = Array.from<number | null>({ length: paths.length }).fill(null)
+async function readAll(paths: string[]): Promise<Array<ProjectEntry['badge']>> {
+  const badges = Array.from<ProjectEntry['badge']>({ length: paths.length }).fill(null)
   let cursor = 0
 
   const workers = Array.from(
@@ -43,35 +44,23 @@ async function countAll(paths: string[]): Promise<Array<number | null>> {
     async () => {
       while (cursor < paths.length) {
         const index = cursor++
-        counts[index] = await countActiveChanges(paths[index]!)
+        badges[index] = await readBadge(paths[index]!)
       }
     },
   )
   await Promise.all(workers)
 
-  return counts
+  return badges
 }
 
 /**
- * 未 archive 的 change 數。任何一步不確定就回 null——路徑失效、CLI 失敗、
- * 輸出讀不懂都不編數字（spec「取數失敗不編數字」）。
+ * 任何一步不確定就回 null——路徑失效、CLI 失敗、
+ * 輸出讀不懂都不編狀態（spec「取數失敗不編數字」）。
  */
-async function countActiveChanges(dir: string): Promise<number | null> {
+async function readBadge(dir: string): Promise<ProjectEntry['badge']> {
   const { error, stdout } = await runCli(['list', '--json'], dir)
   if (error)
     return null
 
-  try {
-    const parsed = JSON.parse(stdout) as {
-      changes?: unknown
-      root?: { source?: unknown } | null
-    }
-    // CLI 在非 openspec 目錄會以 cwd 造一個 implicit root：那是「沒有專案」不是「零個 change」
-    if (parsed.root?.source === 'implicit')
-      return null
-    return Array.isArray(parsed.changes) ? parsed.changes.length : null
-  }
-  catch {
-    return null
-  }
+  return parseProjectBadge(stdout)
 }

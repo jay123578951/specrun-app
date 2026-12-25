@@ -4,6 +4,7 @@ import { computed, nextTick, ref } from 'vue'
 import { useProjectsStore } from '../stores/projects'
 import { useViewStore } from '../stores/view'
 import PageNav from './PageNav.vue'
+import StatusIcon from './StatusIcon.vue'
 
 /**
  * 側欄的專案清單：全展開直接點擊切換、hover ✕ 移除、
@@ -44,14 +45,22 @@ const sortablePaths = computed(() => projects.projects.filter(each => !each.temp
 
 const canReorder = computed(() => !projects.busy && (showAll.value || !collapsible.value))
 
-function badgeOf(project: ProjectEntry): number | null {
-  return project.current ? null : project.badge
+function badgeOf(project: ProjectEntry): ProjectEntry['badge'] {
+  return !project.current && project.badge?.length ? project.badge : null
 }
 
-function reorderHint(project: ProjectEntry): string {
-  return canReorder.value && !project.temporary
-    ? `${project.path}\nAlt+↑ / Alt+↓ to reorder`
-    : project.path
+function countLabel(badge: NonNullable<ProjectEntry['badge']>): string {
+  return `${badge.length} active ${badge.length === 1 ? 'change' : 'changes'}`
+}
+
+function rowTitle(project: ProjectEntry): string {
+  const lines = [project.path]
+  const badge = badgeOf(project)
+  if (badge)
+    lines.push(countLabel(badge))
+  if (canReorder.value && !project.temporary)
+    lines.push('Alt+↑ / Alt+↓ to reorder')
+  return lines.join('\n')
 }
 
 function moveTo(path: string, toIndex: number): void {
@@ -253,7 +262,7 @@ async function confirmRemove(path: string): Promise<void> {
 
       <ul
         ref="listRef"
-        class="flex flex-col gap-[2px]"
+        class="flex flex-col"
         :class="dragging ? 'cursor-grabbing select-none' : ''"
         @pointermove="onListPointerMove"
         @pointerup="onListPointerUp"
@@ -295,7 +304,7 @@ async function confirmRemove(path: string): Promise<void> {
               :class="project.current ? '!text-text font-semibold' : ''"
               :aria-current="project.current ? 'true' : undefined"
               :disabled="projects.busy && !project.current"
-              :title="reorderHint(project)"
+              :title="rowTitle(project)"
               :data-project-path="project.path"
               @click="openProject(project.path)"
               @keydown="onProjectKeydown($event, project)"
@@ -308,21 +317,32 @@ async function confirmRemove(path: string): Promise<void> {
               <span class="min-w-0 flex-1 truncate">{{ project.name }}</span>
 
               <!-- 暫時項（env／cwd 決定、未寫入設定）要看得出來，否則使用者會以為它已被記住。
-                 與 badge 一起在 hover 時淡出，把右側讓給 ✕ -->
+                 與 badge 一起在 hover 時淡出，把右側讓給 ✕；拖曳中沒有 ✕，所以不淡出 -->
               <span
                 v-if="project.temporary"
-                class="shrink-0 text-ui-xs text-text-3 font-normal transition-opacity duration-150 ease-[var(--sr-ease-out)] group-hover:opacity-0"
+                class="shrink-0 text-ui-xs text-text-3 font-normal transition-opacity duration-150 ease-[var(--sr-ease-out)]"
+                :class="{ 'group-hover:opacity-0': !dragging }"
                 title="Not saved to your project list"
               >temp</span>
 
               <span
-                v-if="badgeOf(project) !== null"
-                class="shrink-0 text-ui-tag tabular-nums transition-opacity duration-150 ease-[var(--sr-ease-out)] group-hover:opacity-0"
-              >{{ badgeOf(project) }}</span>
+                v-if="badgeOf(project)"
+                class="flex shrink-0 gap-[4px] transition-opacity duration-150 ease-[var(--sr-ease-out)]"
+                :class="{ 'group-hover:opacity-0': !dragging }"
+              >
+                <StatusIcon
+                  v-for="(change, index) in badgeOf(project)!.slice(0, 3)"
+                  :key="index"
+                  class="h-[15px] w-[15px]"
+                  :completed="change.completedTasks"
+                  :total="change.totalTasks"
+                />
+                <span class="sr-only">{{ countLabel(badgeOf(project)!) }}</span>
+              </span>
 
               <!-- 右側空無一物的專案照樣要預留 ✕ 的位置，否則只有它的名稱會被 ✕ 蓋掉尾巴——
                  遮擋只該發生在本來就被 badge 佔走的那一格 -->
-              <span v-if="badgeOf(project) === null && !project.temporary" class="h-[20px] w-[20px] shrink-0" aria-hidden="true" />
+              <span v-if="!badgeOf(project) && !project.temporary" class="h-[20px] w-[20px] shrink-0" aria-hidden="true" />
             </button>
 
             <!-- 移除入口：hover 時就地取代右側的 temp／badge。不外擴點擊面積、也不撐寬，整顆
@@ -344,7 +364,7 @@ async function confirmRemove(path: string): Promise<void> {
             </button>
           </div>
 
-          <PageNav v-if="project.current" data-pages class="pb-[9px] pt-[2px]" />
+          <PageNav v-if="project.current" data-pages class="pb-[11px] pt-[2px]" />
         </li>
       </ul>
 

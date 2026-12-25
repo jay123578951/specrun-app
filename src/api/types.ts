@@ -113,8 +113,8 @@ export interface ProjectEntry {
   current: boolean
   /** 由 env／cwd 決定但不在持久化清單中——顯示為暫時項 */
   temporary: boolean
-  /** 未 archive 的 change 數；取不到就是 null，UI 不顯示徽章、不編數字 */
-  badge: number | null
+  /** 各個未 archive 的 change 的進度，最近修改的在前；取不到就是 null，UI 不顯示徽章、不編狀態 */
+  badge: Pick<ChangeSummary, 'completedTasks' | 'totalTasks'>[] | null
 }
 
 export interface ProjectsSnapshot {

@@ -884,15 +884,37 @@ describe('app.vue：Changes 頁的鍵盤、捲動位置與切回視窗', () => {
     it('3 秒內多次只重讀一次，滿 3 秒後再重讀', async () => {
       await start(['a'])
       gateway.listChanges.mockClear()
+      gateway.listProjects.mockClear()
       await focusWindow()
       vi.advanceTimersByTime(1000)
       await focusWindow()
       vi.advanceTimersByTime(1999)
       await focusWindow()
       expect(gateway.listChanges).toHaveBeenCalledTimes(1)
+      expect(gateway.listProjects).toHaveBeenCalledTimes(1)
       vi.advanceTimersByTime(1)
       await focusWindow()
       expect(gateway.listChanges).toHaveBeenCalledTimes(2)
+      expect(gateway.listProjects).toHaveBeenCalledTimes(2)
+    })
+
+    it('切回視窗更新其他專案的徽章；徽章還沒回來不擋目前專案的重讀', async () => {
+      await start(['a'])
+      const projects = useProjectsStore()
+      const other = { path: '/ui', name: 'ui', current: false, temporary: false, badge: [{ completedTasks: 3, totalTasks: 8 }] }
+      projects.projects = [...projects.projects, other]
+      let answer: (value: unknown) => void = () => {}
+      gateway.listProjects.mockReturnValue(new Promise(resolve => answer = resolve))
+      gateway.listChanges.mockClear()
+
+      await focusWindow()
+      expect(gateway.listChanges).toHaveBeenCalledTimes(1)
+      expect(projects.projects.at(-1)!.badge).toEqual(other.badge)
+
+      const done = [{ completedTasks: 8, totalTasks: 8 }]
+      answer({ ok: true, snapshot: { projects: [{ ...other, badge: done }], currentPath: '/p', badgesIncluded: true } })
+      await settle()
+      expect(projects.projects.at(-1)!.badge).toEqual(done)
     })
 
     it('停在 Roadmap 時一併重讀規劃檔，不取正在看的內容', async () => {

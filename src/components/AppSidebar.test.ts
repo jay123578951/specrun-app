@@ -33,7 +33,8 @@ vi.mock('../api', () => ({ gateway }))
 
 enableAutoUnmount(afterEach)
 
-const project = (name: string, current = false): ProjectEntry => ({ path: `/${name}`, name, current, temporary: false, badge: 3 })
+const counted = (length: number) => Array.from({ length }, () => ({ completedTasks: 1, totalTasks: 2 }))
+const project = (name: string, current = false): ProjectEntry => ({ path: `/${name}`, name, current, temporary: false, badge: counted(3) })
 const change = (name: string) => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress' as const, lastModified: 1, createdAt: null, summary: '' })
 
 beforeEach(() => {
@@ -111,10 +112,10 @@ describe('側欄：四頁列在目前專案底下', () => {
     expect(useViewStore().currentView).toBe('changes')
   })
 
-  it('目前專案那一行不顯示數字，其他專案顯示', async () => {
+  it('目前專案那一行沒有圖示，其他專案有', async () => {
     const { item } = await sidebar(project('demo', true), project('side'))
     expect(item('demo').get('button').text()).toBe('demo')
-    expect(words(item('side').get('button').text())).toBe('side3')
+    expect(words(item('side').get('button').text())).toBe('side3 active changes')
   })
 
   it('openspec 有新版時，Settings 關著的側欄不提示', async () => {
@@ -183,14 +184,14 @@ describe('側欄：組成與各專案的數量', () => {
       expect(button.find('[class*="i-lucide-"]').exists()).toBe(true)
   })
 
-  it('其他每個專案各顯示自己的數量，取不到的不顯示', async () => {
+  it('其他每個專案各讀得到自己的筆數，沒有或取不到的空白', async () => {
     const { item } = await sidebar(
       project('demo', true),
-      { ...project('side'), badge: 5 },
-      { ...project('other'), badge: 0 },
+      { ...project('side'), badge: counted(5) },
+      { ...project('other'), badge: [] },
       { ...project('gone'), badge: null },
     )
-    expect(['side', 'other', 'gone'].map(name => words(item(name).get('button').text()))).toEqual(['side5', 'other0', 'gone'])
+    expect(['side', 'other', 'gone'].map(name => words(item(name).get('button').text()))).toEqual(['side5 active changes', 'other', 'gone'])
   })
 
   it('在 Specs 頁打開 Settings：頁不變、底色仍在 Specs，Settings 沒有底色', async () => {
@@ -229,7 +230,7 @@ describe('側欄：組成與各專案的數量', () => {
     expect(of(title)['text-transform']).toBeUndefined()
 
     const group = item('demo').get('[aria-label="Pages"]').element
-    expect([of(group).gap, of(group)['padding-bottom'], of(item('demo').element.parentElement!).gap]).toEqual(['1px', '9px', '2px'])
+    expect([of(group).gap, of(group)['padding-bottom'], of(item('demo').element.parentElement!).gap]).toEqual(['1px', '11px', undefined])
     const icon = of(pages()[0]!.element.firstElementChild!)
     expect([icon.width, icon.height]).toEqual(['15px', '15px'])
     const bottom = wrapper.findAll('button').find(button => button.text() === 'Settings')!.element.parentElement!
