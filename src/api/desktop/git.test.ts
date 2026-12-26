@@ -1,6 +1,6 @@
 import type { SpawnLimits, SpawnOutcome } from './shell'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -93,6 +93,17 @@ describe('desktop/git', () => {
       expect([program, cwd]).toEqual(['git', repo])
       expect(extra).toMatchObject({ PATH: `/login-shell:${env.PATH}`, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' })
     }
+  })
+
+  it('讀取：帶著還沒收尾的封存', async () => {
+    mkdirSync(join(repo, 'openspec/changes/archive/2026-01-01-a'), { recursive: true })
+    writeFileSync(join(repo, 'openspec/changes/archive/2026-01-01-a/proposal.md'), 'a')
+    const { getGitState } = await load()
+
+    expect(await getGitState(repo)).toMatchObject({
+      kind: 'ready',
+      state: { openArchives: [{ dir: '2026-01-01-a', stage: 'uncommitted' }], archiveDirs: ['2026-01-01-a'] },
+    })
   })
 
   it('讀取：帶著記住的合併目標', async () => {

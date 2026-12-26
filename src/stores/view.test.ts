@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useArchivedStore } from './archived'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
+import { useGitStore } from './git'
+import { useProjectsStore } from './projects'
 import { useSpecsStore } from './specs'
 import { useViewStore } from './view'
 
@@ -18,6 +20,7 @@ const gateway = vi.hoisted(() => ({
   getSpecContent: vi.fn(),
   listArchived: vi.fn(),
   getArchivedDetail: vi.fn(),
+  getGitState: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -89,6 +92,21 @@ describe('view store：openOn／pendingOpen', () => {
 
     expect(useDetailStore().changeName).toBe('b')
     expect(useDetailStore().isParked).toBe(true)
+  })
+
+  it('目標是還沒推的封存：打開它，不出現找不到的提示', () => {
+    const changes = useChangesStore()
+    changes.firstLoadPending = false
+    changes.archived = [{ ...archivedItem('2026-12-26-a'), name: 'a', stage: 'uncommitted' }]
+    gateway.getArchivedDetail.mockResolvedValue({ ok: true, detail: { name: '2026-12-26-a', artifacts: [] } })
+    const view = useViewStore()
+    view.show('specs')
+
+    view.openOn('changes', 'a')
+
+    const detail = useDetailStore()
+    expect([detail.changeName, detail.source, detail.archiveDir]).toEqual(['a', 'archived', '2026-12-26-a'])
+    expect(changes.toasts).toEqual([])
   })
 
   it('目標在 Changes 的 active／parked 清單中都找不到：照平常打開第一筆，並留下 toast', () => {
@@ -259,6 +277,19 @@ describe('view store：離開 Changes 再回來', () => {
     expect(useChangesStore().toasts.map(toast => toast.message)).toEqual(['Could not find "ghost". It may have been moved or removed.'])
   })
 
+  it.each(['p', 'ghost'])('進行中清單是讀取失敗的狀態時點連結 %s：原本那一筆留著，不提示找不到', async (target) => {
+    await reading('b')
+    await goTo('specs')
+    useChangesStore().blockingError = { kind: 'call-failed', message: 'x' }
+
+    useViewStore().openOn('changes', target)
+    await flushPromises()
+
+    expect(shown().slice(0, 3)).toEqual(['b', false, 'design'])
+    expect(gateway.getParkedDetail).not.toHaveBeenCalled()
+    expect([useViewStore().pendingOpen, useChangesStore().toasts]).toEqual([null, []])
+  })
+
   it('由連結跳回正在看的那一筆：只取得一次', async () => {
     await reading('b')
     await goTo('specs')
@@ -266,6 +297,64 @@ describe('view store：離開 Changes 再回來', () => {
     await flushPromises()
     expect(shown()).toEqual(['b', false, 'design', 'old'])
     expect(gateway.getChangeDetail).toHaveBeenCalledExactlyOnceWith('b')
+  })
+})
+
+describe('view store：連結指向剛封存、封存清單還沒回來的 change', () => {
+  const dir = '2026-12-26-add-report'
+  let list: (result: unknown) => void
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.getChangeDetail.mockImplementation(async (name: string) => ({ ok: true, detail: { name, artifacts: [] } }))
+    gateway.getArchivedDetail.mockResolvedValue({ ok: true, detail: { name: dir, artifacts: [] } })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [active('b')] })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listArchived.mockReturnValue(new Promise(resolve => list = resolve))
+  })
+
+  async function clicked() {
+    useProjectsStore().currentPath = '/p'
+    gateway.getGitState.mockResolvedValue({ kind: 'ready', state: { openArchives: [{ dir, stage: 'uncommitted' }], archiveDirs: [dir] } })
+    await useChangesStore().load()
+    await useDetailStore().show('b')
+    await useGitStore().refresh('/p')
+    void useChangesStore().loadArchived(useGitStore().stateOf('/p'))
+    useViewStore().show('specs')
+
+    useViewStore().openOn('changes', 'add-report')
+    await flushPromises()
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await flushPromises()
+
+    expect(useViewStore().changesScreen).toBe('loading')
+    expect(useChangesStore().toasts).toEqual([])
+  }
+
+  const shown = () => [useViewStore().changesScreen, useDetailStore().changeName, useDetailStore().source]
+
+  it('清單回來後打開它，不出現找不到的提示', async () => {
+    await clicked()
+
+    list({ ok: true, targetPath: '/p', items: [{ ...archivedItem(dir), name: 'add-report' }] })
+    await flushPromises()
+
+    expect(shown()).toEqual(['change', 'add-report', 'archived'])
+    expect(useViewStore().pendingOpen).toBeNull()
+    expect(useChangesStore().toasts).toEqual([])
+  })
+
+  it('清單讀取失敗：不卡在載入，回到原本那一筆', async () => {
+    await clicked()
+
+    list({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } })
+    await flushPromises()
+
+    expect(shown()).toEqual(['change', 'b', 'active'])
+    expect(useViewStore().pendingOpen).toBeNull()
   })
 })
 

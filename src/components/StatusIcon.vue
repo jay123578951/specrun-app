@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 type Shape = 'empty' | 'todo' | 'part' | 'done'
-type Kind = 'active' | 'parked' | 'archived'
+type Kind = 'active' | 'parked' | 'archived' | 'unpushed'
 
 const props = defineProps<
   | { kind: 'blocked', completed?: undefined, total?: undefined }
@@ -13,6 +13,7 @@ const TONES: Record<Kind, Record<Shape, string>> = {
   active: { empty: 'text-ring', todo: 'text-ring', part: 'text-progress', done: 'text-done' },
   parked: { empty: 'text-ring', todo: 'text-ring', part: 'text-ring-muted', done: 'text-ring-done-old' },
   archived: { empty: 'text-ring', todo: 'text-attention', part: 'text-attention', done: 'text-ring-done-old' },
+  unpushed: { empty: 'text-ring', todo: 'text-attention', part: 'text-attention', done: 'text-done' },
 }
 
 const PIE_RADIUS = 2.1

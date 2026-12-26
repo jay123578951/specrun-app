@@ -1,22 +1,28 @@
 // @vitest-environment jsdom
 import type { ChangeSummary, ParkedSummary } from '../api'
+import type { OpenArchiveSummary } from '../stores/changes'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
+import { useGitStore } from '../stores/git'
+import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
 import { classesIn, generate, resolve } from '../styles/uno-styles'
 import ChangeSwitcher from './ChangeSwitcher.vue'
+import { ready } from './git-fixture'
 
 const gateway = vi.hoisted(() => ({
   getChangeDetail: vi.fn(),
   getParkedDetail: vi.fn(),
+  getArchivedDetail: vi.fn(),
   listChanges: vi.fn(),
   listParked: vi.fn(),
   parkChange: vi.fn(),
   unparkChange: vi.fn(),
+  getGitState: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -90,6 +96,8 @@ async function press(key: string, target: EventTarget = document.body) {
   await nextTick()
   return event
 }
+
+const labelOf = (el: Element) => el.getAttribute('aria-labelledby')!.split(/\s+/).map(id => document.getElementById(id)!.textContent!.trim()).join(' ')
 
 describe('名稱與切換按鈕', () => {
   it('只有 1 筆時沒有按鈕，名稱左邊有它的狀態圖示', async () => {
@@ -353,7 +361,7 @@ describe('選單的內容', () => {
     const { menu, open } = await mountWith([active('b'), active('a')], [parked('q'), parked('p')], 'a')
     await open()
     const groups = () => menu().findAll('[aria-labelledby]').map(group => [
-      group.get('h2').text(),
+      labelOf(group.element),
       ...group.findAll('[title]:not(button)').map(name => name.attributes('title')),
     ])
     expect(groups()).toEqual([['Active', 'b', 'a'], ['Parked', 'q', 'p']])
@@ -406,6 +414,17 @@ describe('選單的內容', () => {
     expect(number('pp').classes()).toContain('text-text-3')
     expect(row('pp').get('[title="pp"]').classes()).toContain('text-text-2')
     expect(row('aa').get('[title="aa"]').classes()).not.toContain('text-text-2')
+  })
+
+  it('做到一半的 Parked：圖示、進度與時間都是灰色，整筆沒有黃色或橘色', async () => {
+    const { open, row } = await mountWith([active('aa')], [parked('pp', '前端')], 'aa')
+    await open()
+    const item = row('pp').get('button')
+    expect(item.get('svg').attributes('data-shape')).toBe('part')
+    expect(item.get('svg').classes()).toContain('text-ring-muted')
+    expect(item.get('time').classes()).toContain('text-text-3')
+    expect(item.findAll('span').find(span => span.text() === '3/8')!.classes()).toContain('text-text-3')
+    expect(item.html()).not.toMatch(/text-(?:progress|attention)/)
   })
 
   it('時間每分鐘更新', async () => {
@@ -711,5 +730,162 @@ describe('選單裡按 Park／Restore 之後的焦點與固定展開', () => {
       await press('Escape')
       expect(menu().exists()).toBe(false)
     })
+  })
+})
+
+function sealed(name: string, stage: 'uncommitted' | 'unpushed' = 'unpushed', completedTasks = 8, totalTasks = 8): OpenArchiveSummary {
+  return { dir: `2026-06-22-${name}`, name, stage, archivedAt: '2026-06-22', completedTasks, totalTasks, status: completedTasks === totalTasks ? 'complete' : 'in-progress', lastModified: NOW - DAY }
+}
+
+async function mountSealed(changes: ChangeSummary[], parkedItems: ParkedSummary[], sealedItems: OpenArchiveSummary[], viewing: string) {
+  gateway.getArchivedDetail.mockImplementation(async (dir: string) => ({ ok: true, detail: detailOf(dir, '') }))
+  useChangesStore().archived = sealedItems
+  const shown = sealedItems.find(item => item.name === viewing)
+  const view = await mountWith(changes, parkedItems, viewing)
+  if (shown) {
+    await useDetailStore().showArchived(shown)
+    await nextTick()
+  }
+  const groups = () => view.menu().findAll('[aria-labelledby]').map(group => [
+    labelOf(group.element),
+    ...group.findAll('[title]:not(button)').map(name => name.attributes('title')),
+  ])
+  return { ...view, groups }
+}
+
+describe('還沒推的封存：名稱與切換按鈕', () => {
+  it('看著封存的、另有 1 筆進行中：灰字 Archived 沒有底色與外框，按鈕寫 1 active 且有底色與外框', async () => {
+    const { wrapper, trigger } = await mountSealed([active('a')], [], [sealed('x')], 'x')
+    expect(text(trigger())).toBe('xArchived1 active')
+    expect(trigger().get('svg').classes()).toContain('text-done')
+    const [tag, pill] = [...trigger().element.children].slice(-2)
+    const css = await generate(classesIn(wrapper.element))
+    expect(resolve(css, tag!)['background-color']).toBeUndefined()
+    expect(resolve(css, tag!)['box-shadow']).toBeUndefined()
+    expect(resolve(css, pill!)['background-color']).toContain('--sr-control-hover')
+    expect(resolve(css, pill!)['box-shadow']).toBeDefined()
+    expect(resolve(css, trigger().element).gap).toBe('8px')
+  })
+
+  it('1 筆進行中、3 筆封存、2 筆 Parked，看著進行中的：3 archived', async () => {
+    const { trigger } = await mountSealed([active('a')], [parked('p'), parked('q')], [sealed('x'), sealed('y'), sealed('z')], 'a')
+    expect(text(trigger())).toBe('a3 archived')
+  })
+
+  it('只有 3 筆封存：3 archived', async () => {
+    const { trigger } = await mountSealed([], [], [sealed('x'), sealed('y'), sealed('z')], 'x')
+    expect(text(trigger())).toBe('xArchived3 archived')
+  })
+
+  it('只有 1 筆封存：只有灰字，沒有按鈕', async () => {
+    const { wrapper } = await mountSealed([], [], [sealed('x')], 'x')
+    expect(text(wrapper)).toBe('xArchived')
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  it.each([
+    { title: '有 1 筆進行中與別的封存：進行中的優先', changes: ['a'], parkedNames: ['p'], sealedNames: ['x', 'y'], label: 'xArchived1 active' },
+    { title: '沒有進行中、沒有別的封存：寫 Parked 的筆數', changes: [], parkedNames: ['p', 'q'], sealedNames: ['x'], label: 'xArchived2 parked' },
+    { title: '2 筆進行中：圖示加筆數', changes: ['a', 'b'], parkedNames: [], sealedNames: ['x'], label: 'xArchived2 active' },
+  ])('看著封存的，$title', async ({ changes, parkedNames, sealedNames, label }) => {
+    const { trigger } = await mountSealed(changes.map(name => active(name)), parkedNames.map(name => parked(name)), sealedNames.map(name => sealed(name)), 'x')
+    expect(text(trigger())).toBe(label)
+  })
+
+  it('看著 Parked、沒有進行中、有 1 筆封存：1 archived；Parked 是沒有底色與外框的灰字', async () => {
+    useChangesStore().archived = [sealed('x')]
+    const { wrapper, trigger } = await mountWith([], [parked('p')], 'p', true)
+    expect(text(trigger())).toBe('pParked1 archived')
+    const tag = trigger().findAll('span').find(span => span.text() === 'Parked')!.element
+    const style = resolve(await generate(classesIn(wrapper.element)), tag)
+    expect(style.color).toContain('--sr-text-3')
+    expect(style['background-color']).toBeUndefined()
+    expect(style['box-shadow']).toBeUndefined()
+  })
+})
+
+describe('正在看的剛被封存、還在等 git 判斷', () => {
+  it.each([
+    { title: 'git 還沒讀回來', answer: () => new Promise(() => {}) },
+    { title: 'git 這次讀取失敗', answer: async () => ({ kind: 'read-failed', output: 'x' }) },
+  ])('$title：仍是 2 筆，切換按鈕與固定展開的選單都留著', async ({ answer }) => {
+    useProjectsStore().currentPath = '/p'
+    useGitStore().entries['/p'] = { state: ready(), running: null, failure: null }
+    const { trigger, menu, open } = await mountWith([active('add-report'), active('fix-login')], [], 'add-report')
+    await open()
+    gateway.getGitState.mockImplementation(answer)
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [active('fix-login')] })
+
+    await useChangesStore().loadSilently()
+    await flushPromises()
+
+    expect(useDetailStore().changeName).toBe('add-report')
+    expect(gateway.getGitState).toHaveBeenCalled()
+    expect(text(trigger())).toBe('add-report1 active')
+    expect(menu().exists()).toBe(true)
+  })
+})
+
+describe('還沒推的封存：選單', () => {
+  it('四組依序排列，封存的只有一行、沒有 Park，做完綠色、沒做完橘色', async () => {
+    const { open, groups, row } = await mountSealed(
+      [active('a')],
+      [parked('p')],
+      [sealed('u', 'uncommitted'), sealed('x'), sealed('y', 'unpushed', 7, 8)],
+      'a',
+    )
+    await open()
+    expect(groups()).toEqual([['Active', 'a'], ['Archived, not committed', 'u'], ['Archived, not pushed', 'x', 'y'], ['Parked', 'p']])
+    expect(row('x').findAll('button')).toHaveLength(1)
+    expect(text(row('x').get('button'))).toBe('x8/81d ago')
+    expect(row('x').get('time').classes()).not.toContain('group-hover:invisible')
+    expect(row('x').get('svg').classes()).toContain('text-done')
+    expect(row('y').get('svg').classes()).toContain('text-attention')
+  })
+
+  it('按下封存的那一筆就打開它', async () => {
+    const { open, row } = await mountSealed([active('a')], [], [sealed('x')], 'a')
+    await open()
+    await row('x').get('button').trigger('click')
+    await flushPromises()
+    expect(useDetailStore().source).toBe('archived')
+    expect(useDetailStore().archiveDir).toBe('2026-06-22-x')
+  })
+
+  it('按下正在看的封存只收起，不重新載入', async () => {
+    const { open, row, menu } = await mountSealed([active('a')], [], [sealed('x')], 'x')
+    await open()
+    expect(row('x').get('button').attributes('aria-current')).toBe('true')
+    const [opened, reads] = [useDetailStore().openCount, gateway.getArchivedDetail.mock.calls.length]
+
+    await row('x').get('button').trigger('click')
+    await flushPromises()
+    expect(menu().exists()).toBe(false)
+    expect([useDetailStore().openCount, gateway.getArchivedDetail.mock.calls.length]).toEqual([opened, reads])
+  })
+
+  it('正在看的已經推上去：列在 Archived，換走後不再出現', async () => {
+    const { open, groups, row, trigger } = await mountSealed([active('a')], [], [sealed('x')], 'x')
+    useChangesStore().archived = []
+    await nextTick()
+    expect(text(trigger())).toBe('xArchived1 active')
+    await open()
+    expect(groups()).toEqual([['Active', 'a'], ['Archived', 'x']])
+    expect(row('x').get('button').attributes('aria-current')).toBe('true')
+
+    await row('a').get('button').trigger('click')
+    await flushPromises()
+    expect(useDetailStore().changeName).toBe('a')
+    expect(trigger).toThrow()
+  })
+
+  it('剛封存、清單還沒讀回來：照 git 的狀態分組，不列在 Archived', async () => {
+    useProjectsStore().currentPath = '/p'
+    const { open, groups } = await mountSealed([active('a')], [], [sealed('x', 'uncommitted')], 'x')
+    useGitStore().entries['/p'] = { state: ready({ openArchives: [{ dir: '2026-06-22-x', stage: 'uncommitted' }], archiveDirs: ['2026-06-22-x'] }), running: null, failure: null }
+    useChangesStore().archived = []
+    await nextTick()
+    await open()
+    expect(groups()).toEqual([['Active', 'a'], ['Archived, not committed', 'x']])
   })
 })

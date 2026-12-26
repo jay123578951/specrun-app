@@ -31,6 +31,23 @@ export const REMOTE_HEADS_ARGS = read('for-each-ref', '--format=%(refname)%00%(s
 // 改名的相似度不到 100% 時，git 要比對檔案內容，在 partial clone 會去遠端抓缺少的內容
 export const STATUS_ARGS = read('status', '--porcelain=v1', '-z', '-uall', '--find-renames=100%')
 
+export const ARCHIVE_ROOT = 'openspec/changes/archive/'
+export const SHOW_PATHS_ARGS = read('rev-parse', '--show-toplevel', '--show-prefix')
+export const ARCHIVE_TREE_ARGS = read('ls-tree', '-d', '--name-only', '-z', 'HEAD', '--', ARCHIVE_ROOT)
+// `log` 預設不列合併 commit 的檔案差異
+// `diff.relative`、`log.showSignature` 開著時，`log` 會改印相對路徑、多印簽章
+export const UNPUSHED_ARCHIVE_ARGS = read('log', 'HEAD', '--not', '--remotes', '--no-renames', '--no-relative', '--no-show-signature', '--diff-filter=A', '--diff-merges=first-parent', '--format=', '--name-only', '-z', '--', ARCHIVE_ROOT)
+
+export function remoteArchiveArgs(dir: string): string[] {
+  return read('rev-list', '-1', '--remotes', '--', `:(literal)${ARCHIVE_ROOT}${dir}`)
+}
+
+export const REMOTE_TIPS_ARGS = read('for-each-ref', '--sort=-committerdate', '--format=%(objectname)', 'refs/remotes')
+
+export function remoteTreeArgs(tip: string, dirs: string[]): string[] {
+  return read('ls-tree', '-d', '--name-only', '-z', tip, '--', ...dirs.map(dir => `${ARCHIVE_ROOT}${dir}`))
+}
+
 const BRANCH_FORMAT = [
   '%(refname)',
   '%(objectname)',

@@ -60,6 +60,7 @@ describe('archivedView CLI 錯誤呈現', () => {
 
     expect(wrapper.text()).toContain('1.14')
     expect(wrapper.text()).toContain('openspec CLI is too old')
+    expect(wrapper.find('span[aria-hidden="true"].text-error').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('not available')
     expect(buttonTexts(wrapper)).toContain('Open settings')
     expect(buttonTexts(wrapper)).not.toContain('Try again')

@@ -27,6 +27,8 @@ function ready(overrides: Partial<GitRepoState> = {}, ahead = 1): GitStateResult
       conflicts: [],
       operation: null,
       operationBranch: null,
+      openArchives: [],
+      archiveDirs: [],
       ...overrides,
     },
   }

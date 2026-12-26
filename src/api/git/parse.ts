@@ -1,5 +1,7 @@
 import type { GitBranch, GitComparison, GitMergePreview, GitRunOutcome, GitUpstream } from './types'
 
+import { ARCHIVE_ROOT } from './args'
+
 const HEADS = 'refs/heads/'
 const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
 
@@ -54,18 +56,17 @@ export function parseRemoteDefaultBranches(stdout: string): string[] {
     .map(([ref, symref]) => symref!.slice(ref!.length - 'HEAD'.length))
 }
 
-function statusEntries(stdout: string): { code: string, path: string }[] {
+function statusEntries(stdout: string): { code: string, path: string, from?: string }[] {
   const fields = stdout.split('\0')
-  const entries: { code: string, path: string }[] = []
+  const entries: { code: string, path: string, from?: string }[] = []
   for (let index = 0; index < fields.length; index++) {
     const field = fields[index]!
     if (!field)
       continue
     const code = field.slice(0, 2)
-    entries.push({ code, path: field.slice(3) })
     // `--porcelain=v1 -z` 的改名與複製後面多一欄原本的路徑
-    if (code.includes('R') || code.includes('C'))
-      index++
+    const from = code.includes('R') || code.includes('C') ? fields[++index] : undefined
+    entries.push({ code, path: field.slice(3), from })
   }
   return entries
 }
@@ -80,6 +81,36 @@ export function parseStatus(stdout: string): { uncommittedCount: number, conflic
 
 export function parseStatusPaths(stdout: string): string[] {
   return statusEntries(stdout).map(entry => entry.path)
+}
+
+function archiveDirOf(path: string, root: string): string | null {
+  const end = path.indexOf('/', root.length)
+  return path.startsWith(root) && end > 0 ? path.slice(root.length, end) : null
+}
+
+function archiveDirsOf(paths: string[], root: string): string[] {
+  return [...new Set(paths.map(path => archiveDirOf(path, root)).filter(dir => dir !== null))]
+}
+
+/** `ls-tree -d --name-only -z` 的輸出，路徑相對於執行時的資料夾 */
+export function parseArchiveTree(stdout: string): string[] {
+  return stdout.split('\0').filter(Boolean).map(path => path.slice(ARCHIVE_ROOT.length))
+}
+
+export function parseArchiveStatus(stdout: string, root: string): { present: string[], removed: string[] } {
+  const entries = statusEntries(stdout)
+  return {
+    present: archiveDirsOf(entries.filter(entry => entry.code[1] !== 'D').map(entry => entry.path), root),
+    removed: archiveDirsOf(entries.flatMap(entry => [
+      ...(entry.code.includes('D') ? [entry.path] : []),
+      ...(entry.code.includes('R') ? [entry.from!] : []),
+    ]), root),
+  }
+}
+
+/** `log --name-only -z` 的輸出，路徑相對於 repo 根目錄 */
+export function parseArchiveLog(stdout: string, root: string): string[] {
+  return archiveDirsOf(stdout.split('\0'), root)
 }
 
 /** `rev-list --left-right --count <分支>...HEAD` 的輸出 */

@@ -308,6 +308,7 @@ describe('settingsModal', () => {
     it('版本低於 1.14：說明需要 1.14 以上，沒有指令', async () => {
       const el = await withCheck({ check: { status: 'too-old' } })
       expect(el?.textContent).toContain('openspec 1.14 or later')
+      expect(el?.querySelector('.i-lucide-triangle-alert')?.classList).toContain('text-error')
       expect(el?.querySelector('button')).toBeNull()
     })
   })
@@ -362,6 +363,17 @@ describe('settingsModal', () => {
       expect(text[5]).not.toMatch(/Behind|Up to date|Newer|Not set up|not found/)
       expect(document.querySelectorAll('[aria-label^="Update "]')).toHaveLength(1)
       expect(updateButton('alpha')).not.toBeNull()
+    })
+
+    it('落後為橘色、最新為綠色、較新與未設定為灰色、找不到資料夾為紅色', async () => {
+      await withEntries()
+      await expand()
+      const labels = ['Behind CLI', 'Up to date', 'Newer than CLI', 'Not set up', 'Folder not found']
+      const colors = labels.map((label, index) => [...rows()[index]!.querySelectorAll('span')]
+        .find(span => span.textContent!.trim() === label)!
+        .className
+        .match(/text-(?:attention|done|error|text-3|progress)/)?.[0])
+      expect(colors).toEqual(['text-attention', 'text-done', 'text-text-3', 'text-text-3', 'text-error'])
     })
 
     it('沒有全部更新按鈕、沒有 git 資訊', async () => {

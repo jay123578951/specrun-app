@@ -20,6 +20,16 @@ const now = useNow()
 const list = useTemplateRef<HTMLElement>('list')
 
 const summary = computed(() => {
+  const archived = detail.currentArchived
+  if (archived) {
+    return {
+      change: archived,
+      kind: 'unpushed' as const,
+      status: 'Archived',
+      timeLabel: 'Updated',
+      time: describeTime(archived.lastModified ?? null, now.value),
+    }
+  }
   const change = detail.currentChange
   if (!change)
     return null
@@ -27,7 +37,8 @@ const summary = computed(() => {
   const at = parked ? change.parkedAt : change.lastModified
   return {
     change,
-    parked,
+    kind: parked ? 'parked' as const : 'active' as const,
+    timeLabel: parked ? 'Parked' : 'Updated',
     status: parked ? 'Parked' : changeStatusLabel(change),
     time: describeTime(at, now.value),
   }
@@ -100,14 +111,14 @@ watch([showsDone, () => current.value?.index], ([open]) => {
       </dt>
       <dd class="flex items-center gap-[9px]">
         <StatusIcon
-          :kind="summary.parked ? 'parked' : 'active'"
+          :kind="summary.kind"
           :completed="summary.change.completedTasks"
           :total="summary.change.totalTasks"
         />
         {{ summary.status }}
       </dd>
       <dt class="text-text-3">
-        {{ summary.parked ? 'Parked' : 'Updated' }}
+        {{ summary.timeLabel }}
       </dt>
       <dd>
         <time :datetime="summary.time.iso">{{ summary.time.label }}</time>

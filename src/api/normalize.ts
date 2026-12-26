@@ -354,7 +354,7 @@ function toSummary(
   }
 }
 
-function toEpochMs(value: unknown): number | null {
+export function toEpochMs(value: unknown): number | null {
   if (typeof value === 'number')
     return Number.isFinite(value) ? value : null
   if (typeof value !== 'string')

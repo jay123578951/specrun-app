@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseBranches, parseComparison, parseMergeTree, parseRemoteDefaultBranches, parseRemotes, parseStatus } from './parse'
+import { parseArchiveLog, parseArchiveStatus, parseArchiveTree, parseBranches, parseComparison, parseMergeTree, parseRemoteDefaultBranches, parseRemotes, parseStatus } from './parse'
 
 const line = (...fields: string[]) => fields.join('\0')
 
@@ -56,6 +56,39 @@ describe('parseStatus', () => {
 
   it('reads a clean tree', () => {
     expect(parseStatus('')).toEqual({ uncommittedCount: 0, conflicts: [] })
+  })
+})
+
+describe('archive folders', () => {
+  const root = 'sub/openspec/changes/archive/'
+
+  it('reads folder names from ls-tree', () => {
+    expect(parseArchiveTree('openspec/changes/archive/a b\0openspec/changes/archive/中\0')).toEqual(['a b', '中'])
+    expect(parseArchiveTree('')).toEqual([])
+  })
+
+  it('takes new paths from the status, and keeps the folders that lost files apart', () => {
+    const stdout = [
+      `?? ${root}new/a`,
+      `?? ${root}new/b`,
+      `R  ${root}moved in/a`,
+      'sub/openspec/changes/moved in/a',
+      'R  sub/openspec/changes/back/a',
+      `${root}moved out/a`,
+      ` D ${root}deleted/a`,
+      `AD ${root}added then deleted/a`,
+      `?? ${root}loose`,
+      '?? openspec/changes/archive/other root/a',
+    ].join('\0')
+
+    expect(parseArchiveStatus(`${stdout}\0`, root)).toEqual({
+      present: ['new', 'moved in'],
+      removed: ['moved out', 'deleted', 'added then deleted'],
+    })
+  })
+
+  it('names each folder in the log once', () => {
+    expect(parseArchiveLog(`${root}中/g\0${root}中/f\0${root}loose\0`, root)).toEqual(['中'])
   })
 })
 

@@ -11,8 +11,11 @@ const changes = useChangesStore()
 const parked = computed(() => isParked(props.change))
 const pending = computed(() => changes.parkPending === props.change.name)
 const waitingFor = computed(() => pending.value ? null : changes.parkPending)
-const disabled = computed(() => changes.parkPending !== null || (!parked.value && !changes.parkAvailable))
+const gone = computed(() => !parked.value && changes.vanishingName === props.change.name)
+const disabled = computed(() => gone.value || changes.parkPending !== null || (!parked.value && !changes.parkAvailable))
 const actionTitle = computed(() => {
+  if (gone.value)
+    return 'This change is no longer in openspec/changes'
   if (waitingFor.value)
     return `Wait until ${waitingFor.value} has finished moving`
   if (parked.value)

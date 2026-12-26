@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  ARCHIVE_TREE_ARGS,
   BRANCHES_ARGS,
   compareArgs,
   CURRENT_BRANCH_ARGS,
@@ -13,8 +14,11 @@ import {
   OPERATION_MARKERS,
   REBASE_HEAD_NAME_FILES,
   REMOTE_HEADS_ARGS,
+  remoteArchiveArgs,
   REMOTES_ARGS,
+  SHOW_PATHS_ARGS,
   STATUS_ARGS,
+  UNPUSHED_ARCHIVE_ARGS,
 } from './args'
 import { branchNameOf, parseBranches, parseComparison, parseRemoteDefaultBranches, parseRemotes, parseStatus } from './parse'
 
@@ -76,9 +80,25 @@ function operationMarker() {
 describe('read commands against real git', () => {
   it('turns off locks, localised messages and prompts', () => {
     expect(GIT_ENV).toMatchObject({ LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' })
-    const commands = [GIT_DIR_ARGS, CURRENT_BRANCH_ARGS, HEAD_ARGS, REMOTES_ARGS, REMOTE_HEADS_ARGS, STATUS_ARGS, BRANCHES_ARGS, compareArgs('main')]
+    const commands = [GIT_DIR_ARGS, CURRENT_BRANCH_ARGS, HEAD_ARGS, REMOTES_ARGS, REMOTE_HEADS_ARGS, STATUS_ARGS, BRANCHES_ARGS, compareArgs('main'), SHOW_PATHS_ARGS, ARCHIVE_TREE_ARGS, UNPUSHED_ARCHIVE_ARGS, remoteArchiveArgs('a')]
     for (const args of commands)
       expect(args[0]).toBe('--no-optional-locks')
+  })
+
+  it('lists unpushed archive paths from the repository root despite log settings', () => {
+    git('config', 'diff.relative', 'true')
+    git('config', 'log.showSignature', 'true')
+    const folder = join(repo, 'sub/openspec/changes/archive/[a] 中')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'f'), 'f')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'archive')
+    const inSub = (args: string[]) => execFileSync('git', args, { cwd: join(repo, 'sub'), env: { ...env, ...GIT_ENV }, encoding: 'utf8' })
+
+    expect(inSub(SHOW_PATHS_ARGS).split('\n')[1]).toBe('sub/')
+    expect(inSub(ARCHIVE_TREE_ARGS)).toBe('openspec/changes/archive/[a] 中\0')
+    expect(inSub(UNPUSHED_ARCHIVE_ARGS)).toBe('sub/openspec/changes/archive/[a] 中/f\0')
+    expect(inSub(remoteArchiveArgs('[a] 中'))).toBe('')
   })
 
   it('does not rewrite the index while reading the status', () => {

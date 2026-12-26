@@ -1,4 +1,5 @@
-import type { ChangeSummary, ParkActionResult, ParkedSummary } from '../api'
+import type { ArchivedListResult, ChangeSummary, ParkActionResult, ParkedSummary } from '../api'
+import type { GitOpenArchive, GitStateResult } from '../api/git/types'
 import type { MoveCard } from './changes'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +12,7 @@ const gateway = vi.hoisted(() => ({
   parkChange: vi.fn(),
   unparkChange: vi.fn(),
   getDiagnostics: vi.fn(),
+  listArchived: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -825,5 +827,187 @@ describe('先行顯示的 Parked 那一筆', () => {
 
     pending.resolve({ ok: false, message: 'x' })
     await running
+  })
+})
+
+describe('還沒推的封存', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  function gitSays(openArchives: GitOpenArchive[] | null): GitStateResult {
+    return { kind: 'ready', state: { openArchives } } as GitStateResult
+  }
+
+  function listed(...entries: [string, number | null][]): ArchivedListResult {
+    return {
+      ok: true,
+      targetPath: '/p',
+      items: entries.map(([dir, lastModified]) => ({ dir, name: dir, archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete', lastModified })),
+    }
+  }
+
+  const open = (...dirs: string[]): GitOpenArchive[] => dirs.map(dir => ({ dir, stage: 'uncommitted' }))
+
+  it('只留 git 列出的，帶上階段，最近修改的在前', async () => {
+    const store = useChangesStore()
+    gateway.listArchived.mockResolvedValue(listed(['a', 1], ['b', 2], ['old', 3]))
+
+    await store.loadArchived(gitSays([{ dir: 'a', stage: 'unpushed' }, { dir: 'b', stage: 'uncommitted' }]))
+
+    expect(store.archived.map(item => [item.dir, item.stage])).toEqual([['b', 'uncommitted'], ['a', 'unpushed']])
+  })
+
+  it.each<[string, GitStateResult | null]>([
+    ['沒有還沒推的', gitSays([])],
+    ['git 還沒讀到', null],
+    ['git 沒讀到封存', gitSays(null)],
+    ['git 讀取失敗', { kind: 'read-failed', output: '' }],
+    ['不是 repo', { kind: 'not-a-repo' }],
+  ])('%s：不呼叫 listArchived', async (_, state) => {
+    await useChangesStore().loadArchived(state)
+
+    expect(gateway.listArchived).not.toHaveBeenCalled()
+  })
+
+  it('版本低於 1.14：沒有還沒推的封存', async () => {
+    const store = useChangesStore()
+    gateway.listArchived.mockResolvedValueOnce(listed(['a', 1]))
+    await store.loadArchived(gitSays(open('a')))
+    gateway.listArchived.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind: 'cli-outdated', message: 'x' } })
+
+    await store.loadArchived(gitSays(open('a')))
+
+    expect(store.archived).toEqual([])
+  })
+
+  it('這次讀取失敗（git 或 CLI）保留上一次', async () => {
+    const store = useChangesStore()
+    gateway.listArchived.mockResolvedValueOnce(listed(['a', 1]))
+    await store.loadArchived(gitSays(open('a')))
+
+    gateway.listArchived.mockResolvedValueOnce({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } })
+    await store.loadArchived(gitSays(open('a')))
+    await store.loadArchived(gitSays(null))
+    await store.loadArchived({ kind: 'read-failed', output: '' })
+
+    expect(names(store.archived)).toEqual(['a'])
+  })
+
+  it.each<[string, GitStateResult]>([
+    ['不是 git repo', { kind: 'not-a-repo' }],
+    ['沒有安裝 git', { kind: 'not-installed' }],
+  ])('%s：先前讀到的清掉', async (_, state) => {
+    const store = useChangesStore()
+    gateway.listArchived.mockResolvedValue(listed(['a', 1]))
+    await store.loadArchived(gitSays(open('a')))
+
+    await store.loadArchived(state)
+
+    expect(store.archived).toEqual([])
+  })
+
+  it('commit 之後階段改為還沒推；推送後 3 筆一起消失', async () => {
+    const store = useChangesStore()
+    gateway.listArchived.mockResolvedValue(listed(['a', 3], ['b', 2], ['c', 1]))
+    await store.loadArchived(gitSays(open('a', 'b', 'c')))
+    expect(store.archived.map(item => item.stage)).toEqual(['uncommitted', 'uncommitted', 'uncommitted'])
+
+    await store.loadArchived(gitSays(['a', 'b', 'c'].map(dir => ({ dir, stage: 'unpushed' }))))
+    expect(store.archived.map(item => [item.dir, item.stage])).toEqual([['a', 'unpushed'], ['b', 'unpushed'], ['c', 'unpushed']])
+
+    await store.loadArchived(gitSays([]))
+    expect(store.archived).toEqual([])
+  })
+
+  it('還沒推的封存不算進進行中的清單與數量', async () => {
+    const store = useChangesStore()
+    serverSays([active('x')])
+    await store.load()
+    gateway.listArchived.mockResolvedValue(listed(['a', 1]))
+
+    await store.loadArchived(gitSays(open('a')))
+
+    expect(names(store.archived)).toEqual(['a'])
+    expect(names(store.changes)).toEqual(['x'])
+    expect(names(store.visibleChanges)).toEqual(['x'])
+    expect(store.activeCount).toBe(1)
+  })
+
+  it('切換專案時前一個專案的封存立刻清掉', async () => {
+    const store = useChangesStore()
+    gateway.listArchived.mockResolvedValue(listed(['a', 1]))
+    await store.loadArchived(gitSays(open('a')))
+
+    store.invalidate()
+
+    expect(store.archived).toEqual([])
+  })
+
+  it('推送後清空，先前還在飛的讀取不會把它寫回來', async () => {
+    const store = useChangesStore()
+    gateway.listArchived.mockResolvedValueOnce(listed(['a', 1]))
+    await store.loadArchived(gitSays(open('a')))
+    const slow = makeDeferred<ArchivedListResult>()
+    gateway.listArchived.mockReturnValueOnce(slow.promise)
+    const running = store.loadArchived(gitSays(open('a')))
+
+    await store.loadArchived(gitSays([]))
+    slow.resolve(listed(['a', 1]))
+    await running
+
+    expect(store.archived).toEqual([])
+  })
+
+  it('兩次讀取的回應順序相反時以後發的為準', async () => {
+    const store = useChangesStore()
+    const slow = makeDeferred<ArchivedListResult>()
+    gateway.listArchived.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(listed(['a', 1], ['b', 2]))
+    const first = store.loadArchived(gitSays(open('a')))
+
+    await store.loadArchived(gitSays(open('a', 'b')))
+    slow.resolve(listed(['a', 1]))
+    await first
+
+    expect(names(store.archived)).toEqual(['b', 'a'])
+  })
+
+  it('清單還沒回來又讀了一次 git：先回來的照樣寫入，檔案一直在寫也等得到', async () => {
+    const store = useChangesStore()
+    const [first, second] = [makeDeferred<ArchivedListResult>(), makeDeferred<ArchivedListResult>()]
+    gateway.listArchived.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const running = [store.loadArchived(gitSays(open('a'))), store.loadArchived(gitSays(open('a')))]
+
+    first.resolve(listed(['a', 1]))
+    await running[0]
+    expect(names(store.archived)).toEqual(['a'])
+
+    second.resolve(listed(['a', 2]))
+    await running[1]
+    expect(store.archived[0]!.lastModified).toBe(2)
+  })
+
+  it('同一份 git 狀態的讀取還沒回來時不再呼叫一次', async () => {
+    const store = useChangesStore()
+    gateway.listArchived.mockResolvedValue(listed(['a', 1]))
+    const state = gitSays(open('a'))
+
+    await Promise.all([store.loadArchived(state), store.loadArchived(state)])
+
+    expect(gateway.listArchived).toHaveBeenCalledTimes(1)
+  })
+
+  it('切換專案後晚到的結果被丟掉', async () => {
+    const store = useChangesStore()
+    const slow = makeDeferred<ArchivedListResult>()
+    gateway.listArchived.mockReturnValueOnce(slow.promise)
+    const running = store.loadArchived(gitSays(open('a')))
+
+    store.invalidate()
+    slow.resolve(listed(['a', 1]))
+    await running
+
+    expect(store.archived).toEqual([])
   })
 })

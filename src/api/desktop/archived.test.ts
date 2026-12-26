@@ -129,8 +129,8 @@ describe('desktop/archived', () => {
       expect(shell.readTextFile).not.toHaveBeenCalled()
       expect(result).toMatchObject({ ok: true, targetPath: REPO })
       expect(result.ok && result.items).toEqual([
-        { dir: '2026-02-03-add-y', name: 'add-y', archivedAt: '2026-02-03', completedTasks: 1, totalTasks: 1, status: 'complete' },
-        { dir: '2026-01-02-add-x', name: 'add-x', archivedAt: '2026-01-02', completedTasks: 1, totalTasks: 2, status: 'in-progress' },
+        { dir: '2026-02-03-add-y', name: 'add-y', archivedAt: '2026-02-03', completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: Date.parse('2026-02-03T00:00:00Z') },
+        { dir: '2026-01-02-add-x', name: 'add-x', archivedAt: '2026-01-02', completedTasks: 1, totalTasks: 2, status: 'in-progress', lastModified: Date.parse('2026-09-01T00:00:00Z') },
       ])
     })
 

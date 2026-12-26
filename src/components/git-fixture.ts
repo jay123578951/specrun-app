@@ -25,6 +25,8 @@ export function ready(state: Partial<GitRepoState> = {}): GitStateResult {
       conflicts: [],
       operation: null,
       operationBranch: null,
+      openArchives: [],
+      archiveDirs: [],
       ...state,
     },
   }

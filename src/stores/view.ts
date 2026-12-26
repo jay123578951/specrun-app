@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
+import { splitDatePrefix } from '../api/normalize-archived'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
 import { useGitStore } from './git'
@@ -42,6 +43,9 @@ export const useViewStore = defineStore('view', () => {
    */
   const pendingOpen = ref<PendingOpen | null>(null)
 
+  const awaited = shallowRef<{ target: PendingOpen, settled: boolean } | null>(null)
+  const linkWaiting = computed(() => !!awaited.value && !awaited.value.settled && awaited.value.target === pendingOpen.value)
+
   const detailsCollapsed = ref(readDetailsCollapsed())
   const changesScreen = computed<ChangesScreen>(() => {
     const projects = useProjectsStore()
@@ -53,11 +57,15 @@ export const useViewStore = defineStore('view', () => {
       return 'loading'
     if (failure === 'not-openspec-project')
       return 'not-openspec'
+    if (linkWaiting.value || useDetailStore().resuming)
+      return 'loading'
     if (useDetailStore().isOpen)
       return 'change'
     if (failure === 'call-failed')
       return 'load-failed'
-    return changes.cliUnavailable ? 'cli-unavailable' : 'no-active'
+    if (changes.cliUnavailable)
+      return 'cli-unavailable'
+    return changes.archivedPending ? 'loading' : 'no-active'
   })
 
   const asideVisible = computed(() => {
@@ -69,6 +77,8 @@ export const useViewStore = defineStore('view', () => {
       return path !== null && kind !== 'not-a-repo' && kind !== 'not-installed'
     }
     return useDetailStore().isOpen
+      && !linkWaiting.value
+      && !useDetailStore().resuming
       && useChangesStore().blockingError?.kind !== 'not-openspec-project'
       && !detailsCollapsed.value
   })
@@ -115,17 +125,20 @@ export const useViewStore = defineStore('view', () => {
 
   /**
    * Changes 沒有 `enter()` 可以等——清單是 App 掛載時就載入、跨頁常駐的（design D5）。
-   * 目標是 changes 時查目前的 active＋parked 清單（呼叫方確認清單已載入完成），找到就開詳情、
-   * 找不到就沿用既有的全域 toast；清單讀取失敗時放棄，也不提示。回傳有沒有打開連結指定的那一筆。
+   * 目標是 changes 時查目前的 active、parked 與還沒推的封存清單（呼叫方確認清單已載入完成），找到就開詳情、
+   * 找不到就沿用既有的全域 toast；清單讀取失敗時放棄，也不提示。git 認得那筆封存、
+   * 封存清單還沒列出來時，先留著目標等清單讀完。回傳呼叫方是否不必再挑別筆。
    */
   function consumeForChanges(): boolean {
-    if (pendingOpen.value?.view !== 'changes')
+    const target = pendingOpen.value
+    if (target?.view !== 'changes')
       return false
 
-    const id = pendingOpen.value.id
-    pendingOpen.value = null
-
+    const id = target.id
     const store = useChangesStore()
+    if (!store.blockingError && awaitArchivedList(target))
+      return true
+    pendingOpen.value = null
     if (store.blockingError)
       return false
 
@@ -137,8 +150,38 @@ export const useViewStore = defineStore('view', () => {
       void useDetailStore().show(id, true)
       return true
     }
+    const archived = store.archived.find(item => item.name === id)
+    if (archived) {
+      void useDetailStore().showArchived(archived)
+      return true
+    }
     store.notify(`Could not find "${id}". It may have been moved or removed.`)
     return false
+  }
+
+  function awaitArchivedList(target: PendingOpen): boolean {
+    const store = useChangesStore()
+    const named = (item: { name: string }) => item.name === target.id
+    if (store.visibleChanges.some(named) || store.visibleParked.some(named) || store.archived.some(named))
+      return false
+    if (awaited.value?.target === target)
+      return !awaited.value.settled
+
+    const git = useGitStore().stateOf(useProjectsStore().currentPath)
+    const listing = git?.kind === 'ready'
+      && git.state.openArchives?.some(item => splitDatePrefix(item.dir).name === target.id)
+    if (!listing || store.archivedUnsupported)
+      return false
+
+    awaited.value = { target, settled: false }
+    const settle = (): void => {
+      if (pendingOpen.value !== target)
+        return
+      awaited.value = { target, settled: true }
+      useDetailStore().reselect()
+    }
+    void store.loadArchived(git).then(settle, settle)
+    return true
   }
 
   return { currentView, pendingOpen, detailsCollapsed, changesScreen, asideVisible, toggleDetails, show, openOn, consumePendingOpen, consumeForChanges }

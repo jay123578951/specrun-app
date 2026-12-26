@@ -2,7 +2,7 @@
 import type { ArtifactView, ChangeSummary, GatewayErrorKind, ParkedSummary } from '../api'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { renderMarkdown } from '../markdown/render'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
@@ -20,6 +20,7 @@ const gateway = vi.hoisted(() => ({
   listParked: vi.fn(),
   getChangeDetail: vi.fn(),
   getParkedDetail: vi.fn(),
+  getArchivedDetail: vi.fn(),
   toggleTask: vi.fn(),
   parkChange: vi.fn(),
   unparkChange: vi.fn(),
@@ -220,6 +221,31 @@ describe('標題列', () => {
     expect(useDetailStore().currentTab).toBe('tasks')
     expect(header(wrapper)).not.toContain('Check all')
     expect(wrapper.find('input[data-line]').exists()).toBe(false)
+  })
+
+  it('看著 tasks 時被封存：分頁與捲動位置不變，沒有 Check all，勾選框不能按', async () => {
+    const state = ready({ openArchives: [], archiveDirs: [] })
+    gateway.getGitState.mockResolvedValue(state)
+    useGitStore().entries['/p'] = { state, running: null, failure: null }
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [] })
+    const wrapper = await page([active('a')])
+    useDetailStore().selectTab('tasks')
+    await settle()
+    const scroller = wrapper.get('header + div > div').element
+    scroller.scrollTop = 120
+
+    const dir = '2026-12-26-a'
+    gateway.getGitState.mockResolvedValue(ready({ openArchives: [{ dir, stage: 'uncommitted' }], archiveDirs: [dir] }))
+    gateway.getArchivedDetail.mockResolvedValue({ ok: true, detail: { name: dir, artifacts: answer().detail.artifacts } })
+    serve([])
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await settle()
+
+    expect([useDetailStore().source, useDetailStore().currentTab, scroller.scrollTop]).toEqual(['archived', 'tasks', 120])
+    expect(header(wrapper)).toEqual(['proposal', 'design', 'specs', 'tasks', 'Copy change name', 'Details'])
+    const boxes = wrapper.findAll('input[type="checkbox"]')
+    expect([boxes.length, boxes.every(box => box.attributes('disabled') !== undefined)]).toEqual([3, true])
   })
 
   describe('用鍵盤按 Check all', () => {
@@ -539,25 +565,54 @@ describe('no active changes', () => {
     expect(wrapper.get('[data-test="git-card"]').element).toBe(git)
   })
 
-  it('封存唯一一筆之後：右欄原本收起也顯示，只有 Git 區，按鈕為 Merge；再打開一筆恢復收起', async () => {
-    useGitStore().entries['/p'] = {
-      state: ready({
-        branch: 'feat/add-report',
-        branches: [
-          branch('dev', { upstream: upstream('dev'), comparison: { onlyBranch: 0, onlyHead: 1 } }),
-          branch('feat/add-report'),
-        ],
-      }),
-      running: null,
-      failure: null,
-    }
+  it('在開發分支封存並 commit 唯一一筆、還沒推：仍是那一筆，右欄的 Git 按鈕為 Merge', async () => {
+    const at = (dirs: string[]) => ready({
+      branch: 'feat/add-report',
+      branches: [
+        branch('dev', { upstream: upstream('dev'), comparison: { onlyBranch: 0, onlyHead: 1 } }),
+        branch('feat/add-report'),
+      ],
+      openArchives: dirs.map(dir => ({ dir, stage: 'unpushed' })),
+      archiveDirs: dirs,
+    })
+    const dir = '2026-12-26-add-report'
+    gateway.getGitState.mockResolvedValue(at([]))
+    useGitStore().entries['/p'] = { state: at([]), running: null, failure: null }
+    const wrapper = await page([active('add-report')])
+
+    gateway.getGitState.mockResolvedValue(at([dir]))
+    gateway.getArchivedDetail.mockResolvedValue({ ok: true, detail: { name: dir, artifacts: answer().detail.artifacts } })
+    serve([])
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await settle()
+
+    expect([useDetailStore().changeName, useDetailStore().source]).toEqual(['add-report', 'archived'])
+    expect(text(wrapper)).not.toContain('No active changes')
+    expect(wrapper.get('aside [data-test="git-card"]').findAll('button').map(each => each.text())).toContain('Merge')
+  })
+
+  it('唯一一筆被刪除之後：右欄原本收起也顯示，只有 Git 區，按鈕為 Merge；再打開一筆恢復收起', async () => {
+    const state = ready({
+      branch: 'feat/add-report',
+      branches: [
+        branch('dev', { upstream: upstream('dev'), comparison: { onlyBranch: 0, onlyHead: 1 } }),
+        branch('feat/add-report'),
+      ],
+    })
+    gateway.getGitState.mockResolvedValue(state)
+    useGitStore().entries['/p'] = { state, running: null, failure: null }
     useViewStore().toggleDetails()
     const wrapper = await page([active('add-report')])
     expect(wrapper.find('aside').exists()).toBe(false)
 
     serve([])
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     await useChangesStore().loadSilently()
     await useDetailStore().syncWithChanges()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1500)
+    vi.useRealTimers()
     await settle()
     expect(text(wrapper)).toContain('No active changes')
     const aside = wrapper.get('aside')
@@ -999,5 +1054,123 @@ describe('refresh 按鈕的說明與按下之後', () => {
     await flushPromises()
     expect(gateway.getDiagnostics).toHaveBeenCalledTimes(2)
     expect(status(wrapper)).toEqual(shown)
+  })
+})
+
+describe('還沒推的封存：標題列與 Esc', () => {
+  const sealed = { dir: '2026-06-22-old', name: 'old', stage: 'unpushed' as const, archivedAt: '2026-06-22', completedTasks: 1, totalTasks: 1, status: 'complete' as const, lastModified: 1 }
+
+  async function withSealed() {
+    gateway.getArchivedDetail.mockResolvedValue(answer('封存的內文'))
+    const wrapper = await page([], [parked('p')])
+    useChangesStore().archived = [sealed]
+    return wrapper
+  }
+
+  it('封存的沒有 Park 與關閉鈕，右邊只有複製與右欄的開關，Esc 沒有作用', async () => {
+    const wrapper = await withSealed()
+    useChangesStore().parked = []
+    await useDetailStore().showArchived(sealed)
+    await settle()
+    expect(header(wrapper)).toEqual(['proposal', 'design', 'specs', 'tasks', 'Copy change name', 'Details'])
+
+    const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+    ;(wrapper.vm as unknown as { handleKey: (event: KeyboardEvent) => void }).handleKey(event)
+    await settle()
+    expect([useDetailStore().changeName, useDetailStore().source]).toEqual(['old', 'archived'])
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('有封存時打開 Parked 沒有關閉鈕，Esc 沒有作用', async () => {
+    const wrapper = await withSealed()
+    await useDetailStore().show('p', true)
+    await settle()
+    expect(header(wrapper)).not.toContain('Close')
+    const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+    ;(wrapper.vm as unknown as { handleKey: (event: KeyboardEvent) => void }).handleKey(event)
+    await settle()
+    expect(useDetailStore().changeName).toBe('p')
+    expect(event.defaultPrevented).toBe(false)
+
+    useChangesStore().archived = []
+    await settle()
+    expect(header(wrapper)).toContain('Close')
+  })
+})
+
+describe('正在看的從進行中消失、git 還判斷不出來', () => {
+  const GONE = 'This change is no longer in openspec/changes'
+
+  async function watching() {
+    const state = ready({ openArchives: [], archiveDirs: [] })
+    gateway.getGitState.mockResolvedValue(state)
+    useGitStore().entries['/p'] = { state, running: null, failure: null }
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [] })
+    const wrapper = await page([active('a'), active('b')])
+    useDetailStore().selectTab('tasks')
+    await settle()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    return wrapper
+  }
+
+  async function vanish() {
+    serve([active('b')])
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  function controls(wrapper: Wrapper) {
+    const park = wrapper.get('header').findAll('button').find(el => el.find('.i-lucide-pause').exists())!
+    const boxes = wrapper.findAll('input[type="checkbox"]')
+    return {
+      park: [park.attributes('aria-disabled'), park.attributes('title')],
+      boxes: boxes.map(box => box.attributes('disabled') === undefined),
+      checkAll: header(wrapper).includes('Check all'),
+    }
+  }
+
+  const usable = { park: ['false', 'Park this change'], boxes: [true, true, true], checkAll: true }
+
+  it('超過 0.3 秒：任務不能勾、Park 停用並說明原因；變回進行中後恢復', async () => {
+    const wrapper = await watching()
+    gateway.getGitState.mockResolvedValue({ kind: 'read-failed', output: 'x' })
+    await vanish()
+    await vi.advanceTimersByTimeAsync(299)
+    expect(controls(wrapper)).toEqual(usable)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(controls(wrapper)).toEqual({ park: ['true', GONE], boxes: [false, false, false], checkAll: false })
+    await wrapper.findAll('input[type="checkbox"]')[1]!.trigger('click')
+    await button(wrapper, GONE).trigger('click')
+    expect([useDetailStore().changeName, gateway.toggleTask.mock.calls, gateway.parkChange.mock.calls]).toEqual(['a', [], []])
+
+    serve([active('a'), active('b')])
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(controls(wrapper)).toEqual(usable)
+  })
+
+  it('0.3 秒內判斷出是封存：Park 沒有出現過停用的樣子', async () => {
+    const wrapper = await watching()
+    const dir = '2026-12-26-a'
+    const state = ready({ openArchives: [{ dir, stage: 'uncommitted' }], archiveDirs: [dir] })
+    gateway.getGitState.mockImplementation(() => new Promise(resolve => setTimeout(resolve, 200, state)))
+    gateway.getArchivedDetail.mockResolvedValue({ ok: true, detail: { name: dir, artifacts: answer().detail.artifacts } })
+    const disabled: string[] = []
+    const observer = new MutationObserver(() => disabled.push(...[...document.querySelectorAll('header [aria-disabled="true"]')].map(label)))
+    observer.observe(wrapper.element, { subtree: true, childList: true, attributes: true })
+    onTestFinished(() => observer.disconnect())
+
+    await vanish()
+    expect(controls(wrapper)).toEqual(usable)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(useDetailStore().source).toBe('archived')
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect([disabled, useChangesStore().vanishingName]).toEqual([[], null])
   })
 })

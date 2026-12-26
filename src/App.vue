@@ -60,6 +60,11 @@ const panelOpen = computed(() => {
 
 let unsubscribe: (() => void) | null = null
 
+watch(
+  [() => git.stateOf(projects.currentPath), () => store.generation],
+  ([state]) => void store.loadArchived(state),
+)
+
 onMounted(async () => {
   // 檔案變動的自動重載從這裡起訂閱；通知已在 server 端 debounce 過。
   unsubscribe = gateway.subscribeToChanges(() => syncFromWatcher())
@@ -71,7 +76,7 @@ onMounted(async () => {
 
   // 專案清單先到位：主區才知道現在是「無目標專案」還是「這個專案讀不到」
   await projects.load()
-  void git.refresh(projects.currentPath)
+  store.loadGitForOpening(projects.currentPath)
   await store.load()
   detail.reselect()
   void store.checkLive()

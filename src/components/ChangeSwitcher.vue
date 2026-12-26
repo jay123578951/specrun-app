@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import type { ChangeSummary, ParkedSummary } from '../api'
+import type { GitOpenArchive } from '../api/git/types'
+import type { OpenArchiveSummary } from '../stores/changes'
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, useTemplateRef, watch } from 'vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
+import { useGitStore } from '../stores/git'
+import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
 import { changeStatusLabel, isParked } from '../utils/change-status'
 import { useNow } from '../utils/now'
@@ -17,6 +21,8 @@ const ICON_LIMIT = 5
 
 const changes = useChangesStore()
 const detail = useDetailStore()
+const git = useGitStore()
+const projects = useProjectsStore()
 const settings = useSettingsStore()
 const now = useNow()
 
@@ -26,11 +32,32 @@ const trigger = useTemplateRef<HTMLElement>('trigger')
 const menu = useTemplateRef<HTMLElement>('menu')
 
 const current = computed(() => detail.currentChange)
+const shown = computed(() => detail.currentArchived ?? current.value)
 const parked = computed(() => current.value ? isParked(current.value) : detail.isParked)
+const archived = computed(() => detail.source === 'archived')
+const kind = computed(() => archived.value ? 'unpushed' : parked.value ? 'parked' : 'active')
 const name = computed(() => splitName(detail.changeName ?? ''))
-const switchable = computed(() => changes.activeCount + changes.parkedCount > 1)
+
+const unlisted = computed(() => {
+  const item = detail.currentArchived
+  if (!item || changes.archived.some(each => each.dir === item.dir))
+    return null
+  const result = git.stateOf(projects.currentPath)
+  const open = result?.kind === 'ready' ? result.state.openArchives : null
+  return { item, stage: open?.find(each => each.dir === item.dir)?.stage ?? null }
+})
+const archivedCount = computed(() => changes.archived.length + (unlisted.value ? 1 : 0))
+
+const switchable = computed(() => detail.entryCount > 1)
 const showsIcons = computed(() => changes.activeCount > 1)
-const otherGroup = computed(() => parked.value && changes.activeCount ? `${changes.activeCount} active` : `${changes.parkedCount} parked`)
+const otherGroup = computed(() => {
+  const onlyActive = changes.activeCount === 1 ? changes.visibleChanges[0]!.name : null
+  if (onlyActive !== null && (parked.value || archived.value || onlyActive !== detail.changeName))
+    return '1 active'
+  if (archivedCount.value > (archived.value ? 1 : 0))
+    return `${archivedCount.value} archived`
+  return `${changes.parkedCount} parked`
+})
 
 const openedBy = ref<'hover' | 'click' | null>(null)
 const menuMaxHeight = ref<string>()
@@ -38,22 +65,56 @@ let timer: ReturnType<typeof setTimeout> | undefined
 
 const groups = computed(() => [
   { title: 'Active', rows: changes.visibleChanges.map(toRow) },
+  { title: 'Archived, not committed', rows: archivedRows('uncommitted') },
+  { title: 'Archived, not pushed', rows: archivedRows('unpushed') },
+  { title: 'Archived', rows: archivedRows(null) },
   { title: 'Parked', rows: changes.visibleParked.map(toRow) },
 ].filter(group => group.rows.length > 0))
 
 function toRow(change: ChangeSummary | ParkedSummary) {
   const moving = changes.parkPending === change.name
-  const at = isParked(change) ? change.parkedAt : change.lastModified
+  const stopped = isParked(change)
   return {
-    change,
-    name: splitName(change.name),
-    parked: isParked(change),
-    status: isParked(change) ? null : changeStatusLabel(change),
-    section: isParked(change) && !moving ? change.currentSection : detail.cachedSection(change.name),
-    done: !isParked(change) && change.totalTasks > 0 && change.completedTasks >= change.totalTasks,
+    ...baseRow(change, stopped ? change.parkedAt : change.lastModified),
+    key: change.name,
+    movable: change,
+    selected: change === current.value,
+    kind: stopped ? 'parked' as const : 'active' as const,
+    status: stopped ? null : changeStatusLabel(change),
+    section: stopped && !moving ? change.currentSection : detail.cachedSection(change.name),
+    done: !stopped && isDone(change),
     moving,
-    time: describeTime(at, now.value),
+    show: () => detail.show(change.name, stopped),
   }
+}
+
+function archivedRows(stage: GitOpenArchive['stage'] | null) {
+  const listed = changes.archived.filter(item => item.stage === stage)
+  const rows = unlisted.value?.stage === stage ? [unlisted.value.item, ...listed] : listed
+  return rows.map(toArchivedRow)
+}
+
+function toArchivedRow(item: OpenArchiveSummary) {
+  return {
+    ...baseRow(item, item.lastModified ?? null),
+    key: item.dir,
+    movable: null,
+    selected: item.dir === detail.archiveDir,
+    kind: 'unpushed' as const,
+    status: null,
+    section: null,
+    done: isDone(item),
+    moving: false,
+    show: () => detail.showArchived(item),
+  }
+}
+
+function baseRow(change: ChangeSummary | ParkedSummary | OpenArchiveSummary, at: number | null) {
+  return { change, name: splitName(change.name), time: describeTime(at, now.value) }
+}
+
+function isDone({ completedTasks, totalTasks }: { completedTasks: number, totalTasks: number }): boolean {
+  return totalTasks > 0 && completedTasks >= totalTasks
 }
 
 function open(by: 'hover' | 'click'): void {
@@ -94,12 +155,12 @@ function toggle(): void {
     pin()
 }
 
-function choose(change: ChangeSummary | ParkedSummary): void {
+function choose(row: ReturnType<typeof toRow> | ReturnType<typeof toArchivedRow>): void {
   if (menu.value?.contains(document.activeElement))
     trigger.value?.focus()
   close()
-  if (change !== current.value)
-    void detail.show(change.name, isParked(change))
+  if (!row.selected)
+    void row.show()
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -158,7 +219,7 @@ onUnmounted(() => {
       <component
         :is="switchable ? 'button' : 'div'"
         ref="trigger"
-        class="h-[36px] max-w-full flex items-center gap-[10px] rounded-row pl-[10px] pr-[6px] text-ui-dialog text-text leading-[1.6]"
+        class="h-[36px] max-w-full flex items-center gap-[8px] rounded-row pl-[10px] pr-[6px] text-ui-dialog text-text leading-[1.6]"
         :class="switchable ? ['hover:bg-control active:bg-control-hover kbd-focus', openedBy ? 'bg-control' : ''] : ''"
         :type="switchable ? 'button' : undefined"
         :aria-expanded="switchable ? openedBy !== null : undefined"
@@ -166,10 +227,11 @@ onUnmounted(() => {
         @click="switchable && toggle()"
       >
         <StatusIcon
-          v-if="current && (parked || !showsIcons)"
-          :kind="parked ? 'parked' : 'active'"
-          :completed="current.completedTasks"
-          :total="current.totalTasks"
+          v-if="shown && (kind !== 'active' || !showsIcons)"
+          class="mr-[2px]"
+          :kind="kind"
+          :completed="shown.completedTasks"
+          :total="shown.totalTasks"
         />
         <span class="flex font-medium" :title="detail.changeName ?? undefined">
           <span
@@ -178,13 +240,10 @@ onUnmounted(() => {
           >{{ name.head }}</span>
           <span v-if="name.tail" class="shrink-0 whitespace-nowrap">{{ name.tail }}</span>
         </span>
-        <span
-          v-if="parked"
-          class="[--sr-control:var(--sr-control-tag)] h-[24px] shrink-0 rounded-full bg-control px-[10px] text-ui-menu text-text-2 leading-[24px]"
-        >Parked</span>
+        <span v-if="parked || archived" class="shrink-0 text-ui-note text-text-3">{{ parked ? 'Parked' : 'Archived' }}</span>
         <span
           v-if="switchable"
-          class="ml-[4px] h-[26px] inline-flex shrink-0 items-center gap-[5px] whitespace-nowrap rounded-full bg-control pl-[8px] pr-[7px] text-ui-sm text-text-2 font-medium tabular-nums"
+          class="h-[26px] inline-flex shrink-0 items-center gap-[5px] whitespace-nowrap rounded-full bg-control-hover pl-[9px] pr-[7px] text-ui-sm text-text font-medium shadow-[var(--sr-shadow-switch)] tabular-nums"
         >
           <template v-if="showsIcons">
             <StatusIcon
@@ -197,7 +256,7 @@ onUnmounted(() => {
             <span class="ml-[2px]">{{ changes.activeCount }}<span class="sr-only"> active</span></span>
           </template>
           <span v-else class="ml-[2px]">{{ otherGroup }}</span>
-          <span class="i-lucide-chevron-down h-[14px] w-[14px] text-text-3 -ml-[1px]" aria-hidden="true" />
+          <span class="i-lucide-chevron-down h-[14px] w-[14px] text-text-2 -ml-[1px]" aria-hidden="true" />
         </span>
       </component>
     </h2>
@@ -211,26 +270,26 @@ onUnmounted(() => {
       aria-label="Switch change"
     >
       <div class="overflow-y-auto p-[6px]" :style="{ maxHeight: menuMaxHeight }">
-        <div v-for="group in groups" :key="group.title" role="group" :aria-labelledby="`${menuId}-${group.title}`">
-          <h2 :id="`${menuId}-${group.title}`" class="px-[10px] pb-[5px] pt-[8px] text-ui-menu text-text-3">
+        <div v-for="(group, index) in groups" :key="group.title" role="group" :aria-labelledby="`${menuId}-group-${index}`">
+          <h2 :id="`${menuId}-group-${index}`" class="px-[10px] pb-[5px] pt-[8px] text-ui-menu text-text-3">
             {{ group.title }}
           </h2>
-          <div v-for="row in group.rows" :key="row.change.name" class="group relative">
+          <div v-for="row in group.rows" :key="row.key" class="group relative">
             <button
               type="button"
               class="w-full flex items-start gap-[11px] rounded-row px-[10px] py-[9px] text-left text-ui-side text-text kbd-focus"
-              :class="row.change === current ? 'bg-selected' : 'hover:bg-menu-hover'"
-              :aria-current="row.change === current ? 'true' : undefined"
-              @click="choose(row.change)"
+              :class="row.selected ? 'bg-selected' : 'hover:bg-menu-hover'"
+              :aria-current="row.selected ? 'true' : undefined"
+              @click="choose(row)"
             >
               <StatusIcon
                 class="mt-[3px]"
-                :kind="row.parked ? 'parked' : 'active'"
+                :kind="row.kind"
                 :completed="row.change.completedTasks"
                 :total="row.change.totalTasks"
               />
               <span class="min-w-0 flex-1">
-                <span class="flex whitespace-nowrap font-medium" :class="row.parked ? 'text-text-2' : ''" :title="row.change.name">
+                <span class="flex whitespace-nowrap font-medium" :class="row.kind === 'parked' ? 'text-text-2' : ''" :title="row.change.name">
                   <span class="truncate">{{ row.name.head }}</span>
                   <span v-if="row.name.tail" class="shrink-0">{{ row.name.tail }}</span>
                 </span>
@@ -244,16 +303,17 @@ onUnmounted(() => {
               </span>
               <time
                 class="min-w-[56px] shrink-0 text-right text-ui-sm text-text-3 tabular-nums"
-                :class="row.moving ? 'invisible' : 'group-focus-within:invisible group-hover:invisible'"
+                :class="row.moving ? 'invisible' : row.movable ? 'group-focus-within:invisible group-hover:invisible' : ''"
                 :datetime="row.time.iso"
               >{{ row.time.label }}</time>
             </button>
             <span
+              v-if="row.movable"
               class="absolute right-[9px] top-1/2 -translate-y-1/2"
               :class="row.moving ? '' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'"
             >
               <ParkButton
-                :change="row.change"
+                :change="row.movable"
                 class="icon-btn-menu"
                 :data-park="row.change.name"
                 :data-group="group.title"

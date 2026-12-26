@@ -182,6 +182,7 @@ export interface ArchivedSummary {
   completedTasks: number
   totalTasks: number
   status: ChangeStatus
+  lastModified?: number | null
 }
 
 export type ArchivedListResult

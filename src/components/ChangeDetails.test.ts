@@ -15,9 +15,12 @@ import { onDev, ready } from './git-fixture'
 const gateway = vi.hoisted(() => ({
   getChangeDetail: vi.fn(),
   getParkedDetail: vi.fn(),
+  getArchivedDetail: vi.fn(),
   toggleTask: vi.fn(),
   getGitState: vi.fn(),
   pushBranch: vi.fn(),
+  listChanges: vi.fn(),
+  listParked: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -127,6 +130,29 @@ describe('status 與 Updated', () => {
     await nextTick()
     expect(rows()[0]).toEqual(['Status', 'All tasks done'])
     expect(wrapper.get('dd svg').attributes('data-shape')).toBe('done')
+  })
+
+  it.each([
+    { title: 'openspec 無法執行使清單清空', isParked: false, kind: 'cli-unavailable' },
+    { title: '正在看的 Parked 已在外面移走、進行中清單讀取失敗', isParked: true, kind: 'call-failed' },
+  ])('清單裡查不到（$title）：不顯示 Status 與 Updated，Progress 照常', async ({ isParked, kind }) => {
+    if (isParked)
+      useChangesStore().parked = [parked('x')]
+    else
+      useChangesStore().changes = [active('x')]
+    const { wrapper, rows } = await open('x', isParked)
+    expect(rows()).toHaveLength(2)
+
+    gateway.listChanges.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind, message: 'x' } })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    await useChangesStore().load()
+    await flushPromises()
+
+    expect(useDetailStore().changeName).toBe('x')
+    expect(wrapper.find('dl').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/Status|Updated/)
+    expect(wrapper.get('#progress-heading').text()).toBe('Progress')
+    expect(wrapper.find('[role=progressbar]').exists()).toBe(true)
   })
 
   it('時間隨著時間經過更新', async () => {
@@ -472,5 +498,24 @@ describe('右欄裡的 Git 區', () => {
     await flushPromises()
 
     expect(document.querySelector('dialog')).toBeNull()
+  })
+})
+
+describe('還沒推的封存', () => {
+  it.each([
+    [8, 8, 'done', 'text-done'],
+    [7, 8, 'part', 'text-attention'],
+    [0, 0, 'empty', 'text-ring'],
+  ])('%i/%i：Status 寫 Archived，Updated 為封存前的修改時間', async (completedTasks, totalTasks, shape, tone) => {
+    gateway.getArchivedDetail.mockImplementation(withTasks([tasksOf([1, 2])]))
+    await useDetailStore().showArchived({ dir: '2026-06-22-x', name: 'x', stage: 'unpushed', archivedAt: '2026-06-22', completedTasks, totalTasks, status: 'complete', lastModified: NOW - 2 * DAY })
+    const wrapper = mount(ChangeDetails, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.findAll('dt').map(term => term.text())).toEqual(['Status', 'Updated'])
+    expect(wrapper.findAll('dd').map(value => value.text())).toEqual(['Archived', '2d ago'])
+    const icon = wrapper.get('dd svg')
+    expect(icon.attributes('data-shape')).toBe(shape)
+    expect(icon.classes()).toContain(tone)
+    expect(wrapper.findAll('[role=progressbar] > *')).toHaveLength(1)
   })
 })

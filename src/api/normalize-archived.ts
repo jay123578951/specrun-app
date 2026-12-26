@@ -14,7 +14,7 @@ import type {
   ChangeDetailResult,
 } from './types'
 import { isCliTooOld } from './cli-version'
-import { classifyListPayload, stripAnsi } from './normalize'
+import { classifyListPayload, stripAnsi, toEpochMs } from './normalize'
 import { toTaskStatus } from './task-progress'
 
 /** archive 的目錄命名慣例 `YYYY-MM-DD-<name>` */
@@ -61,12 +61,12 @@ export function normalizeArchivedList(probe: ArchivedListProbe): ArchivedListRes
   return { ok: true, targetPath: probe.targetPath, items: items.sort(byArchivedAtDesc) }
 }
 
-/** 日期與名稱只從 `name`（完整目錄名）拆；CLI 的 `lastModified` 是檔案修改時刻，不讀 */
+/** 日期與名稱只從 `name`（完整目錄名）拆；CLI 的 `lastModified` 是檔案修改時刻，不當歸檔日期 */
 function toArchivedSummary(raw: unknown): ArchivedSummary | null {
   if (typeof raw !== 'object' || raw === null)
     return null
 
-  const { name: dir, completedTasks, totalTasks } = raw as Record<string, unknown>
+  const { name: dir, completedTasks, totalTasks, lastModified } = raw as Record<string, unknown>
   if (typeof dir !== 'string' || !dir)
     return null
   if (!Number.isFinite(completedTasks) || !Number.isFinite(totalTasks))
@@ -80,6 +80,7 @@ function toArchivedSummary(raw: unknown): ArchivedSummary | null {
     completedTasks: completedTasks as number,
     totalTasks: totalTasks as number,
     status: toTaskStatus(completedTasks as number, totalTasks as number),
+    lastModified: toEpochMs(lastModified),
   }
 }
 

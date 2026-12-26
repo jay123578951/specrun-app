@@ -287,7 +287,7 @@ App 開著且規劃檔沒有變動時，清單卡片的更新時間 SHALL 比照
 - **THEN** 主區切至 Archived 頁，並打開該封存 change 的詳情
 
 #### Scenario: 目標已不存在
-- **WHEN** 使用者點擊一個 change 連結，而該 change 已經被封存或刪除
+- **WHEN** 使用者點擊一個 change 連結，而該 change 已經被刪除，或封存後已經推上遠端
 - **THEN** 主區切到 Changes 頁，顯示離開前或最近修改的那一筆，並出現找不到該 change 的非阻斷提示
 
 #### Scenario: 目標頁讀取失敗
@@ -301,6 +301,18 @@ App 開著且規劃檔沒有變動時，清單卡片的更新時間 SHALL 比照
 #### Scenario: 進行中的清單讀取失敗
 - **WHEN** Changes 頁的清單正處於讀取失敗的狀態（例如 openspec 無法執行），原本有打開的內容，使用者點擊一個 change 連結
 - **THEN** 不打開連結指的那一筆，即使它是讀得到的 Parked；原本那一筆留著，不出現找不到的提示
+
+#### Scenario: 目標剛封存
+- **WHEN** 使用者點擊一個 change 連結，而該 change 已經封存、還沒推上遠端
+- **THEN** 主區切到 Changes 頁並顯示該筆，不出現找不到的提示
+
+#### Scenario: 剛封存、清單還沒讀回來
+- **WHEN** 使用者點擊的 change 剛封存，git 已讀到、封存清單還沒讀回來
+- **THEN** 主區為載入中的畫面，讀完後打開它，不出現找不到的提示；封存清單讀取失敗時顯示原本那一筆，並出現找不到的提示
+
+#### Scenario: 同名的 change 不只一筆
+- **WHEN** 連結指的名稱同時有進行中、Parked 與還沒推的封存
+- **THEN** 依進行中、Parked、還沒推的封存的順序，打開第一個符合的
 
 ### Requirement: 鍵盤行為
 面板開啟期間 SHALL 支援：

@@ -4,7 +4,7 @@ import { normalizeArchivedDetail, normalizeArchivedList } from './normalize-arch
 
 const TARGET = '/repo'
 
-interface CliChange { name: string, completedTasks?: number, totalTasks?: number, lastModified?: string }
+interface CliChange { name: string, completedTasks?: number, totalTasks?: number, lastModified?: unknown }
 
 function cliChange(change: CliChange) {
   return {
@@ -44,6 +44,7 @@ describe('normalizeArchivedList: 卡片欄位', () => {
         completedTasks: 1,
         totalTasks: 2,
         status: 'in-progress',
+        lastModified: Date.parse('2026-08-14T00:00:00.000Z'),
       }],
     })
   })
@@ -63,6 +64,23 @@ describe('normalizeArchivedList: 卡片欄位', () => {
     ]))
 
     expect(result).toMatchObject({ items: [{ name: 'newer', archivedAt: '2026-09-01' }, { name: 'old', archivedAt: '2026-08-14' }] })
+  })
+
+  it.each([undefined, null, 'garbage', '', true, {}])('lastModified 為 %j 時只有那一筆是 null，其他筆照讀', (lastModified) => {
+    const result = normalizeArchivedList(listProbe([
+      { name: '2026-08-14-bad', lastModified },
+      { name: '2026-08-13-a', lastModified: '2026-08-13T16:38:21.245Z' },
+      { name: '2026-08-12-b', lastModified: '2026-08-20T01:02:03.000Z' },
+    ]))
+
+    expect(result).toMatchObject({
+      ok: true,
+      items: [
+        { name: 'bad', lastModified: null },
+        { name: 'a', lastModified: Date.UTC(2026, 7, 13, 16, 38, 21, 245) },
+        { name: 'b', lastModified: Date.UTC(2026, 7, 20, 1, 2, 3) },
+      ],
+    })
   })
 
   it('totalTasks 為 0：no-tasks，卡片不顯示進度', () => {

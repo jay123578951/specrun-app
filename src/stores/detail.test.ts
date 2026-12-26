@@ -5,8 +5,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, watch } from 'vue'
 import ArtifactBody from '../components/ArtifactBody.vue'
+import ChangeSwitcher from '../components/ChangeSwitcher.vue'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
+import { useGitStore } from './git'
+import { useProjectsStore } from './projects'
+import { useViewStore } from './view'
 
 const gateway = vi.hoisted(() => ({
   getChangeDetail: vi.fn(),
@@ -16,6 +20,11 @@ const gateway = vi.hoisted(() => ({
   parkChange: vi.fn(),
   unparkChange: vi.fn(),
   toggleTask: vi.fn(),
+  getGitState: vi.fn(),
+  listArchived: vi.fn(),
+  getArchivedDetail: vi.fn(),
+  listProjects: vi.fn(),
+  switchProject: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -979,5 +988,525 @@ describe('detail store：勾選任務的失敗提示', () => {
     gateway.toggleTask.mockResolvedValueOnce({ ok: true })
     await writes.批次()
     expect(messages()).toEqual([])
+  })
+})
+
+describe('detail store：還沒推的封存', () => {
+  interface Archive { name: string, at: number, stage: 'uncommitted' | 'unpushed' | null }
+  let world: { active: [string, number][], archives: Archive[], parked: string[] }
+
+  const DIR = (name: string) => `2026-12-26-${name}`
+  const gitNow = () => ({
+    kind: 'ready',
+    state: {
+      branch: 'main',
+      head: 'abc',
+      branches: [],
+      remotes: ['origin'],
+      openArchives: world.archives.filter(each => each.stage).map(each => ({ dir: DIR(each.name), stage: each.stage })),
+      archiveDirs: world.archives.map(each => DIR(each.name)),
+    },
+  })
+  const listNow = () => ({ ok: true, targetPath: '/p', changes: world.active.map(([name, at]) => ({ ...change(name), lastModified: at })) })
+  const file = (id: string, path: string, content: string) => ({ id, missing: false, files: [{ path, content }] })
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    vi.useFakeTimers()
+    world = { active: [['add-report', 2], ['fix-login', 1]], archives: [], parked: [] }
+    useProjectsStore().currentPath = '/p'
+    gateway.getGitState.mockImplementation(async () => gitNow())
+    gateway.listChanges.mockImplementation(async () => listNow())
+    gateway.listParked.mockImplementation(async () => ({ ok: true, parkAvailable: true, items: world.parked.map(parked) }))
+    gateway.listArchived.mockImplementation(async () => ({
+      ok: true,
+      targetPath: '/p',
+      items: world.archives.map(({ name, at }) => ({ dir: DIR(name), name, archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: at })),
+    }))
+    gateway.getChangeDetail.mockImplementation(async (name: string) => ({
+      ok: true,
+      detail: { name, artifacts: [file('proposal', 'proposal.md', name), file('specs', 'specs/a/spec.md', 'A'), { id: 'design', missing: true, files: [] }, file('tasks', 'tasks.md', '- [ ] x')] },
+    }))
+    gateway.getArchivedDetail.mockImplementation(async (dir: string) => ({
+      ok: true,
+      detail: { name: dir, artifacts: [file('proposal', 'proposal.md', dir.slice(11)), file('specs/a', 'specs/a/spec.md', 'A'), file('specs/b', 'specs/b/spec.md', 'B'), file('tasks', 'tasks.md', '- [ ] x')] },
+    }))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const flush = () => vi.advanceTimersByTimeAsync(0)
+  const shown = () => [useDetailStore().changeName, useDetailStore().source]
+  const read = () => useGitStore().refresh('/p')
+
+  async function start() {
+    const changes = useChangesStore()
+    useDetailStore()
+    changes.loadGitForOpening('/p')
+    await changes.load()
+    await flush()
+    await changes.loadArchived(useGitStore().stateOf('/p'))
+    await flush()
+  }
+
+  async function notify({ first = 'git' }: { first?: 'git' | 'list' } = {}) {
+    const changes = useChangesStore()
+    const list = async () => {
+      await Promise.all([changes.loadSilently(), changes.loadParked()])
+      await flush()
+    }
+    const git = async () => {
+      await read()
+      await changes.loadArchived(useGitStore().stateOf('/p'))
+      await flush()
+    }
+    for (const step of first === 'git' ? [git, list] : [list, git])
+      await step()
+    await useDetailStore().syncWithChanges()
+    await flush()
+  }
+
+  function archive(name: string, stage: Archive['stage'] = 'uncommitted', at = 2) {
+    world.active = world.active.filter(([each]) => each !== name)
+    world.archives.push({ name, at, stage })
+  }
+
+  async function reading(name = 'add-report') {
+    await start()
+    await useDetailStore().show(name)
+    useDetailStore().selectTab('tasks')
+    await flush()
+  }
+
+  function recordNames() {
+    const names: (string | null)[] = []
+    watch(() => useDetailStore().changeName, name => names.push(name), { flush: 'sync' })
+    return names
+  }
+
+  it.each(['git', 'list'] as const)('封存（%s 先回來）：同一筆、同分頁，中途沒有換到別筆', async (first) => {
+    await reading()
+    const store = useDetailStore()
+    const [names, opened, tabs] = [recordNames(), store.openCount, store.artifacts.map(each => each.id)]
+    archive('add-report')
+    await notify({ first })
+
+    expect([shown(), names, store.openCount, store.currentTab, store.loading]).toEqual([['add-report', 'archived'], [], opened, 'tasks', false])
+    expect(store.artifacts.map(each => each.id)).toEqual(tabs)
+    expect(store.artifacts[1]!.files.map(each => each.content)).toEqual(['A', 'B'])
+    expect([store.tasksEditable, store.hasUncheckedTasks, store.currentChange, store.currentArchived?.stage]).toEqual([false, false, null, 'uncommitted'])
+    await store.toggleTask(0)
+    await store.checkAllTasks()
+    expect(gateway.toggleTask).not.toHaveBeenCalled()
+  })
+
+  it('清單比 git 先回來、git 還沒回來：留在原本的內容', async () => {
+    await reading()
+    gateway.getGitState.mockReturnValue(new Promise(() => {}))
+    archive('add-report')
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect([shown(), useDetailStore().currentChange?.name, useDetailStore().staleWarning]).toEqual([['add-report', 'active'], 'add-report', false])
+  })
+
+  it('git 讀取失敗後，下一次讀到才決定', async () => {
+    await reading()
+    gateway.getGitState.mockResolvedValue({ kind: 'read-failed', output: 'x' })
+    archive('add-report')
+    await notify()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(shown()).toEqual(['add-report', 'active'])
+
+    gateway.getGitState.mockImplementation(async () => gitNow())
+    await notify()
+    expect(shown()).toEqual(['add-report', 'archived'])
+  })
+
+  it('封存搬到一半就收到通知：兩邊都沒有時先留著，再讀一次看到了就留下', async () => {
+    await reading()
+    world.active = [['fix-login', 1]]
+    await notify()
+    expect(shown()).toEqual(['add-report', 'active'])
+
+    archive('add-report')
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(shown()).toEqual(['add-report', 'archived'])
+  })
+
+  it('等待途中自己換到別筆：不再被換掉', async () => {
+    await reading()
+    world.active = [['fix-login', 1], ['c', 0]]
+    await notify()
+    await useDetailStore().show('c')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(shown()).toEqual(['c', 'active'])
+  })
+
+  it.each([
+    ['刪除', []],
+    ['刪掉的跟以前的封存同名', [{ name: 'add-report', at: 9, stage: 'unpushed' as const }]],
+  ])('%s：換到最近修改的，不出現錯誤', async (_, archives) => {
+    world.archives = [...archives]
+    await reading()
+    world.active = [['fix-login', 1]]
+    await notify()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect([shown(), useDetailStore().error]).toEqual([['fix-login', 'active'], null])
+  })
+
+  it('專案不是 git repo：直接照刪除處理', async () => {
+    gateway.getGitState.mockResolvedValue({ kind: 'not-a-repo' })
+    await reading()
+    world.active = [['fix-login', 1]]
+    await notify()
+    expect(shown()).toEqual(['fix-login', 'active'])
+  })
+
+  it('別的 change 被封存：仍是正在看的那一筆，封存的列入還沒 commit', async () => {
+    await reading('fix-login')
+    archive('add-report')
+    await notify()
+    expect(shown()).toEqual(['fix-login', 'active'])
+    expect(useChangesStore().archived.map(each => [each.name, each.stage])).toEqual([['add-report', 'uncommitted']])
+    expect(useChangesStore().changes.map(each => each.name)).toEqual(['fix-login'])
+  })
+
+  it('正在看的被刪除、最近修改的是還沒推的封存：換到它', async () => {
+    world.archives = [{ name: 'old', at: 5, stage: 'unpushed' }]
+    await reading()
+    world.active = [['fix-login', 1]]
+    await notify()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(shown()).toEqual(['old', 'archived'])
+  })
+
+  it('park 掉唯一進行中的、還有還沒推的封存：換到封存，不是 No active changes', async () => {
+    world = { active: [['add-report', 2]], archives: [{ name: 'old', at: 1, stage: 'unpushed' }], parked: [] }
+    await start()
+    await useDetailStore().show('add-report')
+    gateway.parkChange.mockImplementation(async () => {
+      world.active = []
+      world.parked = ['add-report']
+      return { ok: true }
+    })
+    await useChangesStore().park('add-report')
+    await flush()
+    expect(shown()).toEqual(['old', 'archived'])
+  })
+
+  it('park 掉最後一筆、沒有封存：停在 No active changes', async () => {
+    world.active = [['add-report', 2]]
+    await reading()
+    gateway.parkChange.mockImplementation(async () => {
+      world.active = []
+      world.parked = ['add-report']
+      return { ok: true }
+    })
+    await useChangesStore().park('add-report')
+    await flush()
+    expect([shown(), useViewStore().changesScreen]).toEqual([[null, 'active'], 'no-active'])
+  })
+
+  it('沒有打開任何一筆、唯一一筆正在 Park：不打開它', async () => {
+    world.active = [['add-report', 2]]
+    await start()
+    gateway.parkChange.mockReturnValue(new Promise(() => {}))
+    void useChangesStore().park('add-report')
+    useDetailStore().close()
+    await notify()
+    expect(shown()).toEqual([null, 'active'])
+  })
+
+  it('停在 No active changes 時出現第一筆還沒推的封存：自動打開', async () => {
+    world.active = []
+    await start()
+    expect([shown()[0], useViewStore().changesScreen]).toEqual([null, 'no-active'])
+    world.archives = [{ name: 'add-report', at: 1, stage: 'uncommitted' }]
+    await notify()
+    expect(shown()).toEqual(['add-report', 'archived'])
+  })
+
+  it('直接打開封存的：分頁順序為 proposal、specs、design、tasks，名稱沒有日期', async () => {
+    world = { active: [], archives: [{ name: 'add-report', at: 1, stage: 'unpushed' }], parked: [] }
+    gateway.getArchivedDetail.mockResolvedValue({
+      ok: true,
+      detail: { name: DIR('add-report'), artifacts: ['proposal', 'specs/a', 'specs/b', 'design', 'tasks'].map(id => file(id, `${id}.md`, id)) },
+    })
+    await start()
+    const store = useDetailStore()
+    expect([store.changeName, store.currentTab, store.artifacts.map(each => each.id)]).toEqual(['add-report', 'proposal', ['proposal', 'specs', 'design', 'tasks']])
+    expect(store.artifacts[1]!.files.map(each => each.content)).toEqual(['specs/a', 'specs/b'])
+    store.selectTab('tasks')
+    expect([store.tasksEditable, store.hasUncheckedTasks]).toEqual([false, false])
+    await store.toggleTask(0)
+    await store.checkAllTasks()
+    expect(gateway.toggleTask).not.toHaveBeenCalled()
+  })
+
+  it('openspec 低於 1.14：看著的被封存時換到進行中的', async () => {
+    gateway.listArchived.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind: 'cli-outdated', message: 'x' } })
+    await reading()
+    archive('add-report')
+    await notify()
+    expect([shown(), useChangesStore().archived]).toEqual([['fix-login', 'active'], []])
+  })
+
+  it('沒有安裝 git：看著的不見了直接照刪除處理', async () => {
+    gateway.getGitState.mockResolvedValue({ kind: 'not-installed' })
+    await reading()
+    archive('add-report')
+    await notify()
+    expect(shown()).toEqual(['fix-login', 'active'])
+  })
+
+  it('一口氣做完後換到別筆：封存的不再列出', async () => {
+    await reading()
+    archive('add-report', null)
+    await notify()
+    await useDetailStore().show('fix-login')
+    await flush()
+    expect([shown(), useChangesStore().archived, useDetailStore().currentArchived]).toEqual([['fix-login', 'active'], [], null])
+  })
+
+  it('連結指的 change 正在看、但已經推上遠端：換到最近修改的並提示找不到', async () => {
+    await reading()
+    archive('add-report', 'unpushed')
+    await notify()
+    useViewStore().show('specs')
+    world.archives[0]!.stage = null
+    await notify()
+
+    useViewStore().openOn('changes', 'add-report')
+    await flush()
+
+    expect(shown()).toEqual(['fix-login', 'active'])
+    expect(useChangesStore().toasts.map(each => each.message)).toEqual(['Could not find "add-report". It may have been moved or removed.'])
+  })
+
+  it('一口氣做完：留在同一筆；推上去之後離開再回來才換掉', async () => {
+    await reading()
+    archive('add-report', null)
+    await notify({ first: 'list' })
+    expect([shown(), useDetailStore().currentArchived?.name]).toEqual([['add-report', 'archived'], 'add-report'])
+    await notify()
+    expect(shown()).toEqual(['add-report', 'archived'])
+
+    useViewStore().show('specs')
+    useViewStore().show('changes')
+    await flush()
+    expect(shown()).toEqual(['fix-login', 'active'])
+  })
+
+  it('正在看的被推上去：內容不動；重新整理也不換', async () => {
+    await reading()
+    archive('add-report', 'unpushed')
+    await notify()
+    const content = useDetailStore().detail
+    world.archives[0]!.stage = null
+    await notify()
+    await useDetailStore().refresh()
+    expect([shown(), useDetailStore().detail === content]).toEqual([['add-report', 'archived'], true])
+  })
+
+  it('離開期間被封存：回來仍是那一筆', async () => {
+    await reading()
+    useViewStore().show('specs')
+    archive('add-report')
+    await notify()
+    useViewStore().show('changes')
+    await flush()
+    expect([shown(), useDetailStore().error]).toEqual([['add-report', 'archived'], null])
+  })
+
+  it.each(['git', 'list'] as const)('切到沒有那個封存、change 還在進行中的分支（%s 先回來）：變回進行中', async (first) => {
+    await reading()
+    archive('add-report')
+    await notify()
+    world.archives = []
+    world.active = [['add-report', 2], ['fix-login', 1]]
+    const names = recordNames()
+    await notify({ first })
+    expect([shown(), names, useDetailStore().tasksEditable]).toEqual([['add-report', 'active'], [], true])
+  })
+
+  it('封存資料夾被刪掉：換到最近修改的', async () => {
+    await reading()
+    archive('add-report')
+    await notify()
+    world.archives = []
+    await notify()
+    expect(shown()).toEqual(['fix-login', 'active'])
+  })
+
+  it('這次讀取失敗：看著的封存不動', async () => {
+    await reading()
+    archive('add-report')
+    await notify()
+    gateway.getGitState.mockResolvedValue({ kind: 'read-failed', output: 'x' })
+    await notify()
+    expect(shown()).toEqual(['add-report', 'archived'])
+  })
+
+  it.each([
+    ['封存後就重開 App', 3, ['add-report', 'archived']],
+    ['封存後開始做下一筆', 0, ['fix-login', 'active']],
+    ['時間相同時進行中的優先', 1, ['fix-login', 'active']],
+  ])('啟動：%s', async (_, at, expected) => {
+    archive('add-report', 'uncommitted', at)
+    const names = recordNames()
+    await start()
+    expect([shown(), names]).toEqual([expected, [expected[0]]])
+  })
+
+  it('啟動：只剩還沒推的封存時打開它', async () => {
+    world = { active: [], archives: [{ name: 'add-report', at: 1, stage: 'unpushed' }], parked: ['p', 'q'] }
+    await start()
+    expect(shown()).toEqual(['add-report', 'archived'])
+  })
+
+  it('啟動時封存清單比 git 晚：等它到了才打開', async () => {
+    archive('add-report', 'uncommitted', 3)
+    const listed = gateway.listArchived.getMockImplementation()!
+    gateway.listArchived.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(listed()), 800)))
+    useDetailStore()
+    useChangesStore().loadGitForOpening('/p')
+    await useChangesStore().load()
+    await flush()
+    expect([shown()[0], useViewStore().changesScreen]).toEqual([null, 'loading'])
+
+    await vi.advanceTimersByTimeAsync(800)
+    expect(shown()).toEqual(['add-report', 'archived'])
+  })
+
+  it('git 超過 3 秒沒回來：先開進行中的，之後回來也不換', async () => {
+    archive('add-report', 'uncommitted', 3)
+    gateway.getGitState.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(gitNow()), 5000)))
+    useDetailStore()
+    useChangesStore().loadGitForOpening('/p')
+    await useChangesStore().load()
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(shown()[0]).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(shown()).toEqual(['fix-login', 'active'])
+    await vi.advanceTimersByTimeAsync(3000)
+    await useChangesStore().loadArchived(useGitStore().stateOf('/p'))
+    await flush()
+    expect([useChangesStore().archived.length, shown()]).toEqual([1, ['fix-login', 'active']])
+  })
+
+  it('封存清單超過 3 秒才讀到：先開進行中的，之後讀到也不換', async () => {
+    archive('add-report', 'uncommitted', 3)
+    const listed = gateway.listArchived.getMockImplementation()!
+    gateway.listArchived.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(listed()), 5000)))
+    useDetailStore()
+    useChangesStore().loadGitForOpening('/p')
+    await useChangesStore().load()
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(shown()[0]).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(shown()).toEqual(['fix-login', 'active'])
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect([useChangesStore().archived.length, shown()]).toEqual([1, ['fix-login', 'active']])
+  })
+
+  it('切回時 git 還沒回來就換專案、兩邊有同名的封存：舊專案的狀態不濾掉新專案的封存，也不停在載入畫面', async () => {
+    const other = { dir: DIR('add-search'), name: 'add-search', archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: 5 }
+    const pushed = { dir: DIR('add-report'), name: 'add-report', archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: 4 }
+    await reading()
+    archive('add-report', 'unpushed')
+    await notify()
+    useViewStore().show('specs')
+
+    let release!: () => void
+    gateway.getGitState.mockImplementation((path: string) => {
+      if (path === '/p')
+        return new Promise(resolve => release = () => resolve(gitNow()))
+      const state = { ...gitNow().state, openArchives: [{ dir: other.dir, stage: 'unpushed' }], archiveDirs: [other.dir, pushed.dir] }
+      return Promise.resolve({ kind: 'ready', state })
+    })
+    world.archives[0]!.stage = null
+    useViewStore().show('changes')
+    await flush()
+    expect([useDetailStore().resuming, useViewStore().changesScreen]).toEqual([true, 'loading'])
+
+    gateway.switchProject.mockResolvedValue({ ok: true, snapshot: { projects: ['/p', '/q'].map(path => ({ path, name: path, current: path === '/q', temporary: false, badge: null })), currentPath: '/q', badgesIncluded: true } })
+    gateway.listProjects.mockReturnValue(new Promise(() => {}))
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/q', changes: [] })
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/q', items: [other, pushed] })
+    await useProjectsStore().switchTo('/q')
+    await flush()
+    const after = () => [useChangesStore().archived.map(each => each.dir), shown(), useDetailStore().resuming, useViewStore().changesScreen]
+    const expected = [[other.dir], ['add-search', 'archived'], false, 'change']
+    expect(after()).toEqual(expected)
+
+    release()
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(after()).toEqual(expected)
+  })
+
+  describe('封存那一筆的完成數', () => {
+    const tasks = (done: number) => Array.from({ length: 8 }, (_, i) => `- [${i < done ? 'x' : ' '}] t${i}`).join('\n')
+    let listed: number
+
+    beforeEach(() => {
+      listed = 7
+      gateway.listChanges.mockImplementation(async () => ({
+        ...listNow(),
+        changes: listNow().changes.map(each => ({ ...each, completedTasks: 7, totalTasks: 8 })),
+      }))
+      gateway.listArchived.mockImplementation(async () => ({
+        ok: true,
+        targetPath: '/p',
+        items: world.archives.map(({ name, at }) => ({ dir: DIR(name), name, archivedAt: null, completedTasks: listed, totalTasks: 8, status: 'in-progress', lastModified: at })),
+      }))
+    })
+
+    async function onScreen() {
+      const wrapper = mount(ChangeSwitcher, { attachTo: document.body })
+      await wrapper.get('[aria-expanded]').trigger('click')
+      await flush()
+      const icon = wrapper.get('[aria-expanded] > svg')
+      const row = wrapper.get('[aria-current="true"]')
+      const seen = [icon.attributes('data-shape'), icon.classes().find(name => name.startsWith('text-')), row.findAll('span').map(each => each.text()).find(each => /^\d+\/\d+$/.test(each))]
+      wrapper.unmount()
+      return seen
+    }
+
+    it('清單後來更新成 8/8，推送後圖示與數字維持 8/8', async () => {
+      await reading()
+      archive('add-report')
+      await notify()
+      expect(await onScreen()).toEqual(['part', 'text-attention', '7/8'])
+
+      listed = 8
+      await notify()
+      expect(await onScreen()).toEqual(['done', 'text-done', '8/8'])
+
+      world.archives[0]!.stage = null
+      await notify()
+      await useDetailStore().refresh()
+
+      expect(useChangesStore().archived).toEqual([])
+      expect(await onScreen()).toEqual(['done', 'text-done', '8/8'])
+    })
+
+    it.each(['git', 'list'] as const)('清單從沒列過它（%s 先回來）：完成數依 tasks 內容', async (first) => {
+      await reading()
+      gateway.getArchivedDetail.mockImplementation(async (dir: string) => ({
+        ok: true,
+        detail: { name: dir, artifacts: [file('proposal', 'proposal.md', 'p'), file('tasks', 'tasks.md', `## 1. A\n${tasks(8)}`)] },
+      }))
+      archive('add-report', null)
+      await notify({ first })
+
+      expect(gateway.listArchived).not.toHaveBeenCalled()
+      expect(shown()).toEqual(['add-report', 'archived'])
+      expect(await onScreen()).toEqual(['done', 'text-done', '8/8'])
+    })
   })
 })

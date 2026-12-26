@@ -22,6 +22,8 @@ function repo(over: Partial<GitRepoState> = {}): GitRepoState {
     conflicts: [],
     operation: null,
     operationBranch: null,
+    openArchives: [],
+    archiveDirs: [],
     ...over,
   }
 }

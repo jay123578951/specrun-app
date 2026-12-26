@@ -1,13 +1,27 @@
 import type { ArtifactFile, ChangeDetail, ChangeDetailResult, ChangeSummary, GatewayError, ParkedSummary } from '../api'
+import type { GitRepoState } from '../api/git/types'
 import type { TaskLineEdit } from '../utils/task-line'
 import type { TaskSection } from '../utils/task-sections'
+import type { OpenArchiveSummary } from './changes'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { gateway } from '../api'
+import { splitDatePrefix } from '../api/normalize-archived'
 import { isCheckedLine, isTaskLine, lineTextAt, lineTexts, toggleTaskLines } from '../utils/task-line'
 import { currentSection, taskSections } from '../utils/task-sections'
-import { useChangesStore } from './changes'
+import { ARCHIVED_WAIT_MS, useChangesStore } from './changes'
+import { useGitStore } from './git'
+import { useProjectsStore } from './projects'
 import { useViewStore } from './view'
+
+const VANISH_RECHECK_MS = 1500
+const VANISH_STALL_MS = 300
+
+interface Vanish {
+  fresh: boolean
+  recheck?: ReturnType<typeof setTimeout>
+  rechecked: boolean
+}
 
 /**
  * 詳情檢視的狀態。詳情開合只是同一個畫面的變形，沒有 URL 需求，所以不引入 router。
@@ -18,13 +32,13 @@ import { useViewStore } from './view'
  */
 export const useDetailStore = defineStore('detail', () => {
   const changeName = ref<string | null>(null)
-  /**
-   * 開著的是 parked change，資料路徑就此分流：parked change 已從專案的 changes 目錄
-   * 搬進 `<repo>/.git/` 底下，CLI 問不到它，只能讀 park 當下留的快照 bundle。
-   * 詳情也整份唯讀（tasks 不可勾）——全 App 的寫入點只開給 active change 的 tasks。
-   */
-  const isParked = ref(false)
+  const source = ref<'active' | 'parked' | 'archived'>('active')
+  const archiveDir = ref<string | null>(null)
+  const isParked = computed(() => source.value === 'parked')
   const openCount = ref(0)
+  const vanish = shallowRef<Vanish | null>(null)
+  const resuming = ref(false)
+  let resumeSeq = 0
   const detail = shallowRef<ChangeDetail | null>(null)
   /** 跨 change 記住的 tab 選取，fallback 後會被覆寫成實際落點 */
   const currentTab = ref<string | null>(null)
@@ -46,17 +60,47 @@ export const useDetailStore = defineStore('detail', () => {
    * checkbox 交回 markdown-it 的 disabled 預設（視覺與行為一次到位）。
    */
   const tasksEditable = computed(() =>
-    !isParked.value && currentArtifact.value?.id === 'tasks' && currentArtifact.value.files.length === 1)
+    source.value === 'active' && !useChangesStore().vanishingName && currentArtifact.value?.id === 'tasks' && currentArtifact.value.files.length === 1)
 
-  const currentChange = computed<ChangeSummary | ParkedSummary | null>(() => {
+  const listedChange = computed<ChangeSummary | ParkedSummary | null>(() => {
     const { visibleChanges, visibleParked, moving } = useChangesStore()
     const isCurrent = (change: { name: string }) => change.name === changeName.value
+    if (source.value === 'archived')
+      return null
     if (moving?.name === changeName.value)
       return [...visibleChanges, ...visibleParked].find(isCurrent) ?? null
     return (isParked.value ? visibleParked : visibleChanges).find(isCurrent) ?? null
   })
+  const lastListed = shallowRef<ChangeSummary | ParkedSummary | null>(null)
+  watch(listedChange, (change) => {
+    if (change)
+      lastListed.value = change
+  }, { flush: 'sync' })
+  const currentChange = computed(() => listedChange.value ?? (vanish.value ? lastListed.value : null))
+
+  const entryCount = computed(() => {
+    const changes = useChangesStore()
+    const listed = source.value === 'archived'
+      ? changes.archived.some(item => item.dir === archiveDir.value)
+      : listedChange.value !== null
+    return changes.activeCount + changes.archived.length + changes.parkedCount + (isOpen.value && !listed ? 1 : 0)
+  })
 
   const sections = computed(() => sectionsOf(detail.value))
+
+  const listedArchived = computed(() => useChangesStore().archived.find(item => item.dir === archiveDir.value) ?? null)
+  const archivedSnapshot = shallowRef<OpenArchiveSummary | null>(null)
+  const unlistedArchive = shallowRef<OpenArchiveSummary | null>(null)
+  watch(listedArchived, (item) => {
+    if (item)
+      archivedSnapshot.value = item
+  }, { flush: 'sync' })
+  const currentArchived = computed<OpenArchiveSummary | null>(() => {
+    if (source.value !== 'archived')
+      return null
+    const listed = listedArchived.value ?? archivedSnapshot.value
+    return listed ?? (unlistedArchive.value && withProgress(unlistedArchive.value, sections.value))
+  })
 
   /** 看過的 change → 上次取得的內容；跨 session 存 localStorage */
   const cache = shallowReactive(new Map<string, ChangeDetail>(readPersistedCache()))
@@ -100,7 +144,14 @@ export const useDetailStore = defineStore('detail', () => {
   }
 
   function fetchCurrent(name: string): Promise<ChangeDetailResult> {
+    if (source.value === 'archived')
+      return fetchArchived(name, archiveDir.value!)
     return isParked.value ? gateway.getParkedDetail(name) : fetchDetail(name)
+  }
+
+  async function fetchArchived(name: string, dir: string): Promise<ChangeDetailResult> {
+    const result = await gateway.getArchivedDetail(dir)
+    return result.ok ? { ok: true, detail: asChangeDetail(name, result.detail, detail.value) } : result
   }
 
   /** 還沒輪到的預載對象；使用者點開時從這裡拿掉（該項改由 load() 立刻插隊取得） */
@@ -156,12 +207,57 @@ export const useDetailStore = defineStore('detail', () => {
     return currentSection(sectionsOf(cache.get(name)))?.title ?? null
   }
 
-  async function show(name: string, parked = false): Promise<void> {
+  let lookingBack: object | null = null
+  let knownArchives: Set<string> | null = null
+  let parkedAlready = false
+
+  function repo(): GitRepoState | null {
+    const result = useGitStore().stateOf(useProjectsStore().currentPath)
+    return result?.kind === 'ready' ? result.state : null
+  }
+
+  function sameNameArchives(name: string): string[] | null {
+    return repo()?.archiveDirs?.filter(dir => splitDatePrefix(dir).name === name) ?? null
+  }
+
+  function noteArchives(name: string): void {
+    const dirs = sameNameArchives(name)
+    knownArchives = dirs && new Set(dirs)
+  }
+
+  let stallTimer: ReturnType<typeof setTimeout> | undefined
+
+  function stopResuming(): void {
+    resumeSeq++
+    resuming.value = false
+  }
+
+  function cancelWaits(): void {
+    clearTimeout(vanish.value?.recheck)
+    clearTimeout(stallTimer)
+    vanish.value = null
+    useChangesStore().vanishingName = null
+    stopResuming()
+    lookingBack = null
+  }
+
+  function begin(name: string, from: typeof source.value): void {
+    cancelWaits()
     openCount.value++
     changeName.value = name
-    isParked.value = parked
+    source.value = from
+    archiveDir.value = null
+    archivedSnapshot.value = null
+    unlistedArchive.value = null
     parkedAheadAt = null
     awaitingMove = isArriving()
+    parkedAlready = useChangesStore().parked.some(item => item.name === name)
+    lastListed.value = listedChange.value
+    noteArchives(name)
+  }
+
+  async function show(name: string, parked = false): Promise<void> {
+    begin(name, parked ? 'parked' : 'active')
 
     // parked 詳情不進快取：鍵是 change 名，與 active 撞名就會互相餵錯內容，
     // 而預載的清理邏輯（不在 active 清單中就淘汰）也會把它們掃掉。冷、小、少，重取即可。
@@ -176,6 +272,14 @@ export const useDetailStore = defineStore('detail', () => {
       detail.value = null
     }
 
+    await load()
+  }
+
+  async function showArchived(item: OpenArchiveSummary): Promise<void> {
+    begin(item.name, 'archived')
+    archiveDir.value = item.dir
+    archivedSnapshot.value = item
+    detail.value = null
     await load()
   }
 
@@ -227,7 +331,7 @@ export const useDetailStore = defineStore('detail', () => {
 
   async function syncWithChanges({ parkedToo = false } = {}): Promise<void> {
     reselect()
-    if (useViewStore().currentView === 'changes' && (parkedToo || !isParked.value))
+    if (!vanish.value && useViewStore().currentView === 'changes' && (parkedToo || !isParked.value))
       await loadSilently()
   }
 
@@ -267,43 +371,196 @@ export const useDetailStore = defineStore('detail', () => {
 
   function isArriving(): boolean {
     const { moving } = useChangesStore()
-    return moving?.name === changeName.value && !moving.landedFloor && (moving.direction === 'park') === isParked.value
+    return source.value !== 'archived' && moving?.name === changeName.value && !moving.landedFloor && (moving.direction === 'park') === isParked.value
   }
 
   function reselect(): void {
     const changes = useChangesStore()
     const name = changeName.value
-    if (changes.firstLoadPending)
+    if (changes.firstLoadPending || (!name && changes.archivedPending))
       return
     const openedFromLink = useViewStore().consumeForChanges()
     if (openedFromLink || changes.blockingError)
       return
-    if (name && changes.moving?.name === name)
+    if (!name) {
+      openLatest()
+      return
+    }
+    if (source.value === 'archived') {
+      checkArchived()
+      return
+    }
+    if (changes.moving?.name === name)
       return
 
     const isActive = changes.changes.some(change => change.name === name)
-    if (isParked.value ? changes.parked.some(item => item.name === name) : isActive)
-      return
-
-    if (isActive) {
-      isParked.value = false
-      void load()
+    if (isParked.value ? changes.parked.some(item => item.name === name) : isActive) {
+      cancelWaits()
       return
     }
 
-    if (isParked.value && changes.changesLandSeq === parkedAheadAt)
+    if (isActive) {
+      becomeActive()
+      return
+    }
+
+    if (isParked.value) {
+      if (changes.changesLandSeq !== parkedAheadAt)
+        openLatest()
+      return
+    }
+
+    if (!parkedAlready && changes.parked.some(item => item.name === name))
+      openLatest()
+    else if (vanish.value)
+      settleVanished()
+    else
+      waitForGit()
+  }
+
+  function openLatest(gone: { dir?: string | null, name?: string } = {}): void {
+    const changes = useChangesStore()
+    const open = repo()?.openArchives?.map(item => item.dir)
+    const active = changes.changes.find(change => change.name !== changes.moving?.name)
+    const archived = changes.archived.find(item =>
+      item.dir !== gone.dir && item.name !== gone.name && (!open || open.includes(item.dir)))
+
+    if (useViewStore().currentView === 'changes') {
+      if (archived && (!active || (archived.lastModified ?? 0) > active.lastModified)) {
+        void showArchived(archived)
+        return
+      }
+      if (active) {
+        void show(active.name)
+        return
+      }
+    }
+    close()
+  }
+
+  function waitForGit(): void {
+    const waiting: Vanish = { fresh: false, rechecked: false }
+    vanish.value = waiting
+    settleVanished()
+    if (vanish.value !== waiting)
+      return
+    stallTimer = setTimeout(() => useChangesStore().vanishingName = changeName.value, VANISH_STALL_MS)
+    readForVanished(waiting)
+  }
+
+  function readForVanished(waiting: Vanish): void {
+    const done = (): void => {
+      if (vanish.value !== waiting)
+        return
+      waiting.fresh = true
+      settleVanished()
+    }
+    waiting.fresh = false
+    void useGitStore().refresh(useProjectsStore().currentPath).then(done, done)
+  }
+
+  function settleVanished(): void {
+    const waiting = vanish.value
+    const name = changeName.value
+    if (!waiting || !name)
       return
 
-    const next = changes.changes.find(change => change.name !== changes.moving?.name)
-    if (next && useViewStore().currentView === 'changes')
-      void show(next.name)
-    else
-      close()
+    const git = useGitStore()
+    const path = useProjectsStore().currentPath
+    const result = git.stateOf(path)
+    const usable = path !== null && result?.kind !== 'not-a-repo' && result?.kind !== 'not-installed'
+    if (usable) {
+      const added = sameNameArchives(name)?.find(dir => knownArchives
+        ? !knownArchives.has(dir)
+        : repo()!.openArchives?.some(item => item.dir === dir))
+      if (added) {
+        becomeArchived(name, added)
+        return
+      }
+      if (!waiting.fresh || git.runningOf(path) || result?.kind === 'read-failed' || (result && !result.state.archiveDirs))
+        return
+      // `openspec archive` 改名失敗時改用複製再刪，途中兩邊都可能讀不到
+      if (result && !waiting.rechecked) {
+        waiting.recheck ??= setTimeout(() => {
+          waiting.rechecked = true
+          readForVanished(waiting)
+        }, VANISH_RECHECK_MS)
+        return
+      }
+    }
+    cancelWaits()
+    openLatest({ name })
+  }
+
+  function becomeArchived(name: string, dir: string): void {
+    const seen = lastListed.value
+    cancelWaits()
+    source.value = 'archived'
+    unlistedArchive.value = {
+      dir,
+      name,
+      archivedAt: splitDatePrefix(dir).archivedAt,
+      completedTasks: seen?.completedTasks ?? 0,
+      totalTasks: seen?.totalTasks ?? 0,
+      status: seen?.status ?? 'no-tasks',
+      lastModified: seen && 'lastModified' in seen ? seen.lastModified : null,
+      stage: repo()?.openArchives?.find(item => item.dir === dir)?.stage ?? 'unpushed',
+    }
+    archiveDir.value = dir
+    void loadSilently()
+  }
+
+  function becomeActive(): void {
+    cancelWaits()
+    source.value = 'active'
+    archiveDir.value = null
+    archivedSnapshot.value = null
+    unlistedArchive.value = null
+    noteArchives(changeName.value!)
+    void load()
+  }
+
+  function checkArchived(): void {
+    const changes = useChangesStore()
+    const name = changeName.value!
+    const dir = archiveDir.value!
+    if (changes.archivedUnsupported) {
+      openLatest({ dir })
+      return
+    }
+
+    const dirs = repo()?.archiveDirs
+    if (!dirs || dirs.includes(dir)) {
+      lookingBack = null
+      return
+    }
+    const isActive = () => changes.changes.some(change => change.name === name)
+    if (isActive()) {
+      becomeActive()
+      return
+    }
+    if (lookingBack)
+      return
+
+    const looking = {}
+    lookingBack = looking
+    const landed = changes.changesLandSeq
+    void changes.loadSilently().then(() => {
+      if (lookingBack !== looking)
+        return
+      lookingBack = null
+      if (changes.changesLandSeq === landed)
+        return
+      if (isActive())
+        becomeActive()
+      else
+        openLatest({ dir })
+    })
   }
 
   function followMove(move: { direction: 'park' | 'unpark', ok: boolean }): void {
     const name = changeName.value
-    if (!awaitingMove || !name || (move.direction === 'park') !== isParked.value)
+    if (!awaitingMove || !name || source.value === 'archived' || (move.direction === 'park') !== isParked.value)
       return
 
     awaitingMove = false
@@ -323,6 +580,9 @@ export const useDetailStore = defineStore('detail', () => {
     () => useChangesStore().changesLandSeq,
     () => useChangesStore().parkedLandSeq,
     () => useChangesStore().firstLoadPending,
+    () => useChangesStore().archivedPending,
+    () => useChangesStore().archivedUnsupported,
+    () => useChangesStore().archived,
   ], ([move, , changesLand, parkedLand], [previousMove, , previousChangesLand, previousParkedLand]) => {
     if (move && move !== previousMove && move.name === changeName.value) {
       followMove(move)
@@ -334,10 +594,61 @@ export const useDetailStore = defineStore('detail', () => {
     reselect()
   })
 
+  watch([
+    () => useGitStore().stateOf(useProjectsStore().currentPath),
+    () => useGitStore().runningOf(useProjectsStore().currentPath),
+  ], () => {
+    const name = changeName.value
+    if (!name)
+      return
+    if (vanish.value) {
+      settleVanished()
+    }
+    else if (source.value === 'archived') {
+      const changes = useChangesStore()
+      if (!changes.firstLoadPending && !changes.blockingError)
+        checkArchived()
+    }
+    else if (!knownArchives && useChangesStore().changes.some(change => change.name === name)) {
+      noteArchives(name)
+    }
+  })
+
+  function isPushed(dir: string): boolean {
+    const state = repo()
+    return !!state?.openArchives && !!state.archiveDirs?.includes(dir) && !state.openArchives.some(item => item.dir === dir)
+  }
+
   async function resume(): Promise<void> {
+    stopResuming()
+    const dir = archiveDir.value
+    if (dir && useViewStore().pendingOpen?.view !== 'changes' && repo()) {
+      const mine = resumeSeq
+      resuming.value = true
+      await Promise.race([readForResume(dir), new Promise(resolve => setTimeout(resolve, ARCHIVED_WAIT_MS))])
+      if (mine !== resumeSeq)
+        return
+      resuming.value = false
+      if (useViewStore().currentView !== 'changes')
+        return
+    }
+    if (dir && isPushed(dir))
+      close()
+    await reread()
+  }
+
+  async function readForResume(dir: string): Promise<void> {
+    const git = useGitStore()
+    const path = useProjectsStore().currentPath
+    await git.refresh(path)
+    if (path === useProjectsStore().currentPath && isPushed(dir))
+      await useChangesStore().loadArchived(git.stateOf(path))
+  }
+
+  async function reread(): Promise<void> {
     const before = seq
     reselect()
-    if (seq === before)
+    if (seq === before && !vanish.value)
       await load()
   }
 
@@ -345,15 +656,21 @@ export const useDetailStore = defineStore('detail', () => {
     if (!changeName.value)
       return
 
-    await resume()
+    await reread()
   }
 
   function close(): void {
     seq++ // 讓飛在路上的請求作廢，免得關掉後才回來寫狀態
+    cancelWaits()
+    knownArchives = null
+    lastListed.value = null
+    archiveDir.value = null
+    archivedSnapshot.value = null
+    unlistedArchive.value = null
     awaitingMove = false
     parkedAheadAt = null
     changeName.value = null
-    isParked.value = false
+    source.value = 'active'
     detail.value = null
     error.value = null
     staleWarning.value = false
@@ -397,7 +714,7 @@ export const useDetailStore = defineStore('detail', () => {
    * 與 checkbox 可互動的判定同源，前端不另立一套規則。
    */
   const hasUncheckedTasks = computed(() => {
-    if (isParked.value || currentTab.value !== 'tasks')
+    if (source.value !== 'active' || currentTab.value !== 'tasks')
       return false
 
     const file = tasksFile(detail.value)
@@ -444,8 +761,7 @@ export const useDetailStore = defineStore('detail', () => {
   async function writeToggle(edits: TaskLineEdit[], checked: boolean): Promise<void> {
     const name = changeName.value
     const file = tasksFile(detail.value)
-    // parked 是唯讀：UI 已把 checkbox 停用，這裡是第二道
-    if (!name || !file || isParked.value || !edits.length)
+    if (!name || !file || source.value !== 'active' || !edits.length)
       return
 
     const optimistic = toggleTaskLines(file.content, edits, checked)
@@ -477,7 +793,7 @@ export const useDetailStore = defineStore('detail', () => {
 
   /** 換上新的 tasks 內容；`onlyIf` 有值時只在目前內容與它相符才動（彈回用） */
   function setTasksContent(name: string, content: string, onlyIf?: string): void {
-    if (changeName.value !== name || isParked.value)
+    if (changeName.value !== name || source.value !== 'active')
       return
 
     const current = detail.value
@@ -497,9 +813,14 @@ export const useDetailStore = defineStore('detail', () => {
 
   return {
     changeName,
+    source,
+    archiveDir,
     isParked,
     openCount,
     currentChange,
+    currentArchived,
+    entryCount,
+    resuming,
     detail,
     currentTab,
     loading,
@@ -515,6 +836,7 @@ export const useDetailStore = defineStore('detail', () => {
     toggleTask,
     checkAllTasks,
     show,
+    showArchived,
     load,
     syncWithChanges,
     prefetch,
@@ -574,6 +896,20 @@ function isDetailShape(value: unknown): value is ChangeDetail {
     && typeof detail.name === 'string' && Array.isArray(detail.artifacts)
 }
 
+function asChangeDetail(name: string, archived: ChangeDetail, before: ChangeDetail | null): ChangeDetail {
+  const isDelta = (id: string) => id.startsWith('specs/')
+  const deltas = archived.artifacts.filter(artifact => isDelta(artifact.id))
+  const artifacts = archived.artifacts.filter(artifact => !isDelta(artifact.id))
+  if (deltas.length) {
+    const after = artifacts.findIndex(artifact => artifact.id === 'proposal') + 1
+    artifacts.splice(after, 0, { id: 'specs', files: deltas.flatMap(artifact => artifact.files), missing: false })
+  }
+
+  const kept = (before?.artifacts ?? []).flatMap(old =>
+    artifacts.find(artifact => artifact.id === old.id) ?? (old.missing ? old : []))
+  return { name, artifacts: [...kept, ...artifacts.filter(artifact => !kept.includes(artifact))] }
+}
+
 /**
  * 切 change 時保持當前 tab；目標沒有同名 artifact 才 fallback proposal，
  * 連 proposal 都沒有（custom schema）就取清單第一個。
@@ -585,6 +921,14 @@ function resolveTab(detail: ChangeDetail, preferred: string | null): string | nu
   if (ids.includes('proposal'))
     return 'proposal'
   return ids[0] ?? null
+}
+
+function withProgress(item: OpenArchiveSummary, sections: TaskSection[]): OpenArchiveSummary {
+  if (!sections.length)
+    return item
+  const completedTasks = sections.reduce((sum, section) => sum + section.completedTasks, 0)
+  const totalTasks = sections.reduce((sum, section) => sum + section.totalTasks, 0)
+  return { ...item, completedTasks, totalTasks, status: completedTasks === totalTasks ? 'complete' : 'in-progress' }
 }
 
 function sectionsOf(detail: ChangeDetail | null | undefined): TaskSection[] {

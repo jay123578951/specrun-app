@@ -42,6 +42,9 @@ describe('statusIcon', () => {
     ['封存未完成', { kind: 'archived', completed: 7, total: 8 }, 'part', 'attention'],
     ['封存一項都沒做', { kind: 'archived', completed: 0, total: 8 }, 'todo', 'attention'],
     ['封存做完', { kind: 'archived', completed: 8, total: 8 }, 'done', 'ring-done-old'],
+    ['還沒推的封存 8/8', { kind: 'unpushed', completed: 8, total: 8 }, 'done', 'done'],
+    ['還沒推的封存 7/8', { kind: 'unpushed', completed: 7, total: 8 }, 'part', 'attention'],
+    ['還沒推的封存沒有任務', { kind: 'unpushed', completed: 0, total: 0 }, 'empty', 'ring'],
     ['Blocked', { kind: 'blocked' }, 'blocked', 'attention'],
   ])('%s', async (_, props, shape, color) => {
     const icon = await draw(props)

@@ -71,6 +71,7 @@ describe('copyNameButton', () => {
 
       expect(wrapper.get('button').attributes('title')).toBe('Copied')
       expect(wrapper.find('.i-lucide-check').exists()).toBe(true)
+      expect(wrapper.get('button').classes()).toContain('!text-done')
 
       vi.advanceTimersByTime(2500)
       await wrapper.vm.$nextTick()

@@ -34,6 +34,11 @@ export interface GitBranch {
 
 export type GitOperation = 'merge' | 'rebase' | 'cherry-pick' | 'revert'
 
+export interface GitOpenArchive {
+  dir: string
+  stage: 'uncommitted' | 'unpushed'
+}
+
 export interface GitRepoState {
   branch: string | null
   head: string | null
@@ -45,6 +50,8 @@ export interface GitRepoState {
   conflicts: string[]
   operation: GitOperation | null
   operationBranch: string | null
+  openArchives: GitOpenArchive[] | null
+  archiveDirs: string[] | null
 }
 
 export type GitStateResult

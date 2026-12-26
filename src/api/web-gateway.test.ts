@@ -206,7 +206,7 @@ describe('webGateway.listArchived: 回應形狀', () => {
 
     expect(fetch).toHaveBeenCalledWith('/api/archived')
     expect(result.ok && result.items).toEqual([
-      { dir: '2026-01-02-add-x', name: 'add-x', archivedAt: '2026-01-02', completedTasks: 1, totalTasks: 2, status: 'in-progress' },
+      { dir: '2026-01-02-add-x', name: 'add-x', archivedAt: '2026-01-02', completedTasks: 1, totalTasks: 2, status: 'in-progress', lastModified: Date.parse('2026-09-01T00:00:00Z') },
     ])
   })
 

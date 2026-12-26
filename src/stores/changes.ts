@@ -1,7 +1,9 @@
-import type { ChangeSummary, GatewayError, ParkActionResult, ParkedSummary, ParkUnavailableReason } from '../api'
+import type { ArchivedSummary, ChangeSummary, GatewayError, ParkActionResult, ParkedSummary, ParkUnavailableReason } from '../api'
+import type { GitOpenArchive, GitStateResult } from '../api/git/types'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import { gateway } from '../api'
+import { useGitStore } from './git'
 
 export interface Toast {
   id: number
@@ -12,9 +14,12 @@ export interface Toast {
   tone: 'error' | 'info'
 }
 
+export type OpenArchiveSummary = ArchivedSummary & { stage: GitOpenArchive['stage'] }
+
 const TOAST_TTL_MS = 6000
 const TOAST_LIMIT = 3
 const LIVE_RECHECK_MS = 1500
+export const ARCHIVED_WAIT_MS = 3000
 
 /** 合成項目取材用的快照：兩種清單項目型別的共同欄位（不含 lastModified／parkedAt，由呈現端補時間） */
 export interface MoveCard {
@@ -76,6 +81,9 @@ export const useChangesStore = defineStore('changes', () => {
   const parked = shallowRef<ParkedSummary[]>([])
   const parkAvailable = ref(false)
   const parkReason = ref<ParkUnavailableReason | null>(null)
+  const archived = shallowRef<OpenArchiveSummary[]>([])
+  const archivedUnsupported = ref(false)
+  const archivedPending = ref(false)
   /**
    * 進行中的 park／unpark：既是「同時只允許一個」的閘門，也是樂觀呈現的唯一真值。
    * 兩者合併成一組狀態——並存兩個真值遲早會分岔（一個清了、另一個還在）。
@@ -83,6 +91,7 @@ export const useChangesStore = defineStore('changes', () => {
   const moving = ref<OptimisticMove | null>(null)
   /** 進行中的對象名稱；清單據此顯示進行中標示 */
   const parkPending = computed(() => moving.value?.name ?? null)
+  const vanishingName = ref<string | null>(null)
   const moveResult = shallowRef<{ name: string, direction: OptimisticMove['direction'], ok: boolean } | null>(null)
 
   /**
@@ -234,6 +243,9 @@ export const useChangesStore = defineStore('changes', () => {
     parked.value = []
     parkAvailable.value = false
     parkReason.value = null
+    archived.value = []
+    archivedUnsupported.value = false
+    vanishingName.value = null
     // 切專案是硬重置：新世代沒有「等資料落地反映搬移結果」這回事，樂觀層沒有對象可等，直接收掉
     moving.value = null
     live.value = true
@@ -278,6 +290,81 @@ export const useChangesStore = defineStore('changes', () => {
     parkedLandSeq.value++
     // parked 這一側幾乎總是先落地（不受 loadSeq 搶號影響）：見 settleMove 註解
     settleMove()
+  }
+
+  let archivedSeq = 0
+  let landedSeq = 0
+  let latestOpen: GitOpenArchive[] = []
+  let reading: { git: GitStateResult, gen: number, done: Promise<void> } | null = null
+
+  function loadArchived(git: GitStateResult | null): Promise<void> {
+    if (!git || git.kind === 'read-failed')
+      return Promise.resolve()
+    const open = git.kind === 'ready' ? git.state.openArchives : []
+    if (!open)
+      return Promise.resolve()
+
+    const gen = generation.value
+    if (reading?.git === git && reading.gen === gen)
+      return reading.done
+
+    latestOpen = open
+    const mine = ++archivedSeq
+    if (!open.length) {
+      landedSeq = mine
+      archived.value = []
+      return Promise.resolve()
+    }
+
+    const done = readArchived(gen, mine).finally(() => {
+      if (reading?.done === done)
+        reading = null
+    })
+    reading = { git, gen, done }
+    return done
+  }
+
+  async function readArchived(gen: number, mine: number): Promise<void> {
+    const result = await gateway.listArchived()
+    if (gen !== generation.value || mine < landedSeq)
+      return
+
+    if (!result.ok) {
+      if (result.error.kind === 'cli-outdated') {
+        landedSeq = mine
+        archivedUnsupported.value = true
+        archived.value = []
+      }
+      return
+    }
+
+    landedSeq = mine
+    archivedUnsupported.value = false
+    const stages = new Map(latestOpen.map(item => [item.dir, item.stage]))
+    archived.value = result.items
+      .flatMap((item) => {
+        const stage = stages.get(item.dir)
+        return stage ? [{ ...item, stage }] : []
+      })
+      .sort((a, b) => (b.lastModified ?? 0) - (a.lastModified ?? 0))
+  }
+
+  let waitSeq = 0
+  let waitTimer: ReturnType<typeof setTimeout> | undefined
+
+  function loadGitForOpening(path: string | null): void {
+    const git = useGitStore()
+    const mine = ++waitSeq
+    const done = (): void => {
+      if (mine !== waitSeq)
+        return
+      clearTimeout(waitTimer)
+      archivedPending.value = false
+    }
+    archivedPending.value = true
+    clearTimeout(waitTimer)
+    waitTimer = setTimeout(done, ARCHIVED_WAIT_MS)
+    void git.refresh(path).then(() => loadArchived(git.stateOf(path))).then(done, done)
   }
 
   async function load(): Promise<void> {
@@ -490,9 +577,14 @@ export const useChangesStore = defineStore('changes', () => {
     parked,
     parkAvailable,
     parkReason,
+    archived,
+    archivedUnsupported,
+    archivedPending,
+    generation,
     parkPending,
     moving,
     moveResult,
+    vanishingName,
     changesLandSeq,
     parkedLandSeq,
     visibleChanges,
@@ -504,6 +596,8 @@ export const useChangesStore = defineStore('changes', () => {
     load,
     loadSilently,
     loadParked,
+    loadArchived,
+    loadGitForOpening,
     invalidate,
     checkLive,
     park,

@@ -43,7 +43,7 @@ const detailsTitle = computed(() => {
   return hiddenFailure.value ? `Show details (${FAILURE_TITLES[hiddenFailure.value.action]})` : 'Show details'
 })
 
-const closable = computed(() => detail.isParked && changes.activeCount === 0)
+const closable = computed(() => detail.isParked && changes.activeCount === 0 && changes.archived.length === 0)
 
 const outdated = computed(() => {
   if (detail.staleWarning) {
@@ -77,15 +77,15 @@ async function refresh(): Promise<void> {
 
 const fade = useContentFade(scroller, () => ({ identity: detail.openCount, content: detail.currentTab ?? '' }))
 
-const returnTo = detail.rememberedScroll()
-let rendersLeft = returnTo ? detail.currentArtifact?.files.length ?? 0 : 0
+let rendersLeft = detail.rememberedScroll() ? detail.currentArtifact?.files.length ?? 0 : 0
 
 function onRendered(): void {
   if (rendersLeft === 0)
     return
   rendersLeft--
-  if (scroller.value)
-    scroller.value.scrollTop = returnTo
+  const top = detail.rememberedScroll()
+  if (top && scroller.value)
+    scroller.value.scrollTop = top
 }
 
 onBeforeUnmount(() => {
@@ -93,7 +93,7 @@ onBeforeUnmount(() => {
     detail.rememberScroll(scroller.value.scrollTop)
 })
 
-useFocusFallback(page, [screen, closable, () => notice.value === null, () => detail.error, () => detail.currentChange === null, () => changes.activeCount + changes.parkedCount > 1])
+useFocusFallback(page, [screen, closable, () => notice.value === null, () => detail.error, () => detail.currentChange === null, () => detail.entryCount > 1])
 
 function scrollsItself(target: EventTarget | null): boolean {
   if (!(target instanceof Element) || !page.value?.contains(target))

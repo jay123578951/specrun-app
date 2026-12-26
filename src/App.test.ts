@@ -2,7 +2,8 @@
 import type { RoadmapSummary } from './api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { watch } from 'vue'
 import App from './App.vue'
 import ArchivedPanel from './components/ArchivedPanel.vue'
 import ArchivedView from './components/ArchivedView.vue'
@@ -131,6 +132,27 @@ describe('app.vue：Roadmap 頁槽位與鍵盤分派', () => {
     await flushPromises()
 
     expect(roadmap.openFileName).toBe('b.md')
+  })
+
+  it('點面板內容裡的規劃檔引用：面板原地換成那一份，清單上只有它是選中的並捲進視野', async () => {
+    await mountOnRoadmap([item('a.md', 'other', { body: '參見 `b.md` 的說明' }), item('b.md', 'other')])
+    useRoadmapStore().openFile('a.md')
+    const link = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('.md-ref')
+      expect(found).not.toBeNull()
+      return found!
+    }, { timeout: 5000 })
+    vi.mocked(Element.prototype.scrollIntoView).mockClear()
+
+    link.click()
+    await flushPromises()
+
+    expect(useViewStore().currentView).toBe('roadmap')
+    expect(useRoadmapStore().openFileName).toBe('b.md')
+    const current = [...document.querySelectorAll('main [aria-current="true"]')]
+    expect(current).toHaveLength(1)
+    expect(current[0]!.textContent).toContain('b.md')
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toEqual(current)
   })
 
   it('在 Roadmap 頁面板開啟時按 Esc 收合面板（roadmap.close()）', async () => {
@@ -819,6 +841,43 @@ describe('app.vue：Changes 頁的鍵盤、捲動位置與切回視窗', () => {
     expect(scroller().scrollTop).toBe(0)
   })
 
+  it('連結指的 Specs 頁清單讀取失敗：停在 Specs 頁顯示讀取錯誤，不開面板也不提示找不到', async () => {
+    await start(['a'])
+    gateway.listSpecs.mockResolvedValue({ ok: false, targetPath: '/p', error: { kind: 'call-failed', message: 'x' } })
+    useViewStore().show('roadmap')
+    await settle()
+
+    useViewStore().openOn('specs', 's')
+    await settle()
+
+    expect(useViewStore().currentView).toBe('specs')
+    expect(useSpecsStore().listError?.kind).toBe('call-failed')
+    expect(document.querySelector('main')!.textContent).toContain('Try again')
+    expect([useSpecsStore().isOpen, useChangesStore().toasts]).toEqual([false, []])
+  })
+
+  it('連結指的 Specs 頁還沒載入完就切到 Changes：晚到的清單不打開它，之後進 Specs 也不打開、不提示', async () => {
+    await start(['a'])
+    const found = { ok: true, targetPath: '/p', specs: [{ id: 's', requirementCount: 1 }] }
+    let arrive!: (result: unknown) => void
+    gateway.listSpecs.mockReturnValue(new Promise(resolve => (arrive = resolve)))
+    useViewStore().show('roadmap')
+    await settle()
+    useViewStore().openOn('specs', 's')
+    await settle()
+
+    useViewStore().show('changes')
+    await settle()
+    arrive(found)
+    await settle()
+    gateway.listSpecs.mockResolvedValue(found)
+    useViewStore().show('specs')
+    await settle()
+
+    expect(useSpecsStore().count).toBe(1)
+    expect([useSpecsStore().openId, gateway.getSpecContent.mock.calls, useChangesStore().toasts]).toEqual([null, [], []])
+  })
+
   it('從 Specs 頁點側欄的目前專案：回到 Changes 接著看剛才那一筆', async () => {
     await start(['a', 'b'])
     await useDetailStore().show('b')
@@ -1264,9 +1323,16 @@ describe('app.vue：Git 狀態的讀取時機', () => {
   it.each([
     ['讀取失敗', () => Promise.resolve({ kind: 'read-failed', output: 'boom' })],
     ['讀取一直沒回來', () => new Promise(() => {})],
-  ])('git %s時，啟動與檔案變動的 change 清單照常載入', async (_, answer) => {
+  ])('git %s時，啟動與檔案變動的 change 清單照常載入，最多 3 秒後打開一筆', async (title, answer) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
     gateway.getGitState.mockImplementation(answer as never)
-    await start()
+    wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(useDetailStore().changeName).toBe(title === '讀取失敗' ? 'a' : null)
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
     expect(useChangesStore().changes.map(each => each.name)).toEqual(['a'])
     expect(useDetailStore().changeName).toBe('a')
 
@@ -1274,5 +1340,496 @@ describe('app.vue：Git 狀態的讀取時機', () => {
     const [notify] = gateway.subscribeToChanges.mock.lastCall as unknown as [() => Promise<void>]
     await notify()
     expect(useChangesStore().changes.map(each => each.name)).toEqual(['a', 'b'])
+  })
+})
+
+describe('app.vue：還沒推的封存跟著 git 狀態更新', () => {
+  let wrapper: ReturnType<typeof mount>
+
+  const gitWith = (...dirs: string[]) => ({
+    kind: 'ready',
+    state: {
+      branch: 'main',
+      head: 'abc',
+      branches: [],
+      remotes: [],
+      remoteDefaultBranches: [],
+      mergeTarget: null,
+      uncommittedCount: 0,
+      conflicts: [],
+      operation: null,
+      operationBranch: null,
+      openArchives: dirs.map(dir => ({ dir, stage: 'uncommitted' })),
+      archiveDirs: dirs,
+    },
+  })
+
+  const listed = (...dirs: string[]) => ({
+    ok: true,
+    targetPath: '/p',
+    items: dirs.map(dir => ({ dir, name: dir, archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: 1 })),
+  })
+
+  const snapshot = (currentPath: string) => ({
+    ok: true,
+    snapshot: {
+      projects: ['/p', '/q'].map(path => ({ path, name: path, current: path === currentPath, temporary: false, badge: null })),
+      currentPath,
+      badgesIncluded: true,
+    },
+  })
+
+  const shown = () => useChangesStore().archived.map(each => each.dir)
+
+  async function settle() {
+    await flushPromises()
+    await new Promise(resolve => setImmediate(resolve))
+    await flushPromises()
+  }
+
+  async function notify() {
+    const [changed] = gateway.subscribeToChanges.mock.lastCall as unknown as [() => Promise<void>]
+    await changed()
+    await settle()
+  }
+
+  async function start() {
+    wrapper = mount(App, { attachTo: document.body })
+    await settle()
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    Element.prototype.scrollIntoView = vi.fn()
+    useViewStore().currentView = 'changes'
+    gateway.getGitState.mockResolvedValue(gitWith('a', 'b') as never)
+    gateway.subscribeToChanges.mockReturnValue(() => {})
+    gateway.checkAppUpdate.mockResolvedValue({ status: 'current' })
+    gateway.getDiagnostics.mockResolvedValue({ projectPath: '/p', watching: true })
+    gateway.listProjects.mockResolvedValue(snapshot('/p'))
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [] })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listArchived.mockResolvedValue(listed('a', 'b', 'old'))
+    gateway.getArchivedDetail.mockResolvedValue({ ok: true, detail: { name: 'a', artifacts: [] } })
+    gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '/p', specs: [] })
+    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    document.body.replaceChildren()
+  })
+  afterEach(() => wrapper.unmount())
+
+  it('啟動時讀出 git 列出的封存', async () => {
+    await start()
+    expect(shown()).toEqual(['a', 'b'])
+  })
+
+  it('檔案變動後重讀 git，推上去的就清掉', async () => {
+    await start()
+    gateway.getGitState.mockResolvedValue(gitWith() as never)
+
+    await notify()
+
+    expect(shown()).toEqual([])
+  })
+
+  it('切換專案後換成新專案的封存', async () => {
+    await start()
+    gateway.switchProject.mockResolvedValue(snapshot('/q'))
+    gateway.getGitState.mockResolvedValue(gitWith('c') as never)
+    gateway.listArchived.mockResolvedValue(listed('a', 'c'))
+
+    await useProjectsStore().switchTo('/q')
+    await settle()
+
+    expect(shown()).toEqual(['c'])
+  })
+
+  it('清單清場但 git 狀態沒變時（換 CLI 執行檔）重新讀出', async () => {
+    await start()
+
+    useChangesStore().invalidate()
+    await settle()
+
+    expect(shown()).toEqual(['a', 'b'])
+  })
+})
+
+describe('app.vue：正在看哪一筆與 git、清單回來的先後', () => {
+  let wrapper: ReturnType<typeof mount>
+  let project: string
+  let active: [string, number][]
+  let archive: { name: string, at: number, open: boolean } | null
+
+  const dir = (name: string) => `2026-12-26-${name}`
+  const artifacts = (...ids: string[]) => ids.map(id => ({ id, missing: false, files: [{ path: `${id}.md`, content: id }] }))
+  const snapshot = () => ({
+    ok: true,
+    snapshot: {
+      projects: ['/p', '/q'].map(path => ({ path, name: path, current: path === project, temporary: false, badge: null })),
+      currentPath: project,
+      badgesIncluded: true,
+    },
+  })
+  const shown = () => [useDetailStore().changeName, useDetailStore().source]
+  const text = () => document.querySelector('main')!.textContent
+  const scroller = () => document.querySelector<HTMLElement>('main .md-body')!.closest<HTMLElement>('.overflow-y-auto')!
+
+  async function settle() {
+    for (let i = 0; i < 3; i++) {
+      await flushPromises()
+      await new Promise(resolve => setImmediate(resolve))
+    }
+  }
+
+  function hold(mock: { getMockImplementation: () => any, mockImplementation: (impl: any) => unknown }) {
+    const answer = mock.getMockImplementation()
+    const waiting: (() => void)[] = []
+    mock.mockImplementation((...args: unknown[]) => new Promise(resolve => waiting.push(() => resolve(answer(...args)))))
+    return async () => {
+      mock.mockImplementation(answer)
+      waiting.splice(0).forEach(release => release())
+      await settle()
+    }
+  }
+
+  const holdAll = () => ({ git: hold(gateway.getGitState), list: hold(gateway.listChanges), archived: hold(gateway.listArchived) })
+
+  function recordNames() {
+    const names: (string | null)[] = []
+    watch(() => useDetailStore().changeName, name => names.push(name), { flush: 'sync' })
+    return names
+  }
+
+  async function start() {
+    wrapper = mount(App, { attachTo: document.body })
+    await settle()
+  }
+
+  function changed() {
+    const [onChange] = gateway.subscribeToChanges.mock.lastCall as unknown as [() => Promise<void>]
+    return onChange()
+  }
+
+  async function goTo(page: 'specs' | 'changes') {
+    useViewStore().show(page)
+    await settle()
+  }
+
+  async function switchTo(path: string) {
+    await useProjectsStore().switchTo(path)
+    await settle()
+  }
+
+  function archiveAddReport(at = 3) {
+    active = active.filter(([name]) => name !== 'add-report')
+    archive = { name: 'add-report', at, open: true }
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    Element.prototype.scrollIntoView = vi.fn()
+    useViewStore().currentView = 'changes'
+    project = '/p'
+    active = [['add-report', 2], ['fix-login', 1]]
+    archive = null
+    const mine = () => project === '/p'
+    gateway.getGitState.mockImplementation((async (path: string) => {
+      const found = path === '/p' ? archive : null
+      return {
+        kind: 'ready',
+        state: {
+          branch: 'main',
+          head: 'abc',
+          branches: [],
+          remotes: ['origin'],
+          remoteDefaultBranches: [],
+          mergeTarget: null,
+          uncommittedCount: 0,
+          conflicts: [],
+          operation: null,
+          operationBranch: null,
+          openArchives: found?.open ? [{ dir: dir(found.name), stage: 'unpushed' }] : [],
+          archiveDirs: found ? [dir(found.name)] : [],
+        },
+      }
+    }) as never)
+    gateway.subscribeToChanges.mockReturnValue(() => {})
+    gateway.checkAppUpdate.mockResolvedValue({ status: 'current' })
+    gateway.getDiagnostics.mockResolvedValue({ projectPath: '/p', watching: true })
+    gateway.listProjects.mockImplementation(async () => snapshot())
+    gateway.switchProject.mockImplementation(async (path: string) => {
+      project = path
+      return snapshot()
+    })
+    gateway.listChanges.mockImplementation(async () => ({
+      ok: true,
+      targetPath: project,
+      changes: (mine() ? [...active].sort((a, b) => b[1] - a[1]) : [['other', 1] as const])
+        .map(([name, at]) => ({ name, completedTasks: 0, totalTasks: 1, status: 'in-progress', lastModified: at, createdAt: null, summary: '' })),
+    }))
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listArchived.mockImplementation(async () => ({
+      ok: true,
+      targetPath: project,
+      items: archive ? [{ dir: dir(archive.name), name: archive.name, archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: archive.at }] : [],
+    }))
+    gateway.getChangeDetail.mockImplementation(async (name: string) => ({ ok: true, detail: { name, artifacts: artifacts('proposal', 'design', 'tasks') } }))
+    gateway.getArchivedDetail.mockImplementation(async (name: string) => ({ ok: true, detail: { name, artifacts: artifacts('proposal', 'design', 'tasks') } }))
+    gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '/p', specs: [] })
+    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    document.body.replaceChildren()
+  })
+  afterEach(() => {
+    wrapper.unmount()
+    vi.useRealTimers()
+  })
+
+  it.each([
+    ['git', 'archived', 'list'],
+    ['list', 'git', 'archived'],
+  ] as const)('封存，回來順序 %s、%s、%s：每一步都是同一筆，分頁與捲動位置不變', async (...order) => {
+    await start()
+    useDetailStore().selectTab('design')
+    await settle()
+    scroller().scrollTop = 200
+    const names = recordNames()
+    archiveAddReport()
+    const release = holdAll()
+    void changed()
+    await settle()
+    expect(shown()).toEqual(['add-report', 'active'])
+
+    const seen = new Set<string>()
+    for (const step of order) {
+      await release[step]()
+      seen.add(step)
+      expect(shown()).toEqual(['add-report', seen.has('git') && seen.has('list') ? 'archived' : 'active'])
+      expect([useDetailStore().currentTab, scroller().scrollTop, text().includes('fix-login design')]).toEqual(['design', 200, false])
+    }
+    expect(names).toEqual([])
+  })
+
+  it.each([
+    ['list', 'git', 'archived'],
+    ['git', 'archived', 'list'],
+    ['git', 'list', 'archived'],
+  ] as const)('啟動，回來順序 %s、%s、%s：到齊前不打開，打開後只有最近修改的封存', async (...order) => {
+    archiveAddReport()
+    const release = holdAll()
+    const names = recordNames()
+    await start()
+
+    for (const step of order.slice(0, -1)) {
+      await release[step]()
+      expect([shown()[0], text().includes('No active changes')]).toEqual([null, false])
+    }
+    await release[order[2]]()
+
+    expect([shown(), names, useDetailStore().currentTab]).toEqual([['add-report', 'archived'], ['add-report'], 'proposal'])
+  })
+
+  it('只剩封存、git 超過 3 秒：先顯示 No active changes，回來後打開封存', async () => {
+    active = []
+    archive = { name: 'add-report', at: 1, open: true }
+    const release = hold(gateway.getGitState)
+    await start()
+    expect(text()).not.toContain('No active changes')
+    await vi.advanceTimersByTimeAsync(3000)
+    await settle()
+    expect(text()).toContain('No active changes')
+
+    await release()
+
+    expect(shown()).toEqual(['add-report', 'archived'])
+  })
+
+  it('切換專案再切回來：打開最近修改的那一筆，不是離開前看的', async () => {
+    active = [['fix-login', 2], ['add-report', 1]]
+    await start()
+    await useDetailStore().show('add-report')
+    await switchTo('/q')
+    expect(shown()).toEqual(['other', 'active'])
+
+    await switchTo('/p')
+
+    expect(shown()).toEqual(['fix-login', 'active'])
+  })
+
+  it.each([
+    ['封存比較舊', 0, true, ['fix-login', 'active']],
+    ['封存最近修改', 3, true, ['add-report', 'archived']],
+    ['離開期間推上去了', 3, false, ['fix-login', 'active']],
+  ] as const)('切回有封存的專案（%s）：git 回來前不打開任何一筆', async (_, at, open, expected) => {
+    archiveAddReport(at)
+    await start()
+    await switchTo('/q')
+    archive!.open = open
+    const release = hold(gateway.getGitState)
+    const names = recordNames()
+    await switchTo('/p')
+    expect(shown()[0]).toBeNull()
+
+    await release()
+
+    expect(shown()).toEqual(expected)
+    expect(names.filter(Boolean)).toEqual([expected[0]])
+  })
+
+  it('看著封存的離開再回來：同一筆、同分頁、同捲動位置，即使別筆較晚改過', async () => {
+    archiveAddReport()
+    await start()
+    useDetailStore().selectTab('design')
+    await settle()
+    scroller().scrollTop = 250
+    await goTo('specs')
+    active = [['fix-login', 9]]
+    await changed()
+    await goTo('changes')
+
+    expect([shown(), useDetailStore().currentTab, scroller().scrollTop]).toEqual([['add-report', 'archived'], 'design', 250])
+  })
+
+  it.each([
+    ['還有進行中的', ['fix-login'], 'fix-login'],
+    ['沒有別筆', [], null],
+  ])('看著封存的離開、期間推上去了（%s）：回來換掉', async (_, names, expected) => {
+    active = names.map(name => [name, 1])
+    archive = { name: 'add-report', at: 3, open: true }
+    await start()
+    expect(shown()).toEqual(['add-report', 'archived'])
+    await goTo('specs')
+    archive.open = false
+    window.dispatchEvent(new Event('focus'))
+    await settle()
+    await goTo('changes')
+
+    expect(shown()[0]).toBe(expected)
+    expect(text().includes('No active changes')).toBe(expected === null)
+  })
+
+  describe('離開期間沒有 focus 事件，切回時先重讀 git', () => {
+    const title = () => document.querySelector<HTMLElement>('main header [title]')?.title ?? null
+
+    function recordTitles() {
+      const titles: (string | null)[] = []
+      const observer = new MutationObserver(() => titles.push(title()))
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })
+      onTestFinished(() => observer.disconnect())
+      return titles
+    }
+
+    async function leaveArchived() {
+      archiveAddReport()
+      await start()
+      useDetailStore().selectTab('design')
+      await settle()
+      scroller().scrollTop = 250
+      await goTo('specs')
+    }
+
+    it.each([
+      ['還有進行中的', [['fix-login', 1]], 'fix-login'],
+      ['沒有別筆', [], null],
+    ] as const)('期間推上去了（%s）：換掉，中途沒有畫出那筆封存', async (_, rest, expected) => {
+      await leaveArchived()
+      active = rest.map(([name, at]) => [name, at])
+      await changed()
+      archive!.open = false
+      const release = hold(gateway.getGitState)
+      const titles = recordTitles()
+
+      await goTo('changes')
+      expect([title(), text().includes('No active changes')]).toEqual([null, false])
+      await release()
+
+      expect([shown()[0], title()]).toEqual([expected, expected])
+      expect(text().includes('No active changes')).toBe(expected === null)
+      expect(titles).not.toContain('add-report')
+      if (expected)
+        expect(scroller().scrollTop).toBe(0)
+    })
+
+    it('期間封存資料夾不見了：換掉的那一筆從最上面開始', async () => {
+      await leaveArchived()
+      archive = null
+
+      await goTo('changes')
+
+      expect([shown(), title(), scroller().scrollTop]).toEqual([['fix-login', 'active'], 'fix-login', 0])
+    })
+
+    it('git 還沒回來時自己選了別筆：從最上面開始，晚到的 git 不蓋掉', async () => {
+      await leaveArchived()
+      archive!.open = false
+      const release = hold(gateway.getGitState)
+      await goTo('changes')
+      expect(title()).toBeNull()
+
+      void useDetailStore().show('fix-login')
+      await settle()
+      expect([shown(), scroller().scrollTop]).toEqual([['fix-login', 'active'], 0])
+      await release()
+
+      expect([shown(), scroller().scrollTop]).toEqual([['fix-login', 'active'], 0])
+    })
+
+    it('還沒推：回來仍是同一筆，分頁與捲動位置不變', async () => {
+      await leaveArchived()
+      const release = hold(gateway.getGitState)
+
+      await goTo('changes')
+      expect(title()).toBeNull()
+      await release()
+
+      expect([shown(), useDetailStore().currentTab, scroller().scrollTop]).toEqual([['add-report', 'archived'], 'design', 250])
+    })
+
+    it('git 一直沒回來：3 秒後留在原本那一筆', async () => {
+      await leaveArchived()
+      archive!.open = false
+      hold(gateway.getGitState)
+      await goTo('changes')
+
+      await vi.advanceTimersByTimeAsync(2999)
+      await settle()
+      expect(title()).toBeNull()
+      await vi.advanceTimersByTimeAsync(1)
+      await settle()
+
+      expect([shown(), title(), useDetailStore().currentTab, scroller().scrollTop]).toEqual([['add-report', 'archived'], 'add-report', 'design', 250])
+    })
+
+    it('git 還沒回來時從連結跳過來：不等，打開連結指的那一筆', async () => {
+      await leaveArchived()
+      archive!.open = false
+      hold(gateway.getGitState)
+
+      useViewStore().openOn('changes', 'fix-login')
+      await settle()
+
+      expect([shown(), title(), scroller().scrollTop]).toEqual([['fix-login', 'active'], 'fix-login', 0])
+    })
+
+    it('等待途中離開，再從連結跳回來：以連結為準，晚到的 git 不蓋掉', async () => {
+      await leaveArchived()
+      archive!.open = false
+      const release = hold(gateway.getGitState)
+      await goTo('changes')
+      expect(title()).toBeNull()
+      await goTo('specs')
+
+      useViewStore().openOn('changes', 'fix-login')
+      await settle()
+      expect(shown()).toEqual(['fix-login', 'active'])
+      await release()
+      await vi.advanceTimersByTimeAsync(3000)
+      await settle()
+
+      expect([shown(), title(), scroller().scrollTop]).toEqual([['fix-login', 'active'], 'fix-login', 0])
+    })
   })
 })

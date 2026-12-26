@@ -71,7 +71,12 @@ describe('server/utils/git', () => {
     git('init', '-q', '--bare', origin)
     git('remote', 'add', 'origin', origin)
 
-    expect(await projectGitState(repo)).toMatchObject({ kind: 'ready', state: { branch: 'feat/x' } })
+    mkdirSync(join(repo, 'openspec/changes/archive/2026-01-01-a'), { recursive: true })
+    writeFileSync(join(repo, 'openspec/changes/archive/2026-01-01-a/proposal.md'), 'a')
+    expect(await projectGitState(repo)).toMatchObject({
+      kind: 'ready',
+      state: { branch: 'feat/x', openArchives: [{ dir: '2026-01-01-a', stage: 'uncommitted' }], archiveDirs: ['2026-01-01-a'] },
+    })
     expect(await mergeInProject(JSON_TYPE, mergeBody())).toEqual({ ok: true })
     expect(await pushInProject(JSON_TYPE, pushBody())).toEqual({ ok: true })
 

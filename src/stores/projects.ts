@@ -238,7 +238,7 @@ export const useProjectsStore = defineStore('projects', () => {
     // 也可能換掉目前專案，所以攔在這個唯一的匯流點，而不是各個按鈕上
     useViewStore().pendingOpen = null
     useViewStore().show('changes')
-    void useGitStore().refresh(snapshot.currentPath)
+    changes.loadGitForOpening(snapshot.currentPath)
     await changes.load()
     detail.reselect()
     void changes.checkLive()

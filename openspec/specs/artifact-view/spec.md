@@ -279,7 +279,7 @@ tasks artifact tab SHALL 提供一個批次勾選入口，一次將當前 tasks 
 
 入口 SHALL 與 artifact tabs 同列，位於該列右端複製名稱控制的左邊，且 SHALL 位於不隨 artifact 內容捲動的區域——tasks 內容捲至任何位置時入口皆保持可見。入口 SHALL 標示文字；只有視窗寬 960px 以下放不下時，才只留圖示並提供說明文字。
 
-入口的出現條件 SHALL 與該 tab 內 checkbox 可互動的條件同源：唯有非 parked change、當前 tab 為 tasks、且該 artifact 恰有單一檔案時才出現；任一條件不成立時入口 MUST NOT 出現（唯讀情境下 MUST NOT 出現任何批次寫入入口）。當前 tasks 檔案已無未勾選項（含完全沒有 task 行的情形）時，入口 SHALL 呈現為停用狀態，MUST NOT 隱藏。
+入口的出現條件 SHALL 與該 tab 內 checkbox 可互動的條件同源：唯有非 parked 且非封存的 change、當前 tab 為 tasks、且該 artifact 恰有單一檔案時才出現；任一條件不成立時入口 MUST NOT 出現（唯讀情境下 MUST NOT 出現任何批次寫入入口）。當前 tasks 檔案已無未勾選項（含完全沒有 task 行的情形）時，入口 SHALL 呈現為停用狀態，MUST NOT 隱藏。
 
 #### Scenario: 一次勾完剩餘項目
 - **WHEN** tasks 檔案有 10 個 task 行、其中 3 個已勾選，使用者觸發批次勾選
@@ -299,6 +299,10 @@ tasks artifact tab SHALL 提供一個批次勾選入口，一次將當前 tasks 
 
 #### Scenario: parked change 不出現
 - **WHEN** 使用者檢視 parked change 的 tasks tab
+- **THEN** 批次勾選入口不出現，該份 tasks 維持整份唯讀
+
+#### Scenario: 封存的 change 不出現
+- **WHEN** 使用者檢視還沒推的封存的 tasks 分頁
 - **THEN** 批次勾選入口不出現，該份 tasks 維持整份唯讀
 
 ### Requirement: 批次勾選的樂觀更新與失敗彈回
@@ -417,10 +421,3 @@ scheme 的比對 SHALL 不分大小寫，且交給執行形態開啟之前 SHALL
 #### Scenario: 第一次讀取還沒回來就收到通知
 - **WHEN** 使用者剛點開一筆，內容還沒回來，此時收到變動通知
 - **THEN** 取得內容後照常顯示，佔位的文字行消失；取得失敗則顯示錯誤
-
-### Requirement: 檢視中 change 消失自動關閉
-詳情開啟期間，若清單重載結果顯示當前 change 已不存在（被 archive 或刪除），詳情 SHALL 自動關閉並回到全寬清單，清單捲動位置 SHALL 依既有返回語意還原；MUST NOT 顯示錯誤提示或內容過期警告——這是正常消失，不是錯誤。
-
-#### Scenario: 檢視中被 archive
-- **WHEN** 使用者正在檢視某 change，外部執行 `openspec archive` 將其移除
-- **THEN** 短暫延遲後詳情自動關閉、畫面回到全寬清單（該卡片已不在），全程無錯誤提示
