@@ -41,6 +41,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     const opener = { revealPath: vi.fn(), openUrl: vi.fn() }
     const git = { getGitState: vi.fn(), previewMerge: vi.fn(), mergeBranch: vi.fn(), pushBranch: vi.fn(), getGitHistory: vi.fn(), getGitCommit: vi.fn(), fetchRemotes: vi.fn() }
     const workflowFiles = { listWorkflowFiles: vi.fn(), updateWorkflowFiles: vi.fn() }
+    const aiTools = { checkAiTools: vi.fn(), selectAiTool: vi.fn(), loginAiTool: vi.fn(), cancelAiToolLogin: vi.fn() }
     const appUpdate = { checkAppUpdate: vi.fn(), installAppUpdate: vi.fn(), restartApp: vi.fn() }
 
     // web 形態的每一個方法都給獨立的假函式，逐一比對時才能斷言「不是這一個」；
@@ -85,6 +86,10 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       getGitHistory: vi.fn(),
       getGitCommit: vi.fn(),
       fetchRemotes: vi.fn(),
+      checkAiTools: vi.fn(),
+      selectAiTool: vi.fn(),
+      loginAiTool: vi.fn(),
+      cancelAiToolLogin: vi.fn(),
       checkAppUpdate: vi.fn(),
       installAppUpdate: vi.fn(),
       restartApp: vi.fn(),
@@ -103,6 +108,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     vi.doMock('./desktop/opener', () => opener)
     vi.doMock('./desktop/git', () => git)
     vi.doMock('./desktop/workflow-files', () => workflowFiles)
+    vi.doMock('./desktop/ai-tools', () => aiTools)
     vi.doMock('./desktop/app-update', () => appUpdate)
     // watch.ts 一 import 就會接線 projects.ts 的訂閱出口，這裡整支模組替換掉，不連真的
     vi.doMock('./desktop/watch', () => watch)
@@ -146,6 +152,10 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       getGitHistory: git.getGitHistory,
       getGitCommit: git.getGitCommit,
       fetchRemotes: git.fetchRemotes,
+      checkAiTools: aiTools.checkAiTools,
+      selectAiTool: aiTools.selectAiTool,
+      loginAiTool: aiTools.loginAiTool,
+      cancelAiToolLogin: aiTools.cancelAiToolLogin,
       checkAppUpdate: appUpdate.checkAppUpdate,
       installAppUpdate: appUpdate.installAppUpdate,
       restartApp: appUpdate.restartApp,

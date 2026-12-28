@@ -1,5 +1,8 @@
+import type { AiToolId, AiToolLoginResult } from './ai-tools'
 import type { GitActionResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitStateResult } from './git/types'
 import type {
+  AiToolsCheckResult,
+  AiToolSelectResult,
   AppUpdateCheck,
   AppUpdateInstallResult,
   ArchivedDetailProbe,
@@ -493,6 +496,57 @@ export const webGateway: OpenSpecGateway = {
     catch (error) {
       return { failures: [{ remote: null, output: describe(error) }] }
     }
+  },
+
+  async checkAiTools(): Promise<AiToolsCheckResult> {
+    try {
+      const res = await fetch('/api/ai-tools')
+      const result = await res.json() as AiToolsCheckResult
+      if (typeof result?.ok !== 'boolean')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { ok: false, message: `Could not check the AI tools: ${describe(error)}` }
+    }
+  },
+
+  async selectAiTool(id: AiToolId): Promise<AiToolSelectResult> {
+    try {
+      const res = await fetch('/api/ai-tools/select', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id }),
+      })
+      const result = await res.json() as AiToolSelectResult
+      if (typeof result?.ok !== 'boolean')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { ok: false, message: `Could not switch the AI tool: ${describe(error)}` }
+    }
+  },
+
+  async loginAiTool(id: AiToolId): Promise<AiToolLoginResult> {
+    try {
+      const res = await fetch('/api/ai-tools/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id }),
+      })
+      const result = await res.json() as AiToolLoginResult
+      if (typeof result?.kind !== 'string')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { kind: 'failed', reason: `Could not reach the specrun server: ${describe(error)}` }
+    }
+  },
+
+  async cancelAiToolLogin(): Promise<void> {
+    await fetch('/api/ai-tools/cancel-login', { method: 'POST' }).catch(() => {})
   },
 
   checkAppUpdate(): Promise<AppUpdateCheck> {

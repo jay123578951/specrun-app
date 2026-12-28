@@ -50,6 +50,7 @@ const gateway = vi.hoisted(() => ({
   unparkChange: vi.fn(),
   switchProject: vi.fn(),
   checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
+  checkAiTools: vi.fn(),
 }))
 
 vi.mock('./api', () => ({ gateway }))
@@ -709,6 +710,49 @@ describe('app.vue：Changes 頁的鍵盤、捲動位置與切回視窗', () => {
     await press('Escape')
     expect(scroller().scrollTop).toBe(0)
     expect(shown()).toEqual(['p', true])
+  })
+
+  describe('切回 App 時檢查 AI 工具', () => {
+    async function openTab(tab: 'updates' | 'connection' | 'ai-tools') {
+      const settings = useSettingsStore()
+      settings.isOpen = true
+      settings.tab = tab
+      await settle()
+    }
+
+    beforeEach(() => {
+      gateway.checkAiTools.mockResolvedValue({ ok: true, statuses: { claude: { state: 'logged-in' }, codex: { state: 'logged-out' } }, selected: null })
+    })
+
+    it('停在 AI tools：每次切回來都檢查，狀態自己更新', async () => {
+      await start(['a'])
+      await openTab('ai-tools')
+      expect(gateway.checkAiTools).toHaveBeenCalledTimes(1)
+      const codex = () => document.querySelector('[data-testid="ai-tool-codex"]')!.textContent
+      expect(codex()).toContain('Not logged in')
+
+      await focusWindow()
+      gateway.checkAiTools.mockResolvedValue({ ok: true, statuses: { claude: { state: 'logged-in' }, codex: { state: 'logged-in' } }, selected: null })
+      await focusWindow()
+      expect(gateway.checkAiTools).toHaveBeenCalledTimes(3)
+      expect(codex()).toContain('Codex: Logged in')
+    })
+
+    it('沒打開 Settings、停在別的分頁、或關掉 Settings 後都不檢查', async () => {
+      await start(['a'])
+      await focusWindow()
+      await openTab('updates')
+      await focusWindow()
+      await openTab('connection')
+      await focusWindow()
+      expect(gateway.checkAiTools).not.toHaveBeenCalled()
+
+      await openTab('ai-tools')
+      useSettingsStore().isOpen = false
+      await settle()
+      await focusWindow()
+      expect(gateway.checkAiTools).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('從別頁回來', () => {

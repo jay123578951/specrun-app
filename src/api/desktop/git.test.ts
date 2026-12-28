@@ -43,7 +43,7 @@ async function load({ projects = [repo], current = null as string | null, macOS 
     if (replaced)
       return replaced
     const { status, stdout, stderr } = spawnSync(program, args, { cwd, env: { ...env, ...extra }, encoding: 'utf8' })
-    return { ok: true, result: { status, stdout, stderr, timedOut: false, truncated: false } }
+    return { ok: true, result: { status, stdout, stderr, timedOut: false, cancelled: false, truncated: false } }
   })
   const read = <T>(path: string, value: () => T) => {
     if (!granted.some(each => path.startsWith(each)))
@@ -68,7 +68,7 @@ async function load({ projects = [repo], current = null as string | null, macOS 
 }
 
 function failWith(result: Partial<Extract<SpawnOutcome, { ok: true }>['result']>): SpawnOutcome {
-  return { ok: true, result: { status: 1, stdout: '', stderr: '', timedOut: false, truncated: false, ...result } }
+  return { ok: true, result: { status: 1, stdout: '', stderr: '', timedOut: false, cancelled: false, truncated: false, ...result } }
 }
 
 describe('desktop/git', () => {
@@ -103,8 +103,9 @@ describe('desktop/git', () => {
 
     expect(result).toEqual({ ok: true })
     expect(git('branch', '--format=%(refname:short)')).toBe('dev')
-    for (const [program, , cwd, , extra] of spawnBin.mock.calls) {
+    for (const [program, , cwd, limits, extra] of spawnBin.mock.calls) {
       expect([program, cwd]).toEqual(['git', repo])
+      expect(limits.outputGraceMs).toBeUndefined()
       expect(extra).toMatchObject({ PATH: `/login-shell:${env.PATH}`, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' })
     }
   })

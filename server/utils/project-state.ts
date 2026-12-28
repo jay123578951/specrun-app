@@ -1,3 +1,4 @@
+import type { AiToolId } from '../../src/api/ai-tools'
 import type { AppConfig } from './app-config'
 import { realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
@@ -21,6 +22,7 @@ interface ProjectState {
   current: string | null
   /** current 不在持久化清單中——側欄以暫時項呈現 */
   temporary: boolean
+  unsavedAiTool?: AiToolId
 }
 
 /** 首次取用時才初始化；之後整個 process 共用同一份狀態 */
@@ -55,6 +57,34 @@ async function initState(): Promise<ProjectState> {
 
 export async function currentProjectPath(): Promise<string | null> {
   return (await state()).current
+}
+
+export async function selectedAiTool(): Promise<AiToolId | null> {
+  const current = await state()
+  current.config.aiTool = (await readDisk(current)).aiTool
+  return current.unsavedAiTool ?? current.config.aiTool
+}
+
+export async function selectAiTool(id: AiToolId): Promise<void> {
+  const current = await state()
+  const disk = await readDisk(current)
+  current.config.openspecBin = disk.openspecBin
+  try {
+    await writeConfig({ ...disk, aiTool: id })
+    current.config.aiTool = id
+    current.unsavedAiTool = undefined
+  }
+  catch {
+    current.unsavedAiTool = id
+  }
+}
+
+export async function heldConfig(): Promise<AppConfig> {
+  return (await state()).config
+}
+
+function readDisk(current: ProjectState): Promise<AppConfig> {
+  return readConfig(undefined, current.config)
 }
 
 export interface ProjectListEntry {
@@ -143,7 +173,7 @@ export async function reorderProjects(paths: string[]): Promise<ReorderOutcome> 
 
   current.config.projects = [...paths]
   try {
-    await writeConfig(current.config)
+    await write(current)
   }
   catch {
     current.config.projects = before
@@ -209,11 +239,17 @@ async function resolveKnownPath(input: string, projects: string[], currentPath: 
 /** 持久化失敗＝這次的清單只活在本 session，不因此讓操作失敗（無 UI 可呈現，靜默降級） */
 async function persist(current: ProjectState): Promise<void> {
   try {
-    await writeConfig(current.config)
+    await write(current)
   }
   catch {
     // 設定寫不進去（唯讀家目錄、配額滿）不影響當下操作
   }
+}
+
+async function write(current: ProjectState): Promise<void> {
+  const { aiTool, openspecBin } = await readDisk(current)
+  Object.assign(current.config, { aiTool, openspecBin })
+  await writeConfig(current.config)
 }
 
 async function canonical(target: string): Promise<string | null> {

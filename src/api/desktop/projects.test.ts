@@ -19,7 +19,7 @@ interface DirEntry {
 }
 
 function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
-  return { projects: [], lastActivePath: null, openspecBin: null, ...overrides }
+  return { projects: [], lastActivePath: null, openspecBin: null, aiTool: null, ...overrides }
 }
 
 function makeConfigStore(initial: AppConfig) {

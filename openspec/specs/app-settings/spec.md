@@ -531,9 +531,9 @@ Settings 的 `Updates` SHALL 在最上方呈現 `specrun` 區塊，以一行寫�
 - **WHEN** 由 0.7.1 更新失敗，使用者開啟 Settings 並按下 `Download manually`
 - **THEN** 區塊寫出失敗原因與目前仍是 0.7.1，瀏覽器開啟最新版的發佈頁面
 
-### Requirement: Settings 的兩個分頁
+### Requirement: Settings 的分頁
 
-Settings SHALL 分成 `Updates` 與 `Connection` 兩個分頁，一次只顯示一頁的內容。`Updates` SHALL 依序呈現 specrun、openspec 與各專案流程檔的版本和更新狀態。`Connection` SHALL 依序呈現 openspec 的路徑設定與驗證結果、唯讀診斷資訊。`Updates` MUST NOT 呈現執行檔路徑、偵測模式與診斷資訊。
+Settings SHALL 依序分成 `Updates`、`Connection` 與 `AI tools` 三個分頁，一次只顯示一頁的內容。`Updates` SHALL 依序呈現 specrun、openspec 與各專案流程檔的版本和更新狀態。`Connection` SHALL 依序呈現 openspec 的路徑設定與驗證結果、唯讀診斷資訊。`AI tools` SHALL 呈現 App 可以使用的 AI 工具與登入狀態。`Updates` MUST NOT 呈現執行檔路徑、偵測模式與診斷資訊。
 
 #### Scenario: 第一眼的內容
 
@@ -544,6 +544,11 @@ Settings SHALL 分成 `Updates` 與 `Connection` 兩個分頁，一次只顯示�
 
 - **WHEN** 使用者換到 `Connection`
 - **THEN** 畫面有 openspec 的偵測模式、路徑、驗證結果，以及 Live refresh、目前專案路徑、設定檔位置；沒有版本更新與流程檔
+
+#### Scenario: AI tools 的內容
+
+- **WHEN** 使用者換到 `AI tools`
+- **THEN** 畫面有 Claude Code 與 Codex 各自的狀態，以及 `Check again`；沒有版本更新、流程檔與 openspec 的路徑設定
 
 ### Requirement: 打開 Settings 時停在哪一頁
 
@@ -575,8 +580,8 @@ Settings SHALL 分成 `Updates` 與 `Connection` 兩個分頁，一次只顯示�
 
 #### Scenario: 視窗不跳動
 
-- **WHEN** 使用者在 `Updates` 與 `Connection` 之間來回切換，兩頁內容的高度不同
-- **THEN** 視窗大小與兩個分頁按鈕的位置都不變
+- **WHEN** 使用者在三個分頁之間來回切換，各頁內容的高度不同
+- **THEN** 視窗大小與三個分頁按鈕的位置都不變
 
 #### Scenario: 用鍵盤切換
 
@@ -585,8 +590,8 @@ Settings SHALL 分成 `Updates` 與 `Connection` 兩個分頁，一次只顯示�
 
 #### Scenario: 已在最邊緣的分頁
 
-- **WHEN** 焦點在 `Connection` 分頁按鈕上，使用者按右方向鍵
-- **THEN** 仍停在 `Connection`，不會繞回 `Updates`
+- **WHEN** 焦點在 `AI tools` 分頁按鈕上，使用者按右方向鍵
+- **THEN** 仍停在 `AI tools`，不會繞回 `Updates`
 
 #### Scenario: 還沒套用的路徑
 

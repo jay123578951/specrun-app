@@ -1,3 +1,6 @@
+import type { AiToolId } from './ai-tools'
+import { isAiToolId } from './ai-tools'
+
 /**
  * 應用程式設定檔的共用核心：欄位、內容解析、寫出格式、目錄與檔名。
  *
@@ -18,33 +21,34 @@ export interface AppConfig {
    * 只存明示覆寫——偵測結果是機器環境的衍生物，寫回去就成了會過期的假資料。
    */
   openspecBin: string | null
+  aiTool: AiToolId | null
 }
 
 export const APP_FOLDER = 'specrun-app'
 export const CONFIG_FILE_NAME = 'config.json'
 
 export function emptyConfig(): AppConfig {
-  return { projects: [], lastActivePath: null, openspecBin: null }
+  return { projects: [], lastActivePath: null, openspecBin: null, aiTool: null }
 }
 
 /**
  * 逐欄位收斂：認不得的形狀一律丟掉，不讓外部改壞的資料流進執行期狀態。
  * 整份壞掉與部分欄位壞掉是同一種處理——能救幾個算幾個，其餘回預設。
  */
-export function parseConfig(raw: string | null): AppConfig {
+export function parseConfig(raw: string | null, fallback: AppConfig = emptyConfig()): AppConfig {
   if (!raw)
-    return emptyConfig()
+    return fallback
 
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   }
   catch {
-    return emptyConfig()
+    return fallback
   }
 
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-    return emptyConfig()
+    return fallback
 
   const record = parsed as Record<string, unknown>
   const projects: string[] = []
@@ -62,6 +66,7 @@ export function parseConfig(raw: string | null): AppConfig {
     projects,
     lastActivePath: typeof last === 'string' && last ? last : null,
     openspecBin: typeof bin === 'string' && bin ? bin : null,
+    aiTool: isAiToolId(record.aiTool) ? record.aiTool : null,
   }
 }
 

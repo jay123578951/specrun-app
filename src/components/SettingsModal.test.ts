@@ -24,6 +24,8 @@ const gateway = vi.hoisted(() => ({
   openUrl: vi.fn(),
   checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
   installAppUpdate: vi.fn(),
+  checkAiTools: vi.fn(),
+  loginAiTool: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -769,16 +771,16 @@ describe('settings 的分頁', () => {
 
   it('只有目前分頁是最亮的那一顆，aria 指向同一個內容區', async () => {
     openModal(READY)
-    const state = () => (['updates', 'connection'] as const).map(id => [
+    const state = () => (['updates', 'connection', 'ai-tools'] as const).map(id => [
       tabButton(id).getAttribute('aria-selected'),
       tabButton(id).classList.contains('tab-current'),
       tabButton(id).getAttribute('tabindex'),
     ])
-    expect(state()).toEqual([['true', true, '0'], ['false', false, '-1']])
+    expect(state()).toEqual([['true', true, '0'], ['false', false, '-1'], ['false', false, '-1']])
 
     tabButton('connection').click()
     await nextTick()
-    expect(state()).toEqual([['false', false, '-1'], ['true', true, '0']])
+    expect(state()).toEqual([['false', false, '-1'], ['true', true, '0'], ['false', false, '-1']])
     const panel = dialog().querySelector('[role="tabpanel"]')!
     expect(tabButton('connection').getAttribute('aria-controls')).toBe(panel.id)
     expect(panel.getAttribute('aria-labelledby')).toBe(tabButton('connection').id)
@@ -794,11 +796,13 @@ describe('settings 的分頁', () => {
     await flushPromises()
     expect(store.tab).toBe('updates')
 
-    press(tabButton('updates'), 'ArrowRight')
-    await flushPromises()
-    press(tabButton('connection'), 'ArrowRight')
-    await flushPromises()
-    expect(store.tab).toBe('connection')
+    gateway.checkAiTools.mockReturnValue(new Promise(() => {}))
+    for (const id of ['updates', 'connection', 'ai-tools'] as const) {
+      press(tabButton(id), 'ArrowRight')
+      await flushPromises()
+    }
+    expect(store.tab).toBe('ai-tools')
+    expect(document.activeElement).toBe(tabButton('ai-tools'))
   })
 
   it('換分頁後內容區從頂端開始', async () => {
@@ -1395,5 +1399,166 @@ describe('settings 的 Updates 分頁內容', () => {
     store.workflowFilesError = 'EACCES'
     await nextTick()
     expect(squash(workflow())).toBe('Project workflow files Can\'t read project workflow files: EACCES')
+  })
+})
+
+describe('settings 的 AI tools 分頁', () => {
+  const OUT = { state: 'logged-out' }
+  const IN = { state: 'logged-in' }
+
+  beforeEach(() => {
+    gateway.checkAiTools.mockReset().mockResolvedValue({ ok: true, statuses: { claude: IN, codex: OUT }, selected: 'claude' })
+    gateway.loginAiTool.mockReset()
+    gateway.getCliSettings.mockResolvedValue({ mode: 'auto', bin: 'openspec', version: '2.2.0', message: null })
+    gateway.getDiagnostics.mockResolvedValue(READY)
+    gateway.checkCliUpdate.mockResolvedValue({ status: 'current' })
+    gateway.listWorkflowFiles.mockResolvedValue({ ok: true, entries: [] })
+  })
+  afterEach(() => {
+    for (const wrapper of mounted.splice(0))
+      wrapper.unmount()
+  })
+
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!
+  const tabButton = () => document.querySelector<HTMLButtonElement>('#settings-tab-ai-tools')!
+  const checkAgain = () => [...dialog().querySelectorAll('button')].find(button => button.textContent!.trim() === 'Check again')!
+  const row = (id: string) => dialog().querySelector<HTMLElement>(`[data-testid="ai-tool-${id}"]`)!
+  const buttonIn = (id: string, text: string) => [...row(id).querySelectorAll('button')].find(button => button.textContent!.trim() === text)
+
+  async function openSettings() {
+    setActivePinia(createPinia())
+    const store = useSettingsStore()
+    mounted.push(mount(SettingsModal, { attachTo: document.body }))
+    void store.open()
+    await flushPromises()
+    return store
+  }
+
+  async function goToAiTools() {
+    tabButton().click()
+    await flushPromises()
+  }
+
+  it('打開 Settings 仍停在 Updates，分頁依序三個；換到 AI tools 才檢查', async () => {
+    const store = await openSettings()
+    expect(store.tab).toBe('updates')
+    expect([...dialog().querySelectorAll('[role="tab"]')].map(tab => tab.textContent!.trim())).toEqual(['Updates', 'Connection', 'AI tools'])
+    document.querySelector<HTMLButtonElement>('#settings-tab-connection')!.click()
+    await flushPromises()
+    expect(gateway.checkAiTools).not.toHaveBeenCalled()
+
+    await goToAiTools()
+    expect(gateway.checkAiTools).toHaveBeenCalledTimes(1)
+  })
+
+  it('有兩家的狀態與 Check again，沒有版本更新、流程檔與路徑設定', async () => {
+    await openSettings()
+    await goToAiTools()
+    expect(row('claude').textContent).toContain('Logged in')
+    expect(row('codex').textContent).toContain('Not logged in')
+    expect(checkAgain()).toBeDefined()
+    expect(dialog().querySelector('[data-testid="app-update"], [data-testid="openspec"], [data-testid="workflow-files"], [data-testid="cli-status"], dl')).toBeNull()
+  })
+
+  it('都沒登入：分頁按鈕沒有警示圖示', async () => {
+    gateway.checkAiTools.mockResolvedValue({ ok: true, statuses: { claude: OUT, codex: OUT }, selected: null })
+    await openSettings()
+    await goToAiTools()
+    expect(tabButton().textContent!.trim()).toBe('AI tools')
+    expect(tabButton().querySelector('[aria-hidden]')).toBeNull()
+  })
+
+  it('check again 檢查期間顯示進行中，再按不多檢查，焦點不會掉', async () => {
+    await openSettings()
+    await goToAiTools()
+    let finish!: (value: unknown) => void
+    gateway.checkAiTools.mockReturnValue(new Promise(resolve => finish = resolve))
+    checkAgain().focus()
+    checkAgain().click()
+    await nextTick()
+    expect(checkAgain().getAttribute('aria-busy')).toBe('true')
+    expect(checkAgain().querySelector('.animate-spin')).not.toBeNull()
+    expect(checkAgain().disabled).toBe(false)
+    expect(row('claude').textContent).toContain('Logged in')
+    checkAgain().click()
+    expect(gateway.checkAiTools).toHaveBeenCalledTimes(2)
+
+    finish({ ok: true, statuses: { claude: IN, codex: IN }, selected: 'claude' })
+    await flushPromises()
+    expect(checkAgain().getAttribute('aria-busy')).toBe('false')
+    expect(document.activeElement).toBe(checkAgain())
+  })
+
+  it('等待登入時關掉再打開：仍在等待；完成後寫 Logged in，圓點在這個工具', async () => {
+    const store = await openSettings()
+    await goToAiTools()
+    let finish!: (value: unknown) => void
+    gateway.loginAiTool.mockReturnValue(new Promise(resolve => finish = resolve))
+    buttonIn('codex', 'Log in')!.click()
+    await nextTick()
+
+    store.close()
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    void store.open()
+    await flushPromises()
+    expect(store.tab).toBe('updates')
+    await goToAiTools()
+    expect(buttonIn('codex', 'Waiting for browser…')).toBeDefined()
+
+    store.close()
+    await flushPromises()
+    finish({ kind: 'logged-in', statuses: { claude: IN, codex: IN } })
+    gateway.checkAiTools.mockReturnValue(new Promise(() => {}))
+    await flushPromises()
+    void store.open()
+    await flushPromises()
+    await goToAiTools()
+    expect(row('codex').textContent).toContain('Codex: Logged in')
+    expect(row('codex').querySelector('input')!.checked).toBe(true)
+  })
+
+  it('等待登入時換到別的分頁：登入不中斷，換回來看得到結果', async () => {
+    await openSettings()
+    await goToAiTools()
+    let finish!: (value: unknown) => void
+    gateway.loginAiTool.mockReturnValue(new Promise(resolve => finish = resolve))
+    buttonIn('codex', 'Log in')!.click()
+    await nextTick()
+
+    document.querySelector<HTMLButtonElement>('#settings-tab-updates')!.click()
+    await flushPromises()
+    await goToAiTools()
+    expect(buttonIn('codex', 'Waiting for browser…')).toBeDefined()
+
+    document.querySelector<HTMLButtonElement>('#settings-tab-updates')!.click()
+    await flushPromises()
+    finish({ kind: 'logged-in', statuses: { claude: IN, codex: IN } })
+    gateway.checkAiTools.mockReturnValue(new Promise(() => {}))
+    await flushPromises()
+    await goToAiTools()
+    expect(row('codex').textContent).toContain('Codex: Logged in')
+    expect(row('codex').querySelector('input')!.checked).toBe(true)
+  })
+
+  it('目前分頁是 AI tools 時，內容區指向它', async () => {
+    await openSettings()
+    await goToAiTools()
+    expect(tabButton().getAttribute('aria-selected')).toBe('true')
+    expect(tabButton().classList.contains('tab-current')).toBe(true)
+    expect(dialog().querySelector('[role="tabpanel"]')!.getAttribute('aria-labelledby')).toBe(tabButton().id)
+  })
+
+  it('在 AI tools 按 Tab，焦點在最後一顆與第一顆之間繞回', async () => {
+    await openSettings()
+    await goToAiTools()
+    const close = dialog().querySelector<HTMLButtonElement>('[aria-label="Close settings"]')!
+    const tab = (from: HTMLElement, shiftKey = false) => {
+      from.focus()
+      from.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+      return document.activeElement
+    }
+    expect(tab(checkAgain())).toBe(close)
+    expect(tab(close, true)).toBe(checkAgain())
   })
 })

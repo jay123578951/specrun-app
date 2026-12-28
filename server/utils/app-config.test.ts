@@ -47,18 +47,25 @@ describe('readConfig／writeConfig', () => {
   })
 
   it('寫入後讀回相同內容，目錄不存在時自動建立', async () => {
-    await writeConfig({ projects: ['/a'], lastActivePath: '/a', openspecBin: '/opt/bin/openspec' }, file)
+    await writeConfig({ projects: ['/a'], lastActivePath: '/a', openspecBin: '/opt/bin/openspec', aiTool: null }, file)
     expect(await readConfig(file)).toEqual({
       projects: ['/a'],
       lastActivePath: '/a',
       openspecBin: '/opt/bin/openspec',
+      aiTool: null,
     })
   })
 
   it('寫入不留下 temp 殘檔', async () => {
-    await writeConfig({ projects: ['/a'], lastActivePath: null, openspecBin: null }, file)
+    await writeConfig({ projects: ['/a'], lastActivePath: null, openspecBin: null, aiTool: null }, file)
     const entries = await readdir(path.dirname(file))
     expect(entries).toEqual(['config.json'])
+  })
+
+  it('同時寫入兩次都成功，不留下暫存檔', async () => {
+    const config = { projects: ['/a'], lastActivePath: null, openspecBin: null, aiTool: null }
+    await expect(Promise.all([writeConfig(config, file), writeConfig(config, file)])).resolves.toHaveLength(2)
+    expect(await readdir(path.dirname(file))).toEqual(['config.json'])
   })
 
   it('檔案不存在時回空清單', async () => {
@@ -72,10 +79,10 @@ describe('readConfig／writeConfig', () => {
   })
 
   it('覆寫是整檔替換，不留前一版殘餘', async () => {
-    await writeConfig({ projects: ['/a', '/b', '/c'], lastActivePath: '/c', openspecBin: '/old' }, file)
-    await writeConfig({ projects: ['/a'], lastActivePath: null, openspecBin: null }, file)
+    await writeConfig({ projects: ['/a', '/b', '/c'], lastActivePath: '/c', openspecBin: '/old', aiTool: null }, file)
+    await writeConfig({ projects: ['/a'], lastActivePath: null, openspecBin: null, aiTool: null }, file)
 
-    const expected = { projects: ['/a'], lastActivePath: null, openspecBin: null }
+    const expected = { projects: ['/a'], lastActivePath: null, openspecBin: null, aiTool: null }
     expect(await readConfig(file)).toEqual(expected)
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(expected)
   })

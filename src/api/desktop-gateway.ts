@@ -1,4 +1,5 @@
 import type { OpenSpecGateway } from './types'
+import { cancelAiToolLogin, checkAiTools, loginAiTool, selectAiTool } from './desktop/ai-tools'
 import { checkAppUpdate, installAppUpdate, restartApp } from './desktop/app-update'
 import { getArchivedDetail, listArchived } from './desktop/archived'
 import { applyOverride, checkCliUpdate, cliSettings, redetect } from './desktop/cli'
@@ -72,6 +73,11 @@ export const desktopGateway: OpenSpecGateway = {
   getGitHistory,
   getGitCommit,
   fetchRemotes,
+
+  checkAiTools,
+  selectAiTool,
+  loginAiTool,
+  cancelAiToolLogin,
 
   checkAppUpdate,
   installAppUpdate,

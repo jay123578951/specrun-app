@@ -19,6 +19,7 @@ import { expandHome } from '../app-config'
 export interface SpawnLimits {
   timeoutMs: number
   maxOutputBytes: number
+  outputGraceMs?: number
 }
 
 export interface SpawnResult {
@@ -26,6 +27,7 @@ export interface SpawnResult {
   stdout: string
   stderr: string
   timedOut: boolean
+  cancelled: boolean
   truncated: boolean
 }
 
@@ -47,6 +49,7 @@ export async function spawnBin(
   cwd: string,
   limits: SpawnLimits,
   env?: Record<string, string>,
+  cancelId?: string,
 ): Promise<SpawnOutcome> {
   try {
     const result = await invoke<SpawnResult>('spawn_bin', {
@@ -56,12 +59,18 @@ export async function spawnBin(
       timeoutMs: limits.timeoutMs,
       maxOutputBytes: limits.maxOutputBytes,
       env: env ?? null,
+      cancelId: cancelId ?? null,
+      outputGraceMs: limits.outputGraceMs,
     })
     return { ok: true, result }
   }
   catch (error) {
     return { ok: false, message: describe(error) }
   }
+}
+
+export function cancelBin(cancelId: string): Promise<void> {
+  return invoke('cancel_bin', { cancelId })
 }
 
 export function allowPath(path: string): Promise<void> {

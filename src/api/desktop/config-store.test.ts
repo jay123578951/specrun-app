@@ -49,7 +49,7 @@ describe('desktop/config-store', () => {
     const { config } = await import('./config-store')
 
     const first = await config()
-    expect(first).toEqual({ projects: [], lastActivePath: null, openspecBin: null })
+    expect(first).toEqual({ projects: [], lastActivePath: null, openspecBin: null, aiTool: null })
     expect(await config()).toBe(first)
   })
 
@@ -65,7 +65,7 @@ describe('desktop/config-store', () => {
     expect(shell.writeTextFile).toHaveBeenCalledTimes(1)
     const [tempPath, contents] = shell.writeTextFile.mock.calls[0]!
     expect(tempPath).not.toBe(CONFIG_PATH)
-    expect(contents).toBe('{\n  "projects": [\n    "/a"\n  ],\n  "lastActivePath": null,\n  "openspecBin": null\n}\n')
+    expect(contents).toBe('{\n  "projects": [\n    "/a"\n  ],\n  "lastActivePath": null,\n  "openspecBin": null,\n  "aiTool": null\n}\n')
     expect(shell.renamePath).toHaveBeenCalledWith(tempPath, CONFIG_PATH)
     expect([...shell.files.keys()]).toEqual([CONFIG_PATH])
   })
@@ -94,7 +94,7 @@ describe('desktop/config-store', () => {
     current.projects = ['/b', '/a']
     await persistOrThrow()
 
-    expect(shell.files.get(CONFIG_PATH)).toBe('{\n  "projects": [\n    "/b",\n    "/a"\n  ],\n  "lastActivePath": null,\n  "openspecBin": null\n}\n')
+    expect(shell.files.get(CONFIG_PATH)).toBe('{\n  "projects": [\n    "/b",\n    "/a"\n  ],\n  "lastActivePath": null,\n  "openspecBin": null,\n  "aiTool": null\n}\n')
   })
 
   it('persistOrThrow：writeTextFile 或 rename 失敗時把錯誤丟出，並清掉暫存檔', async () => {
@@ -126,12 +126,39 @@ describe('desktop/config-store', () => {
     expect(shell.files.has(tempPath)).toBe(false)
   })
 
+  it.each(['persist', 'persistOrThrow'] as const)('%s 保留網頁版後來寫進設定檔的 aiTool', async (method) => {
+    const shell = makeShell()
+    shell.files.set(CONFIG_PATH, JSON.stringify({ projects: ['/a'], aiTool: 'claude' }))
+    vi.doMock('./shell', () => shell)
+    const store = await import('./config-store')
+    const current = await store.config()
+    shell.files.set(CONFIG_PATH, JSON.stringify({ projects: ['/a'], aiTool: 'codex' }))
+    current.projects = ['/a', '/b']
+
+    await store[method]()
+
+    expect(JSON.parse(shell.files.get(CONFIG_PATH)!)).toMatchObject({ projects: ['/a', '/b'], aiTool: 'codex' })
+  })
+
+  it('設定檔內容壞掉時寫回，不把 aiTool 與 openspecBin 清成 null', async () => {
+    const shell = makeShell()
+    shell.files.set(CONFIG_PATH, JSON.stringify({ projects: ['/a'], openspecBin: '/bin/openspec', aiTool: 'codex' }))
+    vi.doMock('./shell', () => shell)
+    const { config, persist } = await import('./config-store')
+    await config()
+    shell.files.set(CONFIG_PATH, '{ broken')
+
+    await persist()
+
+    expect(JSON.parse(shell.files.get(CONFIG_PATH)!)).toMatchObject({ openspecBin: '/bin/openspec', aiTool: 'codex' })
+  })
+
   it('讀到壞掉的內容時回空設定而非拋錯', async () => {
     const shell = makeShell()
     shell.files.set(CONFIG_PATH, '{ not json')
     vi.doMock('./shell', () => shell)
     const { config } = await import('./config-store')
 
-    expect(await config()).toEqual({ projects: [], lastActivePath: null, openspecBin: null })
+    expect(await config()).toEqual({ projects: [], lastActivePath: null, openspecBin: null, aiTool: null })
   })
 })

@@ -67,7 +67,7 @@ function makeFakes(projects: Record<string, Project>, cli: { bin: string | null,
     cliSettings: vi.fn(async () => ({ mode: 'auto', message: null, ...cli })),
     runCli: vi.fn(),
   }
-  const configModule = { config: vi.fn(async () => ({ projects: Object.keys(projects), lastActivePath: null, openspecBin: null })) }
+  const configModule = { config: vi.fn(async () => ({ projects: Object.keys(projects), lastActivePath: null, openspecBin: null, aiTool: null })) }
   const projectsModule = {
     ensureAccess: vi.fn(async (p: string) => {
       if (projects[p]?.denied)

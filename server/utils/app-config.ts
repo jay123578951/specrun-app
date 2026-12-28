@@ -51,12 +51,12 @@ export function configFilePath(): string {
 }
 
 /** 檔案不存在、讀不到、內容壞掉——三者對呼叫端是同一件事：目前沒有可用的清單 */
-export async function readConfig(file: string = configFilePath()): Promise<AppConfig> {
+export async function readConfig(file: string = configFilePath(), fallback: AppConfig = emptyConfig()): Promise<AppConfig> {
   try {
-    return parseConfig(await readFile(file, 'utf8'))
+    return parseConfig(await readFile(file, 'utf8'), fallback)
   }
   catch {
-    return emptyConfig()
+    return fallback
   }
 }
 
@@ -64,7 +64,7 @@ export async function writeConfig(config: AppConfig, file: string = configFilePa
   await mkdir(path.dirname(file), { recursive: true })
 
   // 同目錄的 temp 才保證 rename 是同一檔案系統內的原子操作
-  const temp = `${file}.${process.pid}.tmp`
+  const temp = `${file}.${Math.random().toString(36).slice(2, 10)}.tmp`
   try {
     await writeFile(temp, serializeConfig(config), 'utf8')
     await rename(temp, file)

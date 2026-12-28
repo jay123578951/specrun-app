@@ -7,6 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { CLI_COMMAND, LOGIN_SHELL_PATH_MARKER, pickCommandPathAndSearchPath, pickVersion, resolveWith } from '../../src/api/cli-resolve'
 import { expandHome, readConfig, writeConfig } from './app-config'
+import { heldConfig } from './project-state'
 
 /** 第②段合併問路徑與搜尋路徑、以及手動指定模式問搜尋路徑用的腳本（見 cli-resolve.ts 的 LOGIN_SHELL_PATH_MARKER） */
 const STAGE2_SCRIPT = `command -v ${CLI_COMMAND} || true; printf '%s' '${LOGIN_SHELL_PATH_MARKER}'; printf %s "$PATH"`
@@ -208,7 +209,7 @@ async function isExecutable(file: string): Promise<boolean> {
 /** 只動 openspecBin 一欄：設定檔的其餘內容由 project-state 持有，讀回來原樣寫回去 */
 async function persistOverride(bin: string | null): Promise<void> {
   try {
-    const config = await readConfig()
+    const config = await readConfig(undefined, await heldConfig())
     await writeConfig({ ...config, openspecBin: bin })
   }
   catch {

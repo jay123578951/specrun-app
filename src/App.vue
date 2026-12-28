@@ -11,6 +11,7 @@ import SettingsModal from './components/SettingsModal.vue'
 import SpecPanel from './components/SpecPanel.vue'
 import SpecsView from './components/SpecsView.vue'
 import ToastStack from './components/ToastStack.vue'
+import { useAiToolsStore } from './stores/ai-tools'
 import { useAppUpdateStore } from './stores/app-update'
 import { useArchivedStore } from './stores/archived'
 import { useChangesStore } from './stores/changes'
@@ -31,6 +32,7 @@ const roadmap = useRoadmapStore()
 const view = useViewStore()
 const settings = useSettingsStore()
 const appUpdate = useAppUpdateStore()
+const aiTools = useAiToolsStore()
 const git = useGitStore()
 
 const DETAIL_MOTION = {
@@ -107,6 +109,8 @@ async function syncFromWatcher(options?: Parameters<typeof detail.syncWithChange
 let rereadAt = -Infinity
 
 async function onFocus(): Promise<void> {
+  if (settings.isOpen && settings.tab === 'ai-tools')
+    void aiTools.check()
   if (store.firstLoadPending)
     return
   if (Date.now() - rereadAt < REREAD_GAP_MS) {

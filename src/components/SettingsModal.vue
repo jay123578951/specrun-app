@@ -3,6 +3,7 @@ import type { SettingsTab } from '../stores/settings'
 import { nextTick, onUnmounted, ref, watch } from 'vue'
 import { useAppUpdateStore } from '../stores/app-update'
 import { useSettingsStore } from '../stores/settings'
+import SettingsAiTools from './SettingsAiTools.vue'
 import SettingsConnection from './SettingsConnection.vue'
 import SettingsUpdates from './SettingsUpdates.vue'
 
@@ -29,6 +30,7 @@ let opener: HTMLElement | null = null
 const TABS = [
   { id: 'updates', label: 'Updates' },
   { id: 'connection', label: 'Connection' },
+  { id: 'ai-tools', label: 'AI tools' },
 ] as const
 
 const tablist = ref<HTMLElement>()
@@ -186,7 +188,8 @@ function focusable(): HTMLElement[] {
             class="min-h-0 flex-1 overflow-y-auto px-[24px] pb-[24px] [mask-image:linear-gradient(transparent,#000_18px)] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]"
           >
             <SettingsUpdates v-if="settings.tab === 'updates'" @fix-connection="switchTab('connection')" />
-            <SettingsConnection v-else />
+            <SettingsConnection v-else-if="settings.tab === 'connection'" />
+            <SettingsAiTools v-else />
           </div>
         </div>
       </div>

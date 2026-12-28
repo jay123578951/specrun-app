@@ -34,7 +34,7 @@ const VERIFY_LIMITS: SpawnLimits = { timeoutMs: 5_000, maxOutputBytes: 1024 * 10
 const SHELL_LIMITS: SpawnLimits = { timeoutMs: 3_000, maxOutputBytes: 1024 * 1024 }
 
 function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
-  return { projects: [], lastActivePath: null, openspecBin: null, ...overrides }
+  return { projects: [], lastActivePath: null, openspecBin: null, aiTool: null, ...overrides }
 }
 
 function makeConfigStore(initial: AppConfig) {

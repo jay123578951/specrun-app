@@ -282,7 +282,7 @@ describe('desktop/roadmap', () => {
     const LOG = '@1700000100\0\na.md\0'
     const spawnOk = (stdout: string, over: Partial<{ status: number | null, timedOut: boolean, truncated: boolean }> = {}): SpawnOutcome => ({
       ok: true,
-      result: { status: 0, stdout, stderr: '', timedOut: false, truncated: false, ...over },
+      result: { status: 0, stdout, stderr: '', timedOut: false, cancelled: false, truncated: false, ...over },
     })
     const tree = () => makeShell({
       dirs: [REPO, OPENSPEC, ROADMAP],
@@ -367,6 +367,8 @@ describe('desktop/roadmap', () => {
       const checks = shell.spawnBin.mock.calls.filter(call => (call as unknown[])[0] === '/usr/bin/xcode-select')
       expect(checks).toHaveLength(1)
       expect(gitCalls(shell)).toHaveLength(6)
+      for (const call of shell.spawnBin.mock.calls)
+        expect((call as unknown[])[3]).not.toHaveProperty('outputGraceMs')
     })
 
     it('非 macOS：不執行 xcode-select', async () => {

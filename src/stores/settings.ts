@@ -24,7 +24,7 @@ export type CliStatus
     | { kind: 'ok', bin: string, version: string }
     | { kind: 'failed', message: string }
 
-export type SettingsTab = 'updates' | 'connection'
+export type SettingsTab = 'updates' | 'connection' | 'ai-tools'
 
 export type WorkflowRowOp
   = { kind: 'updating' }

@@ -1,3 +1,4 @@
+import type { AiToolId, AiToolLoginResult, AiToolStatuses } from './ai-tools'
 import type { GitActionResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateOptions, GitStateResult } from './git/types'
 
 /** CLI `status` 的三值；進度語意由引擎（schema-aware）決定，App 不自行推導 */
@@ -359,10 +360,23 @@ export interface OpenSpecGateway {
   getGitCommit: (projectPath: string, sha: string) => Promise<GitCommitResult>
   fetchRemotes: (projectPath: string) => Promise<GitFetchResult>
 
+  checkAiTools: () => Promise<AiToolsCheckResult>
+  selectAiTool: (id: AiToolId) => Promise<AiToolSelectResult>
+  loginAiTool: (id: AiToolId) => Promise<AiToolLoginResult>
+  cancelAiToolLogin: () => Promise<void>
+
   checkAppUpdate: () => Promise<AppUpdateCheck>
   installAppUpdate: (onProgress: (progress: AppUpdateProgress) => void) => Promise<AppUpdateInstallResult>
   restartApp: () => Promise<void>
 }
+
+export type AiToolsCheckResult
+  = { ok: true, statuses: AiToolStatuses, selected: AiToolId | null }
+    | { ok: false, message: string }
+
+export type AiToolSelectResult
+  = { ok: true }
+    | { ok: false, message: string }
 
 export type AppUpdateCheck
   = { status: 'available', version: string }

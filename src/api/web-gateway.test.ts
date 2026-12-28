@@ -449,3 +449,49 @@ describe('webGateway.getGitHistory／getGitCommit／fetchRemotes: 請求與回�
     expect(await webGateway.fetchRemotes('/a')).toEqual({ failures: [{ remote: null, output: 'fetch failed' }] })
   })
 })
+
+describe('webGateway 的 AI 工具：請求與回應', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const respond = (body: string, status = 200) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(body, { status }))
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('檢查用 GET；選擇與登入送出工具代號；取消用 POST', async () => {
+    let fetchMock = respond('{"ok":true}')
+    await webGateway.checkAiTools()
+    await webGateway.selectAiTool('codex')
+    await webGateway.cancelAiToolLogin()
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
+      ['/api/ai-tools', undefined, undefined],
+      ['/api/ai-tools/select', 'POST', '{"id":"codex"}'],
+      ['/api/ai-tools/cancel-login', 'POST', undefined],
+    ])
+
+    fetchMock = respond('{"kind":"cancelled"}')
+    await webGateway.loginAiTool('claude')
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
+      ['/api/ai-tools/login', 'POST', '{"id":"claude"}'],
+    ])
+  })
+
+  it('登入的回應開頭有等待期間送出的空白時照常解析', async () => {
+    respond('   {"kind":"cancelled"}')
+    expect(await webGateway.loginAiTool('claude')).toEqual({ kind: 'cancelled' })
+  })
+
+  it.each([
+    ['回應形狀不對', () => respond('{"statusMessage":"Server Error"}', 500)],
+    ['連不到伺服器', () => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))],
+  ])('%s：不外洩例外', async (_, stub) => {
+    stub()
+    expect(await webGateway.checkAiTools()).toMatchObject({ ok: false })
+    expect(await webGateway.selectAiTool('claude')).toMatchObject({ ok: false })
+    expect(await webGateway.loginAiTool('claude')).toMatchObject({ kind: 'failed' })
+    await expect(webGateway.cancelAiToolLogin()).resolves.toBeUndefined()
+  })
+})
