@@ -37,7 +37,7 @@ function rowNote(path: string): { failed: boolean, prefix?: string, text: string
       <span v-if="entry.status" class="shrink-0 text-ui-sm" :class="WORKFLOW_STATUS[entry.status].color">
         {{ WORKFLOW_STATUS[entry.status].label }}
       </span>
-      <span v-if="entry.version" class="shrink-0 text-ui-sm text-text-3 font-mono tabular-nums">
+      <span v-if="entry.version" class="shrink-0 text-ui-sm text-text-3 tabular-nums">
         {{ entry.version }}
       </span>
       <button

@@ -73,6 +73,7 @@ type Override = (args: string[]) => GitRunOutcome | void
 
 function runner(override: Override = () => {}): GitRunner {
   return {
+    stat: async () => null,
     async run(args) {
       const replaced = override(args)
       if (replaced)

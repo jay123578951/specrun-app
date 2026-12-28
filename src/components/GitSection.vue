@@ -6,6 +6,7 @@ import { canMerge, describeGitPanel, pushDestination, pushedUpstream } from '../
 import { FAILURE_TITLES, useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
+import { useViewStore } from '../stores/view'
 import { askClaudeText, askGitBlockedText, askGitDivergedText, askGitFailureText } from '../utils/ask-claude'
 import { useCopied } from '../utils/copied'
 import { useFocusFallback } from '../utils/focus-fallback'
@@ -24,6 +25,7 @@ const SPINNER = 'i-lucide-loader-circle animate-spin motion-reduce:animate-none'
 const git = useGitStore()
 const projects = useProjectsStore()
 const settings = useSettingsStore()
+const viewStore = useViewStore()
 
 const headingId = useId()
 const menuId = useId()
@@ -188,7 +190,15 @@ function onKeydown(event: KeyboardEvent): void {
   moreButton.value?.focus()
 }
 
-useFocusFallback(root, [() => button.value === null, () => menu.value.length === 0, () => shownFailure.value === null])
+const hasCommits = computed(() => !!repo.value && (repo.value.head !== null || repo.value.branches.length > 0))
+const historyOpen = computed(() => viewStore.historyPath === props.path)
+
+function toggleHistory(event: Event): void {
+  focused(event)
+  viewStore.historyPath = historyOpen.value ? null : props.path
+}
+
+useFocusFallback(root, [() => button.value === null, () => menu.value.length === 0, () => shownFailure.value === null, hasCommits])
 
 onMounted(() => {
   document.addEventListener('pointerdown', onPointerDown)
@@ -282,7 +292,7 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <div v-if="button || menu.length > 0" class="mt-[12px] flex flex-wrap items-center gap-[4px] max-[1180px]:gap-[2px]">
+      <div v-if="button || menu.length > 0 || hasCommits" class="mt-[12px] flex flex-wrap items-center gap-[4px] max-[1180px]:gap-[2px]">
         <!-- 動作進行中用 aria-disabled：原生 disabled 會讓焦點掉到 body -->
         <button
           v-if="button"
@@ -300,6 +310,19 @@ onUnmounted(() => {
         </button>
         <span class="sr-only" role="status">{{ button?.label === 'Copied' ? 'Copied' : '' }}</span>
         <span class="flex-1" />
+
+        <button
+          v-if="hasCommits"
+          type="button"
+          class="btn !h-[30px] !px-[8px] max-[1180px]:!px-[6px]"
+          :class="historyOpen ? '!bg-control-hover !text-text !shadow-none' : 'btn-ghost'"
+          :aria-expanded="historyOpen"
+          data-test="history"
+          data-history-button
+          @click="toggleHistory($event)"
+        >
+          History
+        </button>
 
         <div v-if="menu.length > 0" ref="more" class="relative">
           <button

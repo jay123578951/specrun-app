@@ -1,6 +1,7 @@
-import type { GitActionResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunner, GitRunOutcome, GitStateOptions, GitStateResult } from '../git/types'
+import type { GitActionResult, GitCommitResult, GitFetchResult, GitFileStat, GitHistoryResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunner, GitRunOutcome, GitStateOptions, GitStateResult } from '../git/types'
 import * as actions from '../git/actions'
 import { GIT_ENV, GIT_MAX_OUTPUT_BYTES } from '../git/args'
+import { fetchGitRemotes, readGitCommit, readGitHistory } from '../git/history'
 import { readGitState } from '../git/read'
 import { cliSettings } from './cli'
 import { config } from './config-store'
@@ -14,6 +15,21 @@ type RunnerOutcome = { ok: true, git: GitRunner } | { ok: false, message: string
 export async function getGitState(projectPath: string, options?: GitStateOptions): Promise<GitStateResult> {
   const runner = await runnerFor(projectPath)
   return runner.ok ? readGitState(runner.git, options) : { kind: 'read-failed', output: runner.message }
+}
+
+export async function getGitHistory(projectPath: string): Promise<GitHistoryResult> {
+  const runner = await runnerFor(projectPath)
+  return runner.ok ? readGitHistory(runner.git) : { kind: 'read-failed', output: runner.message }
+}
+
+export async function getGitCommit(projectPath: string, sha: string): Promise<GitCommitResult> {
+  const runner = await runnerFor(projectPath)
+  return runner.ok ? readGitCommit(runner.git, sha) : { kind: 'read-failed', output: runner.message }
+}
+
+export async function fetchRemotes(projectPath: string): Promise<GitFetchResult> {
+  const runner = await runnerFor(projectPath)
+  return runner.ok ? fetchGitRemotes(runner.git) : { failures: [{ remote: null, output: runner.message }] }
 }
 
 export async function previewMerge(projectPath: string, commits: GitMergeCommits): Promise<GitMergePreview> {
@@ -48,6 +64,7 @@ async function runnerFor(projectPath: string): Promise<RunnerOutcome> {
         run: (args, { timeoutMs }) => runGit(args, cwd, timeoutMs, env),
         exists: path => withAccess(path, pathExists),
         readText: path => withAccess(path, readTextFile),
+        stat: path => withAccess(path, fileStat),
       },
     }
   }
@@ -69,6 +86,13 @@ async function loginShellPath(): Promise<Record<string, string> | undefined> {
 async function withAccess<T>(path: string, read: (path: string) => Promise<T>): Promise<T> {
   await ensureAccess(parentDir(path))
   return read(path)
+}
+
+async function fileStat(path: string): Promise<GitFileStat | null> {
+  if (!(await pathExists(path)))
+    return null
+  const { mtime, size } = await statPath(path)
+  return mtime === null ? null : { mtimeMs: mtime, size }
 }
 
 async function runGit(args: string[], cwd: string, timeoutMs: number, env: Record<string, string>): Promise<GitRunOutcome> {

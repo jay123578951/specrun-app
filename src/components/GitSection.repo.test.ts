@@ -59,6 +59,7 @@ const runner: GitRunner = {
   },
   exists: async path => existsSync(path),
   readText: async path => readFileSync(path, 'utf8'),
+  stat: async () => null,
 }
 
 beforeEach(() => {

@@ -152,6 +152,7 @@ export interface FileStat {
   isDirectory: boolean
   birthtime: number | null
   mtime: number | null
+  size: number
 }
 
 export function statPath(path: string): Promise<FileStat> {

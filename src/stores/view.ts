@@ -34,6 +34,7 @@ const DETAILS_COLLAPSED_KEY = 'specrun.details-collapsed.v1'
  */
 export const useViewStore = defineStore('view', () => {
   const currentView = ref<AppView>('changes')
+  const historyPath = ref<string | null>(null)
 
   /**
    * Roadmap 引用連結跳轉的待開目標（Requirement 引用連結的跳轉、design D5）。
@@ -96,6 +97,7 @@ export const useViewStore = defineStore('view', () => {
       return
 
     currentView.value = view
+    historyPath.value = null
     // 待開目標只給它指名的那一頁：換到別頁（含目標頁載入未完成就離開、切換專案回 changes）即作廢
     if (pendingOpen.value && pendingOpen.value.view !== view)
       pendingOpen.value = null
@@ -184,7 +186,7 @@ export const useViewStore = defineStore('view', () => {
     return true
   }
 
-  return { currentView, pendingOpen, detailsCollapsed, changesScreen, asideVisible, toggleDetails, show, openOn, consumePendingOpen, consumeForChanges }
+  return { currentView, historyPath, pendingOpen, detailsCollapsed, changesScreen, asideVisible, toggleDetails, show, openOn, consumePendingOpen, consumeForChanges }
 })
 
 function readDetailsCollapsed(): boolean {

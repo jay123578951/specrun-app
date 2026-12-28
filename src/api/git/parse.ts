@@ -1,8 +1,10 @@
-import type { GitBranch, GitComparison, GitMergePreview, GitRunOutcome, GitUpstream } from './types'
+import type { GitBranch, GitCommitDetail, GitCommitFile, GitComparison, GitFileStatus, GitGraphBranch, GitGraphCommit, GitGraphTag, GitMergePreview, GitRunOutcome, GitUpstream } from './types'
 
 import { ARCHIVE_ROOT } from './args'
 
 const HEADS = 'refs/heads/'
+const REMOTES = 'refs/remotes/'
+const TAGS = 'refs/tags/'
 const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
 
 export function branchNameOf(ref: string): string {
@@ -129,4 +131,57 @@ export function parseMergeTree(outcome: GitRunOutcome): GitMergePreview {
   if (outcome.status === 0 && tree)
     return { kind: 'clean', tree }
   return outcome.status === 1 && files.length > 0 ? { kind: 'conflicts', files } : { kind: 'unknown' }
+}
+
+export function parseGraphRefs(stdout: string): { branches: GitGraphBranch[], tags: GitGraphTag[] } {
+  const branches: GitGraphBranch[] = []
+  const tags: GitGraphTag[] = []
+  for (const line of linesOf(stdout)) {
+    const [ref, sha, peeled, symref, upstream] = line.split('\0') as [string, string, string, string, string]
+    if (symref)
+      continue
+    if (ref.startsWith(TAGS))
+      tags.push({ name: ref.slice(TAGS.length), sha: peeled || sha })
+    else if (ref.startsWith(REMOTES))
+      branches.push({ name: ref.slice(REMOTES.length), sha, kind: 'remote', upstream: null })
+    else
+      branches.push({ name: branchNameOf(ref), sha, kind: 'local', upstream: upstream.startsWith(REMOTES) ? upstream.slice(REMOTES.length) : null })
+  }
+  return { branches, tags }
+}
+
+function commitOf(sha: string, parents: string, seconds: string, author: string, subject: string): GitGraphCommit {
+  return { sha, parents: parents ? parents.split(' ') : [], committedAt: Number(seconds) * 1000, author, subject }
+}
+
+export function parseGraphLog(stdout: string): GitGraphCommit[] {
+  return linesOf(stdout).map((line) => {
+    const [sha, parents, seconds, author, subject] = line.split('\0') as [string, string, string, string, string]
+    return commitOf(sha, parents, seconds, author, subject)
+  })
+}
+
+export function parseCommitMessage(stdout: string): Omit<GitCommitDetail, 'files'> {
+  const [sha, parents, author, email, seconds, subject, body] = stdout.split('\0')
+  if (body === undefined)
+    throw new Error(`Unexpected show output: ${stdout}`)
+  return { ...commitOf(sha!, parents!, seconds!, author!, subject!), email: email!, body: body.trim() }
+}
+
+/** `--name-status -z` 與 `--numstat -z` 的輸出，兩者都不偵測改名 */
+export function parseCommitFiles(nameStatus: string, numstat: string): GitCommitFile[] {
+  const fields = nameStatus.split('\0')
+  const statuses = new Map<string, GitFileStatus>()
+  for (let index = 0; index + 1 < fields.length; index += 2)
+    statuses.set(fields[index + 1]!, fields[index] as GitFileStatus)
+  // 二進位檔的行數是 `-`
+  const count = (value: string) => value === '-' ? null : Number(value)
+  return numstat.split('\0').filter(Boolean).map((record) => {
+    const [added, deleted, ...rest] = record.split('\t')
+    const path = rest.join('\t')
+    const status = statuses.get(path)
+    if (!status)
+      throw new Error(`No status for ${path}`)
+    return { path, status, added: count(added!), deleted: count(deleted!) }
+  })
 }

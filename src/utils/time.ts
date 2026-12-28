@@ -15,9 +15,10 @@ const YEAR = 365 * DAY
  * 才落回相對寫法。
  */
 export function formatRelativeTime(epochMs: number, now: number = Date.now()): string {
-  if (isSameLocalDay(epochMs, now))
-    return formatClockTime(epochMs)
+  return isSameLocalDay(epochMs, now) ? formatClockTime(epochMs) : formatAge(epochMs, now)
+}
 
+export function formatAge(epochMs: number, now: number): string {
   const elapsed = now - epochMs
   if (elapsed < MINUTE)
     return 'just now'

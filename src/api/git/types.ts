@@ -8,6 +8,12 @@ export interface GitRunner {
   run: (args: string[], options: { timeoutMs: number }) => Promise<GitRunOutcome>
   exists: (path: string) => Promise<boolean>
   readText: (path: string) => Promise<string>
+  stat: (path: string) => Promise<GitFileStat | null>
+}
+
+export interface GitFileStat {
+  mtimeMs: number
+  size: number
 }
 
 export interface GitUpstream {
@@ -105,3 +111,66 @@ export interface GitFailure {
 }
 
 export type GitActionResult = { ok: true } | { ok: false, failure: GitFailure }
+
+export interface GitGraphCommit {
+  sha: string
+  parents: string[]
+  committedAt: number
+  author: string
+  subject: string
+}
+
+export interface GitGraphBranch {
+  name: string
+  sha: string
+  kind: 'local' | 'remote'
+  upstream: string | null
+}
+
+export interface GitGraphTag {
+  name: string
+  sha: string
+}
+
+export interface GitGraph {
+  commits: GitGraphCommit[]
+  truncated: boolean
+  branches: GitGraphBranch[]
+  tags: GitGraphTag[]
+  head: string | null
+  branch: string | null
+  userName: string | null
+  remotes: string[]
+}
+
+export type GitHistoryResult
+  = { kind: 'ready', graph: GitGraph, fetchedAt: number | null }
+    | { kind: 'read-failed', output: string }
+
+export type GitFileStatus = 'A' | 'M' | 'D' | 'T'
+
+export interface GitCommitFile {
+  path: string
+  status: GitFileStatus
+  added: number | null
+  deleted: number | null
+}
+
+export interface GitCommitDetail extends GitGraphCommit {
+  email: string
+  body: string
+  files: GitCommitFile[]
+}
+
+export type GitCommitResult
+  = { kind: 'ready', commit: GitCommitDetail }
+    | { kind: 'read-failed', output: string }
+
+export interface GitFetchFailure {
+  remote: string | null
+  output: string
+}
+
+export interface GitFetchResult {
+  failures: GitFetchFailure[]
+}

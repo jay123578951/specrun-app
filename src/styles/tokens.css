@@ -9,7 +9,7 @@
  *
  * Elevation 規範：層次靠底色階做，清單列與面板不用 box-shadow。
  * 例外只有兩種：浮層（升級指令的提示框用 --sr-shadow-overlay，Settings 用 --sr-shadow-modal，
- * toast 用 --sr-shadow-toast，切換選單用 --sr-shadow-menu，錯誤原因彈窗用 --sr-shadow-dialog），
+ * toast 用 --sr-shadow-toast，切換選單用 --sr-shadow-menu，History 面板用 --sr-shadow-panel，錯誤原因彈窗用 --sr-shadow-dialog），
  * 與按鈕的淡邊、輕陰影 --sr-shadow-control。
  * 帶遮罩的浮層只有 Settings（--sr-overlay）與錯誤原因彈窗（--sr-dialog-backdrop）。
  */
@@ -102,12 +102,31 @@
   --sr-font-tc: 'IBM Plex Sans TC', 'PingFang TC', system-ui, sans-serif;
   --sr-font-serif: 'Lora', Georgia, serif; /* 僅 wordmark */
 
+  --sr-lane-0: #7db7d3;
+  --sr-lane-1: #c493ee;
+  --sr-lane-2: #f09a68;
+  --sr-lane-3: #7ccf92;
+  --sr-lane-4: #ea86ae;
+  --sr-lane-5: #d9bb62;
+  --sr-lane-6: #8b9df2;
+  --sr-lane-7: #5fc9bd;
+  --sr-lane-ink: #0d0d0f;
+  --sr-commit-selected: #34343a;
+  --sr-commit-sha: #2c2c31;
+  --sr-commit-fold: #3a3a41;
+  --sr-diff-add: #6fd6a3;
+  --sr-diff-del: #ff8a96;
+  --sr-diff-mod: #f3d98d;
+  --sr-link-line: #5c5c65;
+
   /* 浮層陰影 */
   --sr-shadow-overlay: 0 8px 24px -8px rgb(0 0 0 / 0.55);
   --sr-shadow-modal: 0 24px 60px rgb(0 0 0 / 0.47);
   --sr-shadow-toast: inset 0 0 0 1px rgb(255 255 255 / 0.07), var(--sr-shadow-overlay);
   --sr-shadow-menu: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 32px -8px rgb(0 0 0 / 0.7);
   --sr-shadow-dialog: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 32px 80px -16px rgb(0 0 0 / 0.8);
+
+  --sr-shadow-panel: inset 0 0 0 1px rgb(255 255 255 / 0.09), -24px 0 60px -12px rgb(0 0 0 / 0.75);
 
   /* 按鈕的淡邊與輕陰影：用 box-shadow 畫邊，不佔版面 */
   --sr-shadow-control: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 1px 3px rgb(0 0 0 / 0.45);

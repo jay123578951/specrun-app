@@ -6,20 +6,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import ArchivedPanel from '../components/ArchivedPanel.vue'
 import ArchivedView from '../components/ArchivedView.vue'
+import ArtifactBody from '../components/ArtifactBody.vue'
 import ChangeDetails from '../components/ChangeDetails.vue'
 import ChangeSwitcher from '../components/ChangeSwitcher.vue'
 import ErrorDetails from '../components/ErrorDetails.vue'
+import { branch, ready } from '../components/git-fixture'
+import GitMergeDialog from '../components/GitMergeDialog.vue'
 import ListPane from '../components/ListPane.vue'
 import ProjectSwitcher from '../components/ProjectSwitcher.vue'
 import RoadmapPanel from '../components/RoadmapPanel.vue'
+import SettingsAppUpdate from '../components/SettingsAppUpdate.vue'
 import SettingsModal from '../components/SettingsModal.vue'
 import SpecPanel from '../components/SpecPanel.vue'
 import SpecsView from '../components/SpecsView.vue'
 import StateNotice from '../components/StateNotice.vue'
 import WorkflowFileRow from '../components/WorkflowFileRow.vue'
+import { useAppUpdateStore } from '../stores/app-update'
 import { useArchivedStore } from '../stores/archived'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
+import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useRoadmapStore } from '../stores/roadmap'
 import { useSettingsStore } from '../stores/settings'
@@ -32,6 +38,8 @@ const gateway = vi.hoisted(() => ({
   getChangeDetail: vi.fn(),
   getSpecContent: vi.fn(),
   getArchivedDetail: vi.fn(),
+  getGitState: vi.fn(),
+  previewMerge: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -102,6 +110,17 @@ async function expectAlignedNumbers(...texts: string[]) {
   for (const text of texts) {
     expect(type.mono(holding(text)), text).toBe(false)
     expect(type.tabular(holding(text)), text).toBe(true)
+  }
+}
+
+async function expectUiFont(...fragments: string[]) {
+  const type = await typography()
+  const holds = (el: Element, fragment: string) => el.textContent!.includes(fragment)
+  for (const fragment of fragments) {
+    const innermost = [...document.body.querySelectorAll('*')].filter(el => holds(el, fragment) && ![...el.children].some(child => holds(child, fragment)))
+    expect(innermost.length, fragment).toBeGreaterThan(0)
+    for (const el of innermost)
+      expect(type.mono(el), fragment).toBe(false)
   }
 }
 
@@ -222,8 +241,42 @@ describe('名稱與數量用一般介面字體', () => {
   })
 })
 
-describe('要照抄的文字維持等寬字體', () => {
-  it('settings 的執行檔路徑、更新指令與設定檔路徑', async () => {
+describe('指認一樣東西的名字用一般介面字體', () => {
+  it('文件上方的檔案路徑：每一個', async () => {
+    gateway.getChangeDetail.mockResolvedValue({
+      ok: true,
+      detail: { name: 'current', artifacts: [{ id: 'specs', missing: false, files: [{ path: 'specs/one/spec.md', content: '' }, { path: 'specs/two/spec.md', content: '' }] }] },
+    })
+    void useDetailStore().show('current')
+    await mounted(ArtifactBody)
+
+    await expectUiFont('specs/one/spec.md', 'specs/two/spec.md')
+  })
+
+  it('合併彈窗的衝突檔案清單：每一個', async () => {
+    gateway.getGitState.mockResolvedValue(ready({ branches: [branch('feat/x'), branch('dev', { comparison: { onlyBranch: 1, onlyHead: 2 } })] }))
+    gateway.previewMerge.mockResolvedValue({ kind: 'conflicts', files: ['src/a.ts', 'docs/b.md'] })
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    await useGitStore().refresh('/p')
+    await mounted(GitMergeDialog, { path: '/p', branch: 'feat/x' })
+
+    await expectUiFont('src/a.ts', 'docs/b.md')
+  })
+
+  it('輸入 openspec 路徑的格子', async () => {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.tab = 'connection'
+    settings.mode = 'override'
+    await mounted(SettingsModal)
+
+    const input = document.body.querySelector('input[aria-label="Path to the openspec executable"]')!
+    expect((await typography()).mono(input)).toBe(false)
+  })
+
+  it('settings 的三個路徑與版本號；更新指令是等寬', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
     settings.settings = { bin: '/usr/local/bin/openspec', version: '1.6.0' } as never
@@ -231,56 +284,65 @@ describe('要照抄的文字維持等寬字體', () => {
     settings.diagnostics = { configPath: '/Users/x/config.json', projectPath: '/Users/x/repo', appVersion: '0.7.1', watching: true, canReveal: true } as never
     await mounted(SettingsModal)
 
-    await expectMono('npm i -g openspec', '0.7.1')
+    await expectUiFont('1.6.0', '9.9.9', '0.7.1')
+    await expectMono('npm i -g openspec')
     settings.tab = 'connection'
     await nextTick()
-    await expectMono('/usr/local/bin/openspec', '/Users/x/config.json', '/Users/x/repo')
+    await expectUiFont('1.6.0', '/usr/local/bin/openspec', '/Users/x/config.json', '/Users/x/repo')
   })
 
-  it('流程檔的版本號與更新失敗訊息；專案名稱不是等寬', async () => {
-    useSettingsStore().workflowOps = { '/w/repo': { kind: 'failed', message: 'EACCES' } }
-    await mounted(WorkflowFileRow, { entry: { path: '/w/repo', version: '1.2.3', status: 'behind' } })
-
-    await expectMono('1.2.3', 'EACCES')
-    const type = await typography()
-    expect(type.mono(holding('Update failed: EACCES'))).toBe(false)
-    expect(type.mono(holding('repo'))).toBe(false)
-  })
-
-  it('settings 的 CLI 版本、有新版本的版本號與讀不到流程檔的原文；前後的句子不是', async () => {
-    const settings = useSettingsStore()
-    settings.isOpen = true
-    settings.settings = { bin: '/usr/local/bin/openspec', version: '1.6.0' } as never
-    settings.updateCheck = { status: 'available', latest: '9.9.9' } as never
-    settings.workflowFilesError = 'EACCES: permission denied'
-    await mounted(SettingsModal)
-
-    async function expectSentences(...sentences: string[]): Promise<void> {
-      const type = await typography()
-      for (const sentence of sentences)
-        expect(type.mono(holding(sentence)), sentence).toBe(false)
-    }
-
-    await expectMono('9.9.9', 'EACCES: permission denied')
-    await expectSentences('9.9.9 available', 'Can\'t read project workflow files: EACCES: permission denied')
-    settings.tab = 'connection'
-    await nextTick()
-    await expectMono('1.6.0')
-    await expectSentences('Working — openspec 1.6.0')
-  })
-
-  it('settings 自動模式沒偵測到執行檔時的字不是等寬，偵測到的路徑是', async () => {
+  it('settings 自動模式沒偵測到執行檔時的字', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
     settings.tab = 'connection'
     settings.settings = { bin: null, version: null } as never
     await mounted(SettingsModal)
 
-    expect((await typography()).mono(holding('Nothing detected'))).toBe(false)
+    await expectUiFont('Nothing detected')
+  })
 
-    settings.settings = { bin: '/usr/local/bin/openspec', version: null } as never
+  it('app 更新每一種狀態的版本號；錯誤原文是等寬', async () => {
+    useSettingsStore().diagnostics = { appVersion: '0.7.1' } as never
+    const update = useAppUpdateStore()
+    await mounted(SettingsAppUpdate)
+
+    for (const state of [
+      { kind: 'available', version: '9.8.7' },
+      { kind: 'downloading', version: '9.8.7', downloadedBytes: 0, totalBytes: null },
+      { kind: 'ready', version: '9.8.7' },
+    ]) {
+      update.state = state as never
+      await nextTick()
+      await expectUiFont('0.7.1', '9.8.7')
+    }
+    update.state = { kind: 'failed', version: '9.8.7', message: 'signature mismatch' } as never
     await nextTick()
-    await expectMono('/usr/local/bin/openspec')
+    await expectUiFont('0.7.1')
+    await expectMono('signature mismatch')
+  })
+
+  it('流程檔的版本號；更新失敗訊息是等寬', async () => {
+    useSettingsStore().workflowOps = { '/w/repo': { kind: 'failed', message: 'EACCES' } }
+    await mounted(WorkflowFileRow, { entry: { path: '/w/repo', version: '1.2.3', status: 'behind' } })
+
+    await expectUiFont('1.2.3', 'repo', 'Update failed: ')
+    await expectMono('EACCES')
+  })
+})
+
+describe('要照抄的文字維持等寬字體', () => {
+  it('settings 的指令與讀不到流程檔的原文；前面的句子不是', async () => {
+    const settings = useSettingsStore()
+    settings.isOpen = true
+    settings.workflowFilesError = 'EACCES: permission denied'
+    await mounted(SettingsModal)
+
+    await expectMono('EACCES: permission denied')
+    await expectUiFont('Can\'t read project workflow files: ')
+    settings.tab = 'connection'
+    settings.mode = 'override'
+    await nextTick()
+    await expectMono('which openspec')
   })
 
   it('狀態提示與 toast 彈窗的錯誤原文', async () => {

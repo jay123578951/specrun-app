@@ -1,3 +1,4 @@
+import type { RgbColor } from '../utils/orb-color'
 import { describe, expect, it } from 'vitest'
 import { parseHexColor } from '../utils/orb-color'
 import { contrast, luminance, token, tokensCss } from './uno-styles'
@@ -88,5 +89,30 @@ describe('tokens.css 色票', () => {
 
   it('沒有 --sr-parked', () => {
     expect(tokensCss).not.toContain('--sr-parked')
+  })
+})
+
+describe('history 面板的分支名稱', () => {
+  const mix = (a: RgbColor, b: RgbColor, share: number): RgbColor => ({
+    r: a.r * share + b.r * (1 - share),
+    g: a.g * share + b.g * (1 - share),
+    b: a.b * share + b.b * (1 - share),
+  })
+  const lanes = [0, 1, 2, 3, 4, 5, 6, 7]
+
+  it.each(lanes)('線色 %i 的實心、淡底與外框名稱都不低於 4.5:1', (lane) => {
+    const color = token(`lane-${lane}`)
+    const ink = mix(color, token('bright'), 0.55)
+    expect(contrast(token('lane-ink'), color)).toBeGreaterThanOrEqual(4.5)
+    for (const under of ['panel', 'row-hover', 'commit-selected']) {
+      expect(contrast(ink, mix(color, token(under), 0.2)), `淡底 on ${under}`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(ink, token(under)), `外框 on ${under}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('線的顏色不直接用狀態顏色', () => {
+    const states = ['progress', 'done', 'attention', 'error'].map(name => token(name))
+    for (const lane of lanes)
+      expect(states).not.toContainEqual(token(`lane-${lane}`))
   })
 })

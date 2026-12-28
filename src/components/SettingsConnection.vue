@@ -10,7 +10,7 @@ interface RevealableRow {
   key: string
   label: string
   value: string
-  mono: boolean
+  isPath: boolean
   revealable: true
   target: string | null
   kind: 'file' | 'folder'
@@ -21,7 +21,7 @@ interface StaticRow {
   key: string
   label: string
   value: string
-  mono: boolean
+  isPath: boolean
   revealable: false
   target: null
   alert: boolean
@@ -35,7 +35,7 @@ const rows = computed<(RevealableRow | StaticRow)[]>(() => {
       key: 'watch',
       label: 'Live refresh',
       value: watchValue(env?.watching),
-      mono: false,
+      isPath: false,
       revealable: false,
       target: null,
       alert: settings.liveRefreshMissing,
@@ -45,7 +45,7 @@ const rows = computed<(RevealableRow | StaticRow)[]>(() => {
       label: 'Current project',
       // 無目標專案要明確說出來，不能留空白或顯示誤導的路徑
       value: env ? (env.projectPath ?? 'No project selected') : '—',
-      mono: Boolean(env?.projectPath),
+      isPath: Boolean(env?.projectPath),
       revealable: true,
       target: env?.projectPath ?? null,
       kind: 'folder',
@@ -55,7 +55,7 @@ const rows = computed<(RevealableRow | StaticRow)[]>(() => {
       key: 'config',
       label: 'Config file',
       value: env?.configPath ?? '—',
-      mono: true,
+      isPath: true,
       revealable: true,
       target: env?.configPath ?? null,
       kind: 'file',
@@ -142,7 +142,7 @@ function revealHint(target: string | null, kind: 'file' | 'folder'): string {
     </div>
 
     <div v-if="isAuto" class="min-h-[42px] flex items-center gap-[12px]">
-      <p class="min-w-0 flex-1 truncate text-ui-sm text-text-2" :class="{ 'font-mono': settings.settings?.bin }" :title="settings.settings?.bin ?? ''">
+      <p class="min-w-0 flex-1 truncate text-ui-sm text-text-2" :title="settings.settings?.bin ?? ''">
         {{ settings.settings?.bin ?? 'Nothing detected' }}
       </p>
       <button
@@ -221,7 +221,7 @@ function revealHint(target: string | null, kind: 'file' | 'folder'): string {
         <!-- 成功態只講版本：路徑在上面那一區已經看得到（自動模式一行、手動模式在輸入欄裡），
              在這裡再貼一次是同一個值佔兩個位置 -->
         <p v-if="settings.status.kind === 'ok'" class="text-ui-sm text-text">
-          Working — openspec <span class="font-mono">{{ settings.status.version }}</span>
+          Working — openspec {{ settings.status.version }}
         </p>
         <template v-else-if="settings.status.kind === 'failed'">
           <p class="text-ui-sm text-text">
@@ -253,7 +253,7 @@ function revealHint(target: string | null, kind: 'file' | 'folder'): string {
           <span v-if="!row.revealable && row.alert" class="i-lucide-triangle-alert h-[16px] w-[16px] shrink-0 text-error" aria-hidden="true" />
           <span
             class="min-w-0 flex-1 truncate"
-            :class="row.mono ? 'text-ui-sm text-text-2 font-mono' : 'text-ui-count text-text'"
+            :class="row.isPath ? 'text-ui-sm text-text-2' : 'text-ui-count text-text'"
             :title="row.value"
           >
             {{ row.value }}

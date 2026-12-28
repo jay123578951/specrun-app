@@ -412,3 +412,39 @@ describe('webGateway.getGitState／mergeBranch／pushBranch: 請求與回應', (
     expect(await webGateway.pushBranch('/a', push)).toMatchObject({ ok: false, failure: { action: 'push' } })
   })
 })
+
+describe('webGateway.getGitHistory／getGitCommit／fetchRemotes: 請求與回應', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const respond = (body: unknown, status = 200) => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }))
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('讀取：路徑與編號放在 query；fetch 以 JSON POST', async () => {
+    let fetchMock = respond({ kind: 'read-failed', output: 'x' })
+    expect(await webGateway.getGitHistory('/a b')).toEqual({ kind: 'read-failed', output: 'x' })
+    await webGateway.getGitCommit('/a b', 'abc')
+    expect(fetchMock.mock.calls).toEqual([['/api/git/history?path=%2Fa+b'], ['/api/git/commit?path=%2Fa+b&sha=abc']])
+
+    fetchMock = respond({ failures: [] })
+    expect(await webGateway.fetchRemotes('/a')).toEqual({ failures: [] })
+    const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0]!
+    expect(url).toBe('/api/git/fetch')
+    expect(init).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/json' } })
+    expect(JSON.parse(String(init.body))).toEqual({ path: '/a' })
+  })
+
+  it('回應形狀不對或連不到：不外洩例外', async () => {
+    respond({ statusMessage: 'Server Error' }, 500)
+    expect(await webGateway.getGitHistory('/a')).toMatchObject({ kind: 'read-failed' })
+    expect(await webGateway.getGitCommit('/a', 'abc')).toMatchObject({ kind: 'read-failed' })
+    expect(await webGateway.fetchRemotes('/a')).toMatchObject({ failures: [{ remote: null }] })
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))
+    expect(await webGateway.fetchRemotes('/a')).toEqual({ failures: [{ remote: null, output: 'fetch failed' }] })
+  })
+})

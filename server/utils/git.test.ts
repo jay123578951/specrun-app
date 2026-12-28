@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mergeInProject, previewInProject, projectGitState, pushInProject } from './git'
+import { fetchInProject, mergeInProject, previewInProject, projectGitCommit, projectGitHistory, projectGitState, pushInProject } from './git'
 
 const listed = vi.hoisted(() => ({ paths: [] as string[] }))
 const loginShell = vi.hoisted(() => ({ env: undefined as { PATH: string } | undefined }))
@@ -66,6 +67,22 @@ function pushBody(over: object = {}) {
 }
 
 describe('server/utils/git', () => {
+  it('讀 History：樹狀圖、讀一筆 commit、fetch；只收清單內的專案，fetch 只收 JSON', async () => {
+    const origin = join(root, 'origin.git')
+    git('init', '-q', '--bare', origin)
+    git('remote', 'add', 'origin', origin)
+
+    expect(await projectGitHistory(repo)).toMatchObject({ kind: 'ready', graph: { branch: 'feat/x' }, fetchedAt: null })
+    expect(await projectGitCommit(repo, git('rev-parse', 'HEAD'))).toMatchObject({ kind: 'ready', commit: { subject: 'b' } })
+    expect(await fetchInProject(JSON_TYPE, { path: repo })).toEqual({ failures: [] })
+
+    expect(await fetchInProject('text/plain', { path: repo })).toMatchObject({ failures: [{ remote: null }] })
+    expect(await fetchInProject(JSON_TYPE, { path: root })).toMatchObject({ failures: [{ remote: null }] })
+    expect(await projectGitHistory(root)).toMatchObject({ kind: 'read-failed' })
+    expect(await projectGitCommit(root, git('rev-parse', 'HEAD'))).toMatchObject({ kind: 'read-failed' })
+    expect(await projectGitCommit(repo, ['a'])).toMatchObject({ kind: 'read-failed' })
+  })
+
   it('讀取、合併、推送走完一次', async () => {
     const origin = join(root, 'origin.git')
     git('init', '-q', '--bare', origin)
@@ -257,6 +274,56 @@ describe('server/utils/git: 帶給 git 的環境', () => {
       server.close()
     }
   }, 20_000)
+
+  it('fetch 遇到要求登入的遠端：直接失敗、不等輸入、另一個遠端照常拿到、看不到密碼', async () => {
+    const requests: (string | undefined)[] = []
+    const server = createServer((request, response) => {
+      requests.push(request.headers.authorization)
+      response.writeHead(401, { 'www-authenticate': 'Basic realm="x"' }).end()
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as { port: number }
+    const asked = join(root, 'asked')
+    const askpass = join(root, 'askpass')
+    script(askpass, `echo x >> '${asked}'; echo nobody`)
+    for (const [key, value] of Object.entries({ NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', GIT_CONFIG_COUNT: '0', GIT_CONFIG_PARAMETERS: '', GIT_TERMINAL_PROMPT: '1', GIT_ASKPASS: askpass, SSH_ASKPASS: askpass }))
+      vi.stubEnv(key, value)
+    // 空字串讓 git 清掉前面設定檔列的 credential helper，不讀也不寫鑰匙圈
+    git('config', 'credential.helper', '')
+    git('config', 'core.askPass', askpass)
+
+    const origin = join(root, 'origin.git')
+    const other = join(root, 'other')
+    git('init', '-q', '--bare', '-b', 'dev', origin)
+    git('remote', 'add', 'origin', origin)
+    git('push', '-q', 'origin', 'dev')
+    git('clone', '-q', origin, other)
+    git('-C', other, 'switch', '-q', '-c', 'fresh')
+    git('-C', other, 'commit', '-q', '--allow-empty', '-m', 'fresh')
+    git('-C', other, 'push', '-q', 'origin', 'fresh')
+    git('remote', 'add', 'gitlab', `http://127.0.0.1:${port}/x.git`)
+
+    try {
+      for (const url of [`http://127.0.0.1:${port}/x.git`, `http://user:s3cr3t@127.0.0.1:${port}/x.git`]) {
+        git('remote', 'set-url', 'gitlab', url)
+        git('update-ref', '-d', 'refs/remotes/origin/fresh')
+        const started = Date.now()
+
+        const { failures } = await fetchInProject(JSON_TYPE, { path: repo })
+
+        expect(Date.now() - started).toBeLessThan(10_000)
+        expect(failures).toEqual([{ remote: 'gitlab', output: expect.stringMatching(/Authentication failed|terminal prompts disabled/) }])
+        expect(git('rev-parse', 'origin/fresh')).toBe(git('--git-dir', origin, 'rev-parse', 'fresh'))
+        expect(JSON.stringify(failures)).not.toContain('s3cr3t')
+      }
+      expect(requests).toContain(`Basic ${Buffer.from('user:s3cr3t').toString('base64')}`)
+      expect(existsSync(asked)).toBe(false)
+    }
+    finally {
+      server.closeAllConnections()
+      server.close()
+    }
+  }, 30_000)
 
   it('推送的是傳入路徑的專案，不是清單裡的另一個', async () => {
     const other = join(root, 'other')

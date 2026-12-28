@@ -39,7 +39,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     const watch = { subscribeToChanges: vi.fn() }
     const folderPicker = { pickFolder: vi.fn() }
     const opener = { revealPath: vi.fn(), openUrl: vi.fn() }
-    const git = { getGitState: vi.fn(), previewMerge: vi.fn(), mergeBranch: vi.fn(), pushBranch: vi.fn() }
+    const git = { getGitState: vi.fn(), previewMerge: vi.fn(), mergeBranch: vi.fn(), pushBranch: vi.fn(), getGitHistory: vi.fn(), getGitCommit: vi.fn(), fetchRemotes: vi.fn() }
     const workflowFiles = { listWorkflowFiles: vi.fn(), updateWorkflowFiles: vi.fn() }
     const appUpdate = { checkAppUpdate: vi.fn(), installAppUpdate: vi.fn(), restartApp: vi.fn() }
 
@@ -82,6 +82,9 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       previewMerge: vi.fn(),
       mergeBranch: vi.fn(),
       pushBranch: vi.fn(),
+      getGitHistory: vi.fn(),
+      getGitCommit: vi.fn(),
+      fetchRemotes: vi.fn(),
       checkAppUpdate: vi.fn(),
       installAppUpdate: vi.fn(),
       restartApp: vi.fn(),
@@ -140,6 +143,9 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       previewMerge: git.previewMerge,
       mergeBranch: git.mergeBranch,
       pushBranch: git.pushBranch,
+      getGitHistory: git.getGitHistory,
+      getGitCommit: git.getGitCommit,
+      fetchRemotes: git.fetchRemotes,
       checkAppUpdate: appUpdate.checkAppUpdate,
       installAppUpdate: appUpdate.installAppUpdate,
       restartApp: appUpdate.restartApp,

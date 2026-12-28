@@ -1,6 +1,6 @@
 import type { SpawnLimits, SpawnOutcome } from './shell'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,7 +54,7 @@ async function load({ projects = [repo], current = null as string | null, macOS 
     spawnBin,
     isMacOS: async () => macOS,
     canonicalPath: async (path: string) => realpathSync(path),
-    statPath: async (path: string) => ({ isDirectory: existsSync(path) }),
+    statPath: async (path: string) => ({ isDirectory: existsSync(path), mtime: existsSync(path) ? statSync(path).mtimeMs : null, size: existsSync(path) ? statSync(path).size : 0 }),
     pathExists: async (path: string) => read(path, () => existsSync(path)),
     readTextFile: async (path: string) => read(path, () => readFileSync(path, 'utf8')),
   }))
@@ -72,6 +72,20 @@ function failWith(result: Partial<Extract<SpawnOutcome, { ok: true }>['result']>
 }
 
 describe('desktop/git', () => {
+  it('讀 History：樹狀圖、讀一筆 commit、fetch，讀得到 FETCH_HEAD 的時間', async () => {
+    const origin = join(root, 'origin.git')
+    git('init', '-q', '--bare', origin)
+    git('remote', 'add', 'origin', origin)
+    const { getGitHistory, getGitCommit, fetchRemotes } = await load()
+
+    expect(await getGitHistory(repo)).toMatchObject({ kind: 'ready', graph: { branch: 'dev' }, fetchedAt: null })
+    git('push', '-q', 'origin', 'dev')
+    expect(await getGitCommit(repo, git('rev-parse', 'HEAD'))).toMatchObject({ kind: 'ready', commit: { subject: 'a' } })
+    expect(await fetchRemotes(repo)).toEqual({ failures: [] })
+    expect(await getGitHistory(repo)).toMatchObject({ fetchedAt: expect.any(Number) })
+    expect(await fetchRemotes(root)).toMatchObject({ failures: [{ remote: null }] })
+  })
+
   it('合併：在專案資料夾執行，帶登入 shell 的 PATH 與關閉登入詢問的設定', async () => {
     git('switch', '-q', '-c', 'feat/x')
     git('commit', '-q', '--allow-empty', '-m', 'b')

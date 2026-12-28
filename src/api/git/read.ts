@@ -45,30 +45,42 @@ export async function readGitState(git: GitRunner, { compareAll = false, remembe
     return { kind: 'ready', state }
   }
   catch (error) {
-    if (!(error instanceof GitReadError))
-      return { kind: 'read-failed', output: redactCredentials(error instanceof Error ? error.message : String(error)) }
-    if (error.outcome.kind === 'not-installed')
+    if (error instanceof GitReadError && error.outcome.kind === 'not-installed')
       return { kind: 'not-installed' }
-    if (error.outcome.kind === 'timed-out')
-      return { kind: 'read-failed', output: `git did not finish within ${GIT_READ_TIMEOUT_MS / 1000} seconds.` }
-    return { kind: 'read-failed', output: outputOf(error.outcome) }
+    return { kind: 'read-failed', output: readFailureOutput(error) }
   }
 }
 
-function stdoutOf(outcome: GitRunOutcome): string {
+export function readFailureOutput(error: unknown): string {
+  if (!(error instanceof GitReadError))
+    return redactCredentials(error instanceof Error ? error.message : String(error))
+  if (error.outcome.kind === 'not-installed')
+    return 'Git is not installed.'
+  if (error.outcome.kind === 'timed-out')
+    return `git did not finish within ${GIT_READ_TIMEOUT_MS / 1000} seconds.`
+  return outputOf(error.outcome)
+}
+
+export function stdoutOf(outcome: GitRunOutcome): string {
   if (outcome.kind !== 'exited' || outcome.status !== 0)
     throw new GitReadError(outcome)
   return outcome.stdout
 }
 
-async function readRepo(git: GitRunner, gitDir: string, rememberedTarget: string | null): Promise<GitRepoState> {
+export function gitReader(git: GitRunner) {
   const run = (args: string[]) => git.run(args, { timeoutMs: GIT_READ_TIMEOUT_MS })
-  const read = async (args: string[]) => stdoutOf(await run(args))
-  // `symbolic-ref -q` 與 `rev-parse -q --verify` 找不到時以 1 結束，不印訊息
-  const readOptional = async (args: string[]) => {
-    const outcome = await run(args)
-    return outcome.kind === 'exited' && outcome.status === 1 ? null : stdoutOf(outcome).trim()
+  return {
+    read: async (args: string[]) => stdoutOf(await run(args)),
+    // `symbolic-ref -q`、`rev-parse -q --verify`、`config --get` 找不到時以 1 結束
+    readOptional: async (args: string[]) => {
+      const outcome = await run(args)
+      return outcome.kind === 'exited' && outcome.status === 1 ? null : stdoutOf(outcome).trim()
+    },
   }
+}
+
+async function readRepo(git: GitRunner, gitDir: string, rememberedTarget: string | null): Promise<GitRepoState> {
+  const { read, readOptional } = gitReader(git)
 
   const [branchRef, head, branchesOutput, remotesOutput, remoteHeads, status, operation] = await Promise.all([
     readOptional(CURRENT_BRANCH_ARGS),
@@ -108,7 +120,7 @@ interface ArchiveSources {
 }
 
 async function readArchives(git: GitRunner, { head, remotes, remoteRefs, status }: ArchiveSources): Promise<Pick<GitRepoState, 'openArchives' | 'archiveDirs'>> {
-  const read = async (args: string[]) => stdoutOf(await git.run(args, { timeoutMs: GIT_READ_TIMEOUT_MS }))
+  const { read } = gitReader(git)
   try {
     const [paths, tree] = await Promise.all([read(SHOW_PATHS_ARGS), head ? read(ARCHIVE_TREE_ARGS) : ''])
     const [topLevel, prefix] = paths.split(/\r?\n/)

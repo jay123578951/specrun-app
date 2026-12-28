@@ -39,7 +39,7 @@ onUnmounted(() => clearTimeout(timer))
   <section data-testid="openspec">
     <div class="min-h-[42px] flex items-center gap-[12px]">
       <p class="shrink-0 text-ui-count text-text">
-        openspec <span class="text-ui-sm text-text-2 font-mono">{{ settings.settings?.version ?? '—' }}</span>
+        openspec <span class="text-ui-sm text-text-2">{{ settings.settings?.version ?? '—' }}</span>
       </p>
 
       <template v-if="settings.cliBroken">
@@ -75,7 +75,7 @@ onUnmounted(() => clearTimeout(timer))
             Checking for updates…
           </p>
           <p v-else-if="settings.updateCheck?.status === 'available'" class="text-text">
-            <span class="font-mono">{{ settings.updateCheck.latest }}</span> available
+            {{ settings.updateCheck.latest }} available
           </p>
           <p v-else-if="settings.updateCheck?.status === 'current'" class="text-text-2">
             Up to date

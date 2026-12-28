@@ -2,6 +2,7 @@ import type { GitActionResult, GitFailedAction, GitMergeCommits, GitMergePreview
 import {
   branchTipArgs,
   changedPathsArgs,
+  COMMIT_ID,
   commitTreeArgs,
   CURRENT_BRANCH_ARGS,
   deleteBranchArgs,
@@ -23,8 +24,6 @@ import { describeGitPanel, isBlocked, pushDestination } from './rules'
 
 const CHANGED = 'The branches changed. Check the latest status, then try again.'
 
-// 只收完整的 commit 編號：其他字串放進 `merge-tree` 的參數會被當成選項或分支名稱
-const COMMIT_ID = /^(?:[\da-f]{40}|[\da-f]{64})$/
 const UNCOMMITTED_OVERLAP = /^error: Your local changes to the following files would be overwritten by checkout:/m
 const UNTRACKED_OVERLAP = /^error: (?:The following untracked working tree files would be (?:overwritten|removed) by checkout|Updating the following directories would lose untracked files in them):/m
 

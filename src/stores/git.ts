@@ -1,12 +1,13 @@
-import type { GitAction, GitActionResult, GitFailedAction, GitFailure, GitMergeCommits, GitMergePreview, GitMergeRequest, GitStateResult } from '../api/git/types'
+import type { GitAction, GitActionResult, GitCommitResult, GitFailedAction, GitFailure, GitFetchFailure, GitGraph, GitMergeCommits, GitMergePreview, GitMergeRequest, GitStateResult } from '../api/git/types'
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { markRaw, ref } from 'vue'
 import { gateway } from '../api'
 import { pushDestination, pushedUpstream } from '../api/git/rules'
 
 export const FAILURE_TITLES: Record<GitFailedAction, string> = { 'merge': 'Merge failed', 'push': 'Push failed', 'delete-branch': 'Branch not deleted', 'update-files': 'Some files differ' }
 
 const MERGE_TARGET_KEY = 'specrun.merge-target.v1'
+const AUTO_FETCH_AFTER_MS = 10 * 60_000
 
 export interface GitStoreFailure extends GitFailure {
   branch: string
@@ -19,15 +20,29 @@ export interface ProjectGit {
   failure: GitStoreFailure | null
 }
 
+export interface GitHistory {
+  graph: GitGraph | null
+  readError: string | null
+  fetching: boolean
+  failures: GitFetchFailure[]
+  fileFetchedAt: number | null
+  succeededAt: number | null
+}
+
 interface Control {
   reading: Promise<void> | null
   queued: boolean
   acting: boolean
   compareAll: boolean
+  historyOpen: boolean
+  readingHistory: Promise<void> | null
+  historyQueued: boolean
+  attemptedAt: number | null
 }
 
 export const useGitStore = defineStore('git', () => {
   const entries = ref<Record<string, ProjectGit>>({})
+  const histories = ref<Record<string, GitHistory>>({})
   const controls = new Map<string, Control>()
   const targets = new Map<string, string | null>()
 
@@ -35,15 +50,22 @@ export const useGitStore = defineStore('git', () => {
   const runningOf = (path: string | null) => (path ? entries.value[path]?.running ?? null : null)
   const failureOf = (path: string | null) => (path ? entries.value[path]?.failure ?? null : null)
   const shownFailureOf = (path: string | null) => (runningOf(path) ? null : failureOf(path))
+  const historyOf = (path: string | null) => (path ? histories.value[path] ?? null : null)
+
+  function fetchedAtOf(path: string | null): number | null {
+    const history = historyOf(path)
+    return Math.max(history?.fileFetchedAt ?? 0, history?.succeededAt ?? 0) || null
+  }
 
   function open(path: string) {
     let control = controls.get(path)
     if (!control) {
-      control = { reading: null, queued: false, acting: false, compareAll: false }
+      control = { reading: null, queued: false, acting: false, compareAll: false, historyOpen: false, readingHistory: null, historyQueued: false, attemptedAt: null }
       controls.set(path, control)
       entries.value[path] = { state: null, running: null, failure: null }
+      histories.value[path] = { graph: null, readError: null, fetching: false, failures: [], fileFetchedAt: null, succeededAt: null }
     }
-    return { control, entry: entries.value[path]! }
+    return { control, entry: entries.value[path]!, history: histories.value[path]! }
   }
 
   function rememberedTarget(path: string): string | null {
@@ -88,6 +110,37 @@ export const useGitStore = defineStore('git', () => {
     }
   }
 
+  function readHistory(path: string, control: Control): Promise<void> {
+    if (control.readingHistory)
+      control.historyQueued = true
+    else
+      control.readingHistory = readHistoryQueued(path, control)
+    return control.readingHistory
+  }
+
+  async function readHistoryQueued(path: string, control: Control): Promise<void> {
+    try {
+      do {
+        control.historyQueued = false
+        const result = await gateway.getGitHistory(path)
+        if (controls.get(path) !== control)
+          return
+        const history = histories.value[path]!
+        if (result.kind === 'read-failed') {
+          history.readError = result.output
+          continue
+        }
+        history.readError = null
+        history.fileFetchedAt = result.fetchedAt
+        if (JSON.stringify(history.graph) !== JSON.stringify(result.graph))
+          history.graph = markRaw(result.graph)
+      } while (control.historyQueued)
+    }
+    finally {
+      control.readingHistory = null
+    }
+  }
+
   function apply(entry: ProjectGit, result: GitStateResult): void {
     entry.state = result
     const seen = seenAt(result)
@@ -104,7 +157,47 @@ export const useGitStore = defineStore('git', () => {
       return
     const { control } = open(path)
     if (!control.acting)
-      await read(path, control)
+      await Promise.all([read(path, control), control.historyOpen ? readHistory(path, control) : null])
+  }
+
+  async function openHistory(path: string): Promise<void> {
+    const { control, history } = open(path)
+    control.historyOpen = true
+    await readHistory(path, control)
+    const { graph, readError, fileFetchedAt } = history
+    if (controls.get(path) !== control || !control.historyOpen || readError !== null || !graph?.remotes.length)
+      return
+    const latest = Math.max(fileFetchedAt ?? 0, control.attemptedAt ?? 0)
+    if (Date.now() - latest > AUTO_FETCH_AFTER_MS)
+      await fetchRemotes(path)
+  }
+
+  function closeHistory(path: string): void {
+    const control = controls.get(path)
+    if (control)
+      control.historyOpen = false
+  }
+
+  async function fetchRemotes(path: string): Promise<void> {
+    const { control, entry, history } = open(path)
+    if (history.fetching || entry.running)
+      return
+
+    history.fetching = true
+    control.attemptedAt = Date.now()
+    const { failures } = await gateway.fetchRemotes(path)
+    if (controls.get(path) !== control)
+      return
+
+    history.failures = failures
+    if (failures.length === 0)
+      history.succeededAt = Date.now()
+    await refresh(path)
+    history.fetching = false
+  }
+
+  function readCommit(path: string, sha: string): Promise<GitCommitResult> {
+    return gateway.getGitCommit(path, sha)
   }
 
   async function compareAll(path: string): Promise<void> {
@@ -131,6 +224,8 @@ export const useGitStore = defineStore('git', () => {
       return
 
     await read(path, control)
+    if (control.historyOpen)
+      void readHistory(path, control)
     entry.running = null
     if (!result.ok)
       entry.failure = { ...result.failure, branch, seenAt: seenAt(entry.state) }
@@ -166,6 +261,7 @@ export const useGitStore = defineStore('git', () => {
   function forget(path: string): void {
     controls.delete(path)
     delete entries.value[path]
+    delete histories.value[path]
     targets.delete(path)
     try {
       localStorage.removeItem(targetKey(path))
@@ -173,7 +269,7 @@ export const useGitStore = defineStore('git', () => {
     catch {}
   }
 
-  return { entries, stateOf, runningOf, failureOf, shownFailureOf, refresh, rememberTarget, compareAll, stopComparing, previewMerge, merge, push, dismiss, forget }
+  return { entries, stateOf, runningOf, failureOf, shownFailureOf, refresh, rememberTarget, compareAll, stopComparing, previewMerge, merge, push, dismiss, forget, historyOf, fetchedAtOf, openHistory, closeHistory, fetchRemotes, readCommit }
 })
 
 function targetKey(path: string): string {

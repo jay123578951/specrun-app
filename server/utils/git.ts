@@ -1,9 +1,10 @@
-import type { GitActionResult, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunner, GitRunOutcome, GitStateOptions, GitStateResult } from '../../src/api/git/types'
+import type { GitActionResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunner, GitRunOutcome, GitStateOptions, GitStateResult } from '../../src/api/git/types'
 import { execFile } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import process from 'node:process'
 import { failedAction, mergeBranch, previewMerge, pushBranch } from '../../src/api/git/actions'
 import { GIT_ENV, GIT_MAX_OUTPUT_BYTES, GIT_READ_TIMEOUT_MS } from '../../src/api/git/args'
+import { fetchGitRemotes, readGitCommit, readGitHistory } from '../../src/api/git/history'
 import { readGitState } from '../../src/api/git/read'
 import { cliSettings } from './cli-resolver'
 import { projectEntries } from './project-state'
@@ -16,6 +17,25 @@ const REPO_OVERRIDES = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX
 export async function projectGitState(input: unknown, options?: GitStateOptions): Promise<GitStateResult> {
   const git = await runnerFor(input)
   return git ? readGitState(git, options) : { kind: 'read-failed', output: NOT_LISTED }
+}
+
+export async function projectGitHistory(input: unknown): Promise<GitHistoryResult> {
+  const git = await runnerFor(input)
+  return git ? readGitHistory(git) : { kind: 'read-failed', output: NOT_LISTED }
+}
+
+export async function projectGitCommit(input: unknown, sha: unknown): Promise<GitCommitResult> {
+  if (typeof sha !== 'string')
+    return { kind: 'read-failed', output: INVALID_REQUEST }
+  const git = await runnerFor(input)
+  return git ? readGitCommit(git, sha) : { kind: 'read-failed', output: NOT_LISTED }
+}
+
+export async function fetchInProject(contentType: string | undefined, body: unknown): Promise<GitFetchResult> {
+  if (!isJson(contentType))
+    return { failures: [{ remote: null, output: INVALID_REQUEST }] }
+  const git = await runnerFor((body as { path?: unknown } | null)?.path)
+  return git ? fetchGitRemotes(git) : { failures: [{ remote: null, output: NOT_LISTED }] }
 }
 
 export async function previewInProject(contentType: string | undefined, body: unknown): Promise<GitMergePreview> {
@@ -78,6 +98,10 @@ async function runnerFor(input: unknown): Promise<GitRunner | null> {
     run: (args, { timeoutMs }) => runGit(args, project, timeoutMs, env),
     exists: async path => (await statOrNull(path)) !== null,
     readText: path => readFile(path, 'utf8'),
+    stat: async (path) => {
+      const found = await statOrNull(path)
+      return found && { mtimeMs: found.mtimeMs, size: found.size }
+    },
   }
 }
 

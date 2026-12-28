@@ -76,6 +76,7 @@ function runner(override: Override = () => {}): GitRunner & { calls: { args: str
     },
     exists: async path => existsSync(path),
     readText: path => readFile(path, 'utf8'),
+    stat: async () => null,
   }
 }
 

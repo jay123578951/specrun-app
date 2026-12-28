@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { GitActionResult, GitRepoState, GitStateResult } from '../api/git/types'
+import type { GitActionResult, GitFetchResult, GitGraph, GitHistoryResult, GitRepoState, GitStateResult } from '../api/git/types'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +9,9 @@ const gateway = vi.hoisted(() => ({
   getGitState: vi.fn(),
   mergeBranch: vi.fn(),
   pushBranch: vi.fn(),
+  getGitHistory: vi.fn(),
+  getGitCommit: vi.fn(),
+  fetchRemotes: vi.fn(),
 }))
 
 vi.mock('../api', () => ({ gateway }))
@@ -450,5 +453,191 @@ describe('git store：記住合併目標', () => {
     expect(await sentTarget(git, '/a')).toBeNull()
     expect(await sentTarget(restart(), '/a')).toBeNull()
     expect(await sentTarget(git, '/b')).toBe('main')
+  })
+})
+
+describe('git store：History', () => {
+  const NOW = new Date('2026-01-01T12:00:00Z').getTime()
+  const MINUTE = 60_000
+
+  function graph(overrides: Partial<GitGraph> = {}): GitGraph {
+    return { commits: [], truncated: false, branches: [], tags: [], head: 'a1', branch: 'dev', userName: 't', remotes: ['origin'], ...overrides }
+  }
+
+  function history(minutesAgo: number | null, overrides: Partial<GitGraph> = {}): GitHistoryResult {
+    return { kind: 'ready', graph: graph(overrides), fetchedAt: minutesAgo === null ? null : NOW - minutesAgo * MINUTE }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.getGitState.mockResolvedValue(ready())
+    gateway.getGitHistory.mockResolvedValue(history(120))
+    gateway.fetchRemotes.mockResolvedValue({ failures: [] })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  async function reopen(git: ReturnType<typeof useGitStore>, path = '/a') {
+    git.closeHistory(path)
+    await git.openHistory(path)
+  }
+
+  it.each([
+    ['剛拿過', 4, 0],
+    ['剛好 10 分鐘', 10, 0],
+    ['很久沒拿', 120, 1],
+    ['不知道上次時間', null, 1],
+  ])('打開時%s', async (_, minutesAgo, fetches) => {
+    gateway.getGitHistory.mockResolvedValue(history(minutesAgo))
+    await useGitStore().openHistory('/a')
+    expect(gateway.fetchRemotes).toHaveBeenCalledTimes(fetches)
+  })
+
+  it('沒有遠端或第一次就讀不到時不自動拿', async () => {
+    const git = useGitStore()
+    gateway.getGitHistory.mockResolvedValueOnce(history(null, { remotes: [] }))
+    await git.openHistory('/a')
+    gateway.getGitHistory.mockResolvedValueOnce({ kind: 'read-failed', output: 'x' })
+    await git.openHistory('/b')
+    expect(gateway.fetchRemotes).not.toHaveBeenCalled()
+    expect(git.historyOf('/b')).toMatchObject({ graph: null, readError: 'x' })
+  })
+
+  it('失敗後 10 分鐘內不自動重試，之後才再試；手動不受限制', async () => {
+    const failures = [{ remote: 'origin', output: 'x' }]
+    gateway.fetchRemotes.mockResolvedValue({ failures })
+    gateway.getGitHistory.mockResolvedValue(history(null))
+    const git = useGitStore()
+    await git.openHistory('/a')
+    vi.setSystemTime(NOW + MINUTE)
+    await reopen(git)
+    expect(gateway.fetchRemotes).toHaveBeenCalledTimes(1)
+    expect(git.historyOf('/a')!.failures).toEqual(failures)
+    expect(git.fetchedAtOf('/a')).toBeNull()
+
+    await git.fetchRemotes('/a')
+    expect(gateway.fetchRemotes).toHaveBeenCalledTimes(2)
+
+    vi.setSystemTime(NOW + 12 * MINUTE)
+    gateway.fetchRemotes.mockResolvedValue({ failures: [] })
+    await reopen(git)
+    expect(gateway.fetchRemotes).toHaveBeenCalledTimes(3)
+    expect(git.historyOf('/a')!.failures).toEqual([])
+    expect(git.fetchedAtOf('/a')).toBe(NOW + 12 * MINUTE)
+  })
+
+  it('1 分鐘內開關五次最多自動拿一次；剛拿過仍可手動拿', async () => {
+    const git = useGitStore()
+    for (let index = 0; index < 5; index++) {
+      vi.setSystemTime(NOW + index * 10_000)
+      await reopen(git)
+    }
+    expect(gateway.fetchRemotes).toHaveBeenCalledTimes(1)
+
+    await git.fetchRemotes('/a')
+    expect(gateway.fetchRemotes).toHaveBeenCalledTimes(2)
+    expect(git.fetchedAtOf('/a')).toBe(NOW + 40_000)
+  })
+
+  it('合併或推送進行中不拿', async () => {
+    const git = useGitStore()
+    await git.refresh('/a')
+    const pushing = deferred<GitActionResult>()
+    gateway.pushBranch.mockReturnValueOnce(pushing.promise)
+    const done = git.push('/a')
+    await git.openHistory('/a')
+    await git.fetchRemotes('/a')
+    expect(gateway.fetchRemotes).not.toHaveBeenCalled()
+    pushing.resolve({ ok: true })
+    await done
+  })
+
+  it('進行中不重複拿，且不擋推送；結束後重讀 Git 區與樹狀圖', async () => {
+    const git = useGitStore()
+    await git.refresh('/a')
+    const fetching = deferred<GitFetchResult>()
+    gateway.fetchRemotes.mockReturnValueOnce(fetching.promise)
+    const done = git.openHistory('/a')
+    await flushPromises()
+    void git.fetchRemotes('/a')
+    expect(git.historyOf('/a')!.fetching).toBe(true)
+    expect(git.historyOf('/a')!.graph).toEqual(graph())
+
+    gateway.pushBranch.mockResolvedValue({ ok: true })
+    await git.push('/a')
+    expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
+
+    gateway.getGitState.mockClear()
+    gateway.getGitHistory.mockClear()
+    fetching.resolve({ failures: [] })
+    await done
+    expect(gateway.fetchRemotes).toHaveBeenCalledTimes(1)
+    expect(gateway.getGitState).toHaveBeenCalledTimes(1)
+    expect(gateway.getGitHistory).toHaveBeenCalledTimes(1)
+    expect(git.historyOf('/a')!.fetching).toBe(false)
+  })
+
+  it('途中關掉面板並切換專案：Git 區照樣重讀，結果記在原本的專案', async () => {
+    const git = useGitStore()
+    const fetching = deferred<GitFetchResult>()
+    gateway.fetchRemotes.mockReturnValueOnce(fetching.promise)
+    const done = git.openHistory('/a')
+    await flushPromises()
+    git.closeHistory('/a')
+    await git.refresh('/b')
+    gateway.getGitState.mockClear()
+    gateway.getGitHistory.mockClear()
+
+    fetching.resolve({ failures: [{ remote: 'origin', output: 'x' }] })
+    await done
+    expect(gateway.getGitState.mock.calls.map(call => call[0])).toEqual(['/a'])
+    expect(gateway.getGitHistory).not.toHaveBeenCalled()
+    expect(git.historyOf('/a')!.failures).toHaveLength(1)
+    expect(git.historyOf('/b')!.failures).toEqual([])
+  })
+
+  it('讀取樹狀圖的途中關掉面板：不自動拿', async () => {
+    const git = useGitStore()
+    const reading = deferred<GitHistoryResult>()
+    gateway.getGitHistory.mockReturnValueOnce(reading.promise)
+    const done = git.openHistory('/a')
+    git.closeHistory('/a')
+    reading.resolve(history(120))
+    await done
+    expect(gateway.fetchRemotes).not.toHaveBeenCalled()
+  })
+
+  it('面板開著時跟著 refresh 重讀：內容沒變留著原本那一份，讀不到也保留', async () => {
+    gateway.getGitHistory.mockImplementation(async () => history(1))
+    const git = useGitStore()
+    await git.refresh('/a')
+    expect(gateway.getGitHistory).not.toHaveBeenCalled()
+
+    await git.openHistory('/a')
+    const first = git.historyOf('/a')!.graph
+    await git.refresh('/a')
+    expect(git.historyOf('/a')!.graph).toBe(first)
+
+    gateway.getGitHistory.mockResolvedValueOnce({ kind: 'read-failed', output: 'x' })
+    await git.refresh('/a')
+    expect(git.historyOf('/a')).toMatchObject({ graph: first, readError: 'x' })
+
+    gateway.getGitHistory.mockResolvedValue(history(1, { head: 'b2' }))
+    await git.refresh('/a')
+    expect(git.historyOf('/a')).toMatchObject({ graph: { head: 'b2' }, readError: null })
+  })
+
+  it('移除專案後，晚到的 fetch 不復原', async () => {
+    const git = useGitStore()
+    const fetching = deferred<GitFetchResult>()
+    gateway.fetchRemotes.mockReturnValueOnce(fetching.promise)
+    const done = git.openHistory('/a')
+    await flushPromises()
+    git.forget('/a')
+    fetching.resolve({ failures: [] })
+    await done
+    expect(git.historyOf('/a')).toBeNull()
   })
 })

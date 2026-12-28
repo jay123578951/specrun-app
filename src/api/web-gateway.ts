@@ -1,4 +1,4 @@
-import type { GitActionResult, GitMergePreview, GitStateResult } from './git/types'
+import type { GitActionResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitStateResult } from './git/types'
 import type {
   AppUpdateCheck,
   AppUpdateInstallResult,
@@ -470,6 +470,31 @@ export const webGateway: OpenSpecGateway = {
     return gitRequest('push', { path: projectPath, ...request })
   },
 
+  getGitHistory(projectPath): Promise<GitHistoryResult> {
+    return gitQuery('history', { path: projectPath })
+  },
+
+  getGitCommit(projectPath, sha): Promise<GitCommitResult> {
+    return gitQuery('commit', { path: projectPath, sha })
+  },
+
+  async fetchRemotes(projectPath): Promise<GitFetchResult> {
+    try {
+      const res = await fetch('/api/git/fetch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: projectPath }),
+      })
+      const result = await res.json() as GitFetchResult
+      if (!Array.isArray(result?.failures))
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { failures: [{ remote: null, output: describe(error) }] }
+    }
+  },
+
   checkAppUpdate(): Promise<AppUpdateCheck> {
     return Promise.resolve({ status: 'unsupported' })
   },
@@ -535,6 +560,19 @@ async function parkRequest(url: string, failureMessage: string): Promise<ParkAct
   }
   catch (error) {
     return { ok: false, message: failureMessage, detail: describe(error) }
+  }
+}
+
+async function gitQuery<T extends GitHistoryResult | GitCommitResult>(query: 'history' | 'commit', params: Record<string, string>): Promise<T | { kind: 'read-failed', output: string }> {
+  try {
+    const res = await fetch(`/api/git/${query}?${new URLSearchParams(params)}`)
+    const result = await res.json() as T
+    if (typeof result?.kind !== 'string')
+      throw new TypeError(`Unexpected response: ${res.status}`)
+    return result
+  }
+  catch (error) {
+    return { kind: 'read-failed', output: describe(error) }
   }
 }
 

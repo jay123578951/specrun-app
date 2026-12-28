@@ -49,7 +49,7 @@ const detail = useDetailStore()
     >
       <h3
         v-if="detail.currentArtifact.id === 'specs' || detail.currentArtifact.files.length > 1"
-        class="mb-[34px] truncate text-ui-sm text-text-3 leading-[17px] font-mono"
+        class="mb-[34px] truncate text-ui-sm text-text-3 leading-[17px]"
         :title="file.path"
       >
         {{ file.path }}

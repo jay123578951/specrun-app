@@ -20,6 +20,7 @@ const text = {
   'ui-base': { fontSize: '15px', lineHeight: '1.6' }, // 狀態畫面與 CLI 提示的標題
   'ui-name': { fontSize: '15.5px' },
   'ui-dialog': { fontSize: '16px' },
+  'ui-title': { fontSize: '17px' },
   'ui-page': { fontSize: '19px' },
   'ui-lg': { fontSize: '21px' }, // 側欄 wordmark
   'ui-detail-sm': { fontSize: '22px' },
@@ -82,7 +83,7 @@ export default defineConfig<Theme>({
     'btn-danger': '!bg-error/10 !text-error hover:!bg-error/14 active:!bg-error/18 disabled:hover:!bg-error/10 disabled:active:!bg-error/10',
 
     // 文字輸入：邊框恆為 1px、focus ring 走預留的 outline 槽，任何狀態都不動 layout
-    'input-quiet': 'h-8 w-full min-w-0 px-2 rounded border border-line bg-bg text-ui-sm text-text font-mono outline-solid outline-2 outline-transparent outline-offset-1 transition-[background-color,border-color] duration-150 ease-[var(--sr-ease-out)] placeholder:text-text-3 hover:bg-surface-hover focus-visible:outline-accent-bright disabled:cursor-not-allowed disabled:opacity-55',
+    'input-quiet': 'h-8 w-full min-w-0 px-2 rounded border border-line bg-bg text-ui-sm text-text outline-solid outline-2 outline-transparent outline-offset-1 transition-[background-color,border-color] duration-150 ease-[var(--sr-ease-out)] placeholder:text-text-3 hover:bg-surface-hover focus-visible:outline-accent-bright disabled:cursor-not-allowed disabled:opacity-55',
 
     'wide-only': '[[data-narrow]_&]:hidden',
 
@@ -100,6 +101,7 @@ export default defineConfig<Theme>({
 
     // 具名層級，template 不出現裸 z 值。toast 疊在 modal 之上——Settings 內觸發的失敗提示必須看得見
     'z-popover': 'z-10',
+    'z-panel': 'z-20',
     'z-modal': 'z-50',
     'z-toast': 'z-100',
   },
@@ -160,6 +162,14 @@ export default defineConfig<Theme>({
       'aside-hover': 'var(--sr-aside-hover)',
       'aside-line': 'var(--sr-aside-line)',
       'track': 'var(--sr-track)',
+      'lane-ink': 'var(--sr-lane-ink)',
+      'commit-selected': 'var(--sr-commit-selected)',
+      'commit-sha': 'var(--sr-commit-sha)',
+      'commit-fold': 'var(--sr-commit-fold)',
+      'diff-add': 'var(--sr-diff-add)',
+      'diff-del': 'var(--sr-diff-del)',
+      'diff-mod': 'var(--sr-diff-mod)',
+      'link-line': 'var(--sr-link-line)',
       'step-tick': 'var(--sr-step-tick)',
       'toast-underline': 'var(--sr-toast-underline)',
       // Roadmap 清單與詳情標題的行內 code（真 DOM 節點，非 v-html）沿用 markdown 行內 code 同一色板

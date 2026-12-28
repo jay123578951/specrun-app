@@ -52,7 +52,7 @@ async function openReleasePage(path: string): Promise<void> {
       :class="appUpdate.state.kind === 'failed' ? 'items-start py-[10px]' : 'items-center'"
     >
       <p class="shrink-0 text-ui-count text-text">
-        specrun <span class="text-ui-sm text-text-2 font-mono">{{ appVersion }}</span>
+        specrun <span class="text-ui-sm text-text-2">{{ appVersion }}</span>
       </p>
 
       <div
@@ -80,13 +80,13 @@ async function openReleasePage(path: string): Promise<void> {
                 Can't check for updates right now.
               </p>
               <p v-else-if="appUpdate.state.kind === 'available'" class="text-text">
-                <span class="font-mono">{{ appUpdate.state.version }}</span> available
+                {{ appUpdate.state.version }} available
               </p>
               <p v-else-if="appUpdate.state.kind === 'downloading'" class="text-text">
-                Downloading <span class="font-mono">{{ appUpdate.state.version }}</span>…
+                Downloading {{ appUpdate.state.version }}…
               </p>
               <p v-else-if="appUpdate.state.kind === 'ready'" class="text-text">
-                <span class="font-mono">{{ appUpdate.state.version }}</span> is ready. Restart to finish.
+                {{ appUpdate.state.version }} is ready. Restart to finish.
               </p>
               <template v-else-if="appUpdate.state.kind === 'failed'">
                 <p class="text-text">
@@ -96,7 +96,7 @@ async function openReleasePage(path: string): Promise<void> {
                   {{ appUpdate.state.message }}
                 </p>
                 <p class="mt-0.5 text-text-2">
-                  You're still on <span class="font-mono">{{ appVersion }}</span>.
+                  You're still on {{ appVersion }}.
                 </p>
               </template>
             </div>

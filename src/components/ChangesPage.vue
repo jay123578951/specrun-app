@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
 import { FAILURE_TITLES, useGitStore } from '../stores/git'
@@ -15,6 +15,7 @@ import ChangeDetails from './ChangeDetails.vue'
 import ChangeSwitcher from './ChangeSwitcher.vue'
 import CheckAllButton from './CheckAllButton.vue'
 import CopyNameButton from './CopyNameButton.vue'
+import HistoryPanel from './HistoryPanel.vue'
 import NoActiveChanges from './NoActiveChanges.vue'
 import ParkButton from './ParkButton.vue'
 import RefreshNotice from './RefreshNotice.vue'
@@ -23,6 +24,12 @@ import StateNotice from './StateNotice.vue'
 const SCROLL_STEP_PX = 80
 const COLUMN = 'mx-auto max-w-[744px] px-[32px]'
 const ICON = '[&>span]:h-[16px] [&>span]:w-[16px]'
+const PANEL_MOTION = {
+  'enter-active-class': 'transition-[opacity,translate] duration-220 ease-[var(--sr-ease-out)] sr-motion',
+  'enter-from-class': 'translate-x-[24px] opacity-0',
+  'leave-active-class': 'transition-[opacity,translate] duration-150 ease-[var(--sr-ease-out)] sr-motion',
+  'leave-to-class': 'translate-x-[24px] opacity-0',
+} as const
 
 const changes = useChangesStore()
 const detail = useDetailStore()
@@ -94,6 +101,18 @@ onBeforeUnmount(() => {
 })
 
 useFocusFallback(page, [screen, closable, () => notice.value === null, () => detail.error, () => detail.currentChange === null, () => detail.entryCount > 1])
+
+watch(() => projects.currentPath, () => {
+  view.historyPath = null
+})
+
+function closeHistory(): void {
+  view.historyPath = null
+  const target = page.value?.querySelector<HTMLElement>('[data-history-button]')
+    ?? page.value?.querySelector<HTMLElement>('[data-details-button]')
+    ?? page.value
+  target?.focus({ preventScroll: true })
+}
 
 function scrollsItself(target: EventTarget | null): boolean {
   if (!(target instanceof Element) || !page.value?.contains(target))
@@ -181,6 +200,7 @@ defineExpose({ handleKey })
             ? 'w-auto gap-[7px] px-[14px] text-ui-sm font-medium max-[960px]:w-[32px] max-[960px]:px-0'
             : 'bg-control-hover text-bright'"
           aria-label="Details"
+          data-details-button
           :aria-expanded="!view.detailsCollapsed"
           :title="detailsTitle"
           @click="view.toggleDetails()"
@@ -266,5 +286,11 @@ defineExpose({ handleKey })
         </button>
       </StateNotice>
     </div>
+
+    <Teleport to="body">
+      <Transition v-bind="PANEL_MOTION">
+        <HistoryPanel v-if="view.historyPath" :key="view.historyPath" :path="view.historyPath" @close="closeHistory" />
+      </Transition>
+    </Teleport>
   </main>
 </template>
