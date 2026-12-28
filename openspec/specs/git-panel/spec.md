@@ -1,20 +1,20 @@
 # git-panel Specification
 
 ## Purpose
-右欄的 Git 區說的是專案目前分支的下一步：把它合併到使用者選的分支，再推上去。它不是某一筆 change 的狀態。規範它顯示什麼、什麼時候能合併與推送、會動到什麼，以及失敗時怎麼呈現。
+右欄的 Git 區說的是專案目前分支的狀況與做得了的動作：合併到使用者選的分支、推送。它不是某一筆 change 的狀態。規範它顯示什麼、什麼時候能合併與推送、會動到什麼，以及失敗時怎麼呈現。
 
 ## Requirements
 
 ### Requirement: Git 區的位置與內容
-Changes 頁的右欄 SHALL 分成兩張分開的卡片：上面是這筆 change 的 `Status`、`Updated` 與 `Progress`，下面是 Git 區。Git 區的標題 SHALL 為資料夾圖示與專案名稱，MUST NOT 寫 change 的名稱，內容依序為目前分支的名稱與複製鈕、一行狀態、按鈕。看哪一筆 change 都 SHALL 顯示同一份內容，因為它說的是整個專案的目前分支。沒有上面那張卡片時，Git 區 SHALL 在右欄最上面。分支名稱 SHALL 完整顯示，放不下時換行。右欄高度不夠時 Git 區 MUST NOT 被捲走，由 `Progress` 縮小；矮到連 Git 區與 `Progress` 的標題都放不下時，SHALL 改為整個右欄一起捲動，每一顆按鈕都仍然按得到。「⋯」的選單 SHALL 完整看得到，在下面那張卡片時往上打開。
+Changes 頁的右欄 SHALL 分成兩張分開的卡片：上面是這筆 change 的 `Status`、`Updated` 與 `Progress`，下面是 Git 區。Git 區的標題 SHALL 為資料夾圖示與專案名稱，MUST NOT 寫 change 的名稱，標題右側 SHALL 為 `History`（見 `branch-history`）。內容依序為目前分支的名稱與複製鈕、狀態、按鈕。看哪一筆 change 都 SHALL 顯示同一份內容，因為它說的是整個專案的目前分支。沒有上面那張卡片時，Git 區 SHALL 在右欄最上面。分支名稱 SHALL 完整顯示，放不下時換行。右欄高度不夠時 Git 區 MUST NOT 被捲走，由 `Progress` 縮小；矮到連 Git 區與 `Progress` 的標題都放不下時，SHALL 改為整個右欄一起捲動，每一顆按鈕都仍然按得到。
 
 #### Scenario: 開發分支
-- **WHEN** 合併目標為 `dev`，目前在沒推過的 `feat/add-report`，有 2 個 commit 不在 `dev`，沒有未 commit 的檔案
-- **THEN** Git 區顯示 `feat/add-report`、`2 commits not in dev` 與按鈕 `Merge`
+- **WHEN** 目前在沒推過的 `feat/add-report`，有 2 個 commit 還不在任何遠端，沒有未 commit 的檔案，本地另有 `dev`
+- **THEN** Git 區顯示 `feat/add-report`、`2 committed` 與按鈕 `Merge`、`Push`
 
 #### Scenario: 還有檔案沒 commit
 - **WHEN** 同上，另有 3 個檔案還沒 commit
-- **THEN** 狀態為 `3 uncommitted files  ·  2 commits not in dev`
+- **THEN** 狀態為兩行，依序是 `3 uncommitted` 與 `2 committed`
 
 #### Scenario: 換到另一筆 change
 - **WHEN** 使用者在 `ds` 專案從切換選單換到另一筆 change 或 Parked
@@ -22,15 +22,15 @@ Changes 頁的右欄 SHALL 分成兩張分開的卡片：上面是這筆 change 
 
 #### Scenario: change 早就 commit 過
 - **WHEN** 目前在 `dev`，看著的 change 已經 commit 也推上去了，使用者還沒開始改
-- **THEN** 狀態為 `Everything is committed and pushed`，沒有主要按鈕；開始改檔案後狀態寫出未 commit 的檔案數
+- **THEN** 狀態為 `Everything is committed and pushed`，沒有 `Push`；開始改檔案後狀態寫出未 commit 的檔案數
 
 #### Scenario: 都做完了
 - **WHEN** 目前在 `dev`，沒有未 commit 的檔案，也沒有還沒推的 commit
-- **THEN** 顯示 `Everything is committed and pushed`，沒有主要按鈕
+- **THEN** 顯示 `Everything is committed and pushed`，沒有 `Push`
 
 #### Scenario: 剛開的分支有檔案沒 commit
 - **WHEN** 目前在 `feat/x`，沒有任何新 commit，有 1 個檔案還沒 commit
-- **THEN** 狀態只寫 `1 uncommitted file`，不寫 `No new commits yet`
+- **THEN** 狀態只有 `1 uncommitted` 一行
 
 #### Scenario: 改名又改內容
 - **WHEN** 一個已暫存的檔案同時改了名稱與內容
@@ -49,51 +49,79 @@ Git 區 SHALL 只提供合併與推送兩種會改動 git 的動作，且只在�
 
 #### Scenario: 遠端有新的 commit
 - **WHEN** 電腦上的紀錄顯示 `origin/dev` 比本地 `dev` 多 4 個 commit，本地沒有新的
-- **THEN** 狀態寫 `4 new commits on origin/dev`，沒有主要按鈕
+- **THEN** 狀態寫 `4 new commits on origin/dev`，沒有 `Push`
 
-### Requirement: 主要按鈕
-Git 區一次 SHALL 最多有一個主要按鈕，由上往下取第一個符合的：
+### Requirement: 按鈕排成一排
+Git 區 SHALL 把目前做得了的動作排成一排，依序為 `Merge`、`Push`，兩顆外觀相同，MUST NOT 特別標出其中一顆，MUST NOT 收進選單：
 
-| 目前分支 | 主要按鈕 |
-|---|---|
-| 推過，本地與遠端各有對方沒有的 commit | `Copy` |
-| 推過，有 commit 還沒推，遠端沒有新的 | `Push` |
-| 沒推過，就是合併目標，或專案只有這一條本地分支 | 專案有遠端時為 `Push` |
-| 沒推過，有 commit 不在合併目標，或還不知道合併目標 | `Merge` |
+- 有另一條本地分支時 SHALL 有 `Merge`。
+- 專案有遠端，而且目前分支沒推過或有 commit 還沒推時，SHALL 有 `Push`。遠端同時有新的 commit 時也一樣。
 
-其他情況 SHALL 沒有主要按鈕。按鈕的文字 SHALL 固定為 `Merge` 與 `Push`，MUST NOT 帶分支名稱。
-
-Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地分支時有 `Merge`，沒推過而且專案有遠端時有 `Push`。兩個都沒有時 MUST NOT 出現「⋯」。App MUST NOT 依分支名稱或過去的合併紀錄決定哪些分支可以合併。
-
-沒推過、狀態沒有其他內容時，專案有遠端 SHALL 寫 `Nothing to commit`。本地與遠端各有新 commit 時，複製的文字 SHALL 寫明兩邊各有對方沒有的 commit，並要求先 fetch 那個遠端，再把遠端的那條分支合併進目前分支，不推送。
+按鈕的文字 MUST NOT 帶分支名稱。App MUST NOT 依分支名稱或過去的合併紀錄決定出現哪些按鈕。視窗寬 1180px 以下時按鈕 SHALL 只有文字，並維持在同一行。
 
 #### Scenario: 沒推過的分支
-- **WHEN** 目前在沒推過的 `feat/x`，有 1 個 commit 不在合併目標 `dev`，專案有遠端
-- **THEN** 主要按鈕為 `Merge`，「⋯」裡有 `Push`
+- **WHEN** 目前在沒推過的 `feat/x`，本地另有 `dev`，專案有遠端
+- **THEN** 有 `Merge` 與 `Push` 兩顆，不論 `feat/x` 有沒有新的 commit
 
 #### Scenario: 推過的分支
-- **WHEN** 目前在推過的 `feat/x`，有 1 個 commit 還沒推
-- **THEN** 主要按鈕為 `Push`，「⋯」裡有 `Merge`；推完後沒有主要按鈕，「⋯」仍有 `Merge`
+- **WHEN** 目前在推過的 `feat/x`，本地另有 `dev`，有 1 個 commit 還沒推
+- **THEN** 有 `Merge` 與 `Push`；推完後只剩 `Merge`
 
-#### Scenario: 剛開的分支
-- **WHEN** 目前在沒推過的 `feat/x`，它沒有任何合併目標 `dev` 沒有的 commit
-- **THEN** 狀態寫 `No new commits yet`，沒有主要按鈕，`Merge` 在「⋯」裡
+#### Scenario: 兩邊各有新的 commit
+- **WHEN** `dev` 有 2 個 commit 還沒推，電腦上的紀錄顯示 `origin/dev` 有 4 個本地沒有的
+- **THEN** `Push` 照樣出現，按下後真的推送，被拒絕才顯示失敗的訊息
 
 #### Scenario: 主線用別的名稱
 - **WHEN** 專案的主線叫 `trunk`，沒有遠端，也沒有合併過，目前在 `feat/x`
-- **THEN** 主要按鈕為 `Merge`，按下後可以在彈窗選 `trunk`
-
-#### Scenario: 還沒推過的合併目標
-- **WHEN** 上次把 `feat/x` 合併進 `jay`，現在在 `jay`，它還沒推過，專案有遠端
-- **THEN** 主要按鈕為 `Push`，狀態沒有其他內容時寫 `Nothing to commit`
-
-#### Scenario: 專案沒有遠端
-- **WHEN** 專案沒有設定任何遠端，只有 `main` 一條分支
-- **THEN** 沒有 `Push`，也沒有「⋯」，狀態寫 `Everything is committed`
+- **THEN** 只有 `Merge`，按下後可以在彈窗選 `trunk`
 
 #### Scenario: 只有一條分支
 - **WHEN** 專案只有 `feat/x` 一條本地分支，還沒推過，有遠端
-- **THEN** 沒有 Merge，主要按鈕為 `Push`
+- **THEN** 只有 `Push`
+
+#### Scenario: 沒有做得了的動作
+- **WHEN** 專案沒有遠端，只有 `main` 一條分支
+- **THEN** 沒有按鈕，狀態下面不留空白的一排
+
+#### Scenario: 視窗窄
+- **WHEN** 視窗寬 900px，有 `Merge` 與 `Push`
+- **THEN** 兩顆只有文字，排在同一行
+
+### Requirement: 狀態一種一行
+Git 區的狀態 SHALL 只寫現況，MUST NOT 寫跟合併有關的比較。有的才寫，一種一行，依序為：
+
+| 狀態 | 文字 |
+|---|---|
+| 有檔案還沒 commit | `3 uncommitted` |
+| 有 commit 還沒推上遠端 | `2 committed` |
+| 遠端有本地沒有的 commit | `4 new commits on origin/dev` |
+| 會推到不同名稱的遠端分支，而且有 commit 還沒推 | `Pushes to origin/dev` |
+
+`committed` 的數量，推過的分支 SHALL 為比它對應的遠端分支多的 commit；沒推過的 SHALL 為不在任何遠端分支裡的 commit。專案沒有遠端時 MUST NOT 寫這一行。
+
+#### Scenario: 三種都有
+- **WHEN** 目前在 `dev`，有 3 個檔案沒 commit、2 個 commit 還沒推，`origin/dev` 有 4 個新的 commit
+- **THEN** 狀態依序為 `3 uncommitted`、`2 committed`、`4 new commits on origin/dev` 三行
+
+#### Scenario: 沒推過的分支從主線開出來
+- **WHEN** `feat/x` 從已經推過的 `dev` 開出來，多了 2 個 commit，還沒推過
+- **THEN** 狀態為 `2 committed`，不把 `dev` 原有的 commit 算進去
+
+#### Scenario: 合併後還沒推
+- **WHEN** 使用者把有 2 個 commit 的 `feat/x` 合併進跟遠端相同的 `dev`
+- **THEN** 目前分支為 `dev`，狀態為 `2 committed`
+
+#### Scenario: 都推上去了
+- **WHEN** 推過的分支沒有未 commit 的檔案，也沒有還沒推的 commit，遠端也沒有新的
+- **THEN** 狀態只有 `Everything is committed and pushed`
+
+#### Scenario: 剛開的分支
+- **WHEN** 沒推過的 `feat/x` 沒有未 commit 的檔案，也沒有新的 commit，專案有遠端
+- **THEN** 狀態只有 `Nothing to commit`
+
+#### Scenario: 專案沒有遠端
+- **WHEN** 專案沒有設定任何遠端，也沒有未 commit 的檔案
+- **THEN** 狀態只有 `Everything is committed`
 
 ### Requirement: 記住合併目標
 每個專案的合併目標 SHALL 為使用者最近一次在合併的彈窗選的分支，並各自記住，重開 App 後仍保留。使用者按下彈窗裡的 `Merge` 或 `Copy` 時 SHALL 記住當下的選擇；按 `Cancel` 或關閉彈窗 MUST NOT 記住。無法保留時 SHALL 只在這次執行期間有效。移除專案時 SHALL 一起清掉。
@@ -121,7 +149,7 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 - **THEN** 合併目標變成 `main`
 
 ### Requirement: 合併的彈窗
-每次按下 Merge SHALL 先重新讀取狀態再打開彈窗，MUST NOT 直接合併。彈窗 SHALL 有合併目標的選單，列出目前分支以外的所有本地分支；以及是否在合併後刪除目前分支的勾選框。選單 SHALL 預設為記住的合併目標；它就是目前分支時改用遠端的預設分支之中不是目前分支的第一條，再沒有就 SHALL 留空，選單顯示 `Choose a branch`，選了之後才能合併。打開期間重新讀取時 SHALL 保留使用者選的目標；選好的分支被刪掉時 SHALL 變回留空，MUST NOT 自動換成別條。勾選框在沒推過的分支 SHALL 預設勾選，推過的分支 SHALL 預設不勾選。選了目標而且有檔案還沒 commit 時 SHALL 寫明這些檔案不包含在內。重新讀取期間按下的那顆按鈕 SHALL 顯示進行中；從「⋯」按下時顯示在「⋯」上。讀完發現已經不能合併時 MUST NOT 打開彈窗，直接顯示最新的狀態。
+每次按下 Merge SHALL 先重新讀取狀態再打開彈窗，MUST NOT 直接合併。彈窗 SHALL 有合併目標的選單，列出目前分支以外的所有本地分支；以及是否在合併後刪除目前分支的勾選框。選單 SHALL 預設為記住的合併目標；它就是目前分支時改用遠端的預設分支之中不是目前分支的第一條，再沒有就 SHALL 留空，選單顯示 `Choose a branch`，選了之後才能合併。打開期間重新讀取時 SHALL 保留使用者選的目標；選好的分支被刪掉時 SHALL 變回留空，MUST NOT 自動換成別條。勾選框在沒推過的分支 SHALL 預設勾選，推過的分支 SHALL 預設不勾選。選了目標而且有檔案還沒 commit 時 SHALL 寫明這些檔案不包含在內。重新讀取期間 `Merge` SHALL 顯示進行中，`Push` 仍能按；這時按下 `Push` SHALL 直接推送。讀完時推送還在進行的話，合併的彈窗 MUST NOT 打開；推送已經結束的話照常打開。讀完發現已經不能合併時 MUST NOT 打開彈窗，直接顯示最新的狀態。
 
 #### Scenario: 打開彈窗
 - **WHEN** 合併目標為 `dev`，使用者在沒推過的 `feat/x` 按下 `Merge`
@@ -132,7 +160,7 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 - **THEN** 目標是空的，彈窗的 Merge 不能按；選了一條分支後才能按
 
 #### Scenario: 推過的分支
-- **WHEN** 使用者在推過的 `develop` 從「⋯」按下 `Merge`
+- **WHEN** 使用者在推過的 `develop` 按下 `Merge`
 - **THEN** 彈窗打開，`Delete develop afterwards` 沒有勾選
 
 #### Scenario: 有檔案沒 commit
@@ -147,6 +175,10 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 - **WHEN** 使用者把目標換成已經包含這條分支所有 commit 的分支
 - **THEN** 彈窗寫 `<目標> already has everything on this branch.`，沒有 Merge，只能關閉
 
+#### Scenario: 讀取期間改按 Push
+- **WHEN** 使用者按下 `Merge`，還在重新讀取時又按下 `Push`，讀完時推送還沒結束
+- **THEN** 目前分支推送到遠端，合併的彈窗不打開
+
 ### Requirement: 執行合併
 目標分支沒有目前分支缺少的 commit 時，合併 SHALL 讓目標直接移到目前分支的 commit，再切換到目標，MUST NOT 產生合併紀錄，MUST NOT 改動工作區的任何檔案。
 
@@ -154,11 +186,11 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 
 兩種情況下，未 commit 與已暫存的修改都 SHALL 原樣保留；不在 git 裡的檔案，包含被 `.gitignore` 忽略的，MUST NOT 被覆蓋或刪除。唯一的例外是使用者刪掉檔案但還沒暫存這次刪除、而目標的新 commit 改過同一個檔案：這時照 git 的行為，檔案會以目標的內容重新出現。無法切換到目標時，目標 SHALL 恢復到合併前的位置。
 
-切換完成但目標帶進來的檔案跟目標的內容不同時（寫不進去、子模組停在舊版本、`post-checkout` 程式改過），SHALL 視為合併成功，並說明有幾個檔案不同，MUST NOT 刪除分支，主要按鈕照常。沒辦法確認檔案時 MUST NOT 刪除分支。切換途中失敗而資料夾裡已經有檔案換成目標的內容時，說明 SHALL 寫明，並提醒先檢查再 commit。兩種情況的 `Show details` 都 SHALL 列出這些檔案。每一步超過 60 秒 SHALL 視為失敗；桌面版另外最多等 5 秒讓 git 收尾。完成後 Git 區 SHALL 顯示目標分支。
+切換完成但目標帶進來的檔案跟目標的內容不同時（寫不進去、子模組停在舊版本、`post-checkout` 程式改過），SHALL 視為合併成功，並說明有幾個檔案不同，MUST NOT 刪除分支，按鈕照常。沒辦法確認檔案時 MUST NOT 刪除分支。切換途中失敗而資料夾裡已經有檔案換成目標的內容時，說明 SHALL 寫明，並提醒先檢查再 commit。兩種情況的 `Show details` 都 SHALL 列出這些檔案。每一步超過 60 秒 SHALL 視為失敗；桌面版另外最多等 5 秒讓 git 收尾。完成後 Git 區 SHALL 顯示目標分支。
 
 #### Scenario: 合併後推送
 - **WHEN** 使用者確認把 `feat/x` 合併進 `dev` 並刪除分支
-- **THEN** 目前分支變成 `dev`，內容與 `feat/x` 相同，`feat/x` 已刪除，主要按鈕變成 `Push`
+- **THEN** 目前分支變成 `dev`，內容與 `feat/x` 相同，`feat/x` 已刪除，有 `Push`
 
 #### Scenario: 兩邊都有新 commit
 - **WHEN** `feat/x` 有 `dev` 沒有的 2 個 commit，`dev` 有 `feat/x` 沒有的 1 個 commit，兩邊改的檔案不同，使用者確認合併
@@ -178,7 +210,7 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 
 #### Scenario: 有檔案沒更新
 - **WHEN** 合併切換到 `dev` 時，`dev` 帶進來的 1 個檔案因為資料夾唯讀而寫不進去
-- **THEN** 目前分支為 `dev`，`feat/x` 仍在，訊息為 `Some files differ` 與 `feat/x is merged into dev, but 1 file here differs from dev. Check it before you commit.`，主要按鈕為 `Push`
+- **THEN** 目前分支為 `dev`，`feat/x` 仍在，訊息為 `Some files differ` 與 `feat/x is merged into dev, but 1 file here differs from dev. Check it before you commit.`，有 `Push`
 
 #### Scenario: 換到一半失敗
 - **WHEN** 切換到 `dev` 途中失敗，資料夾裡已經有 2 個檔案換成 `dev` 的內容
@@ -217,11 +249,11 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 - **THEN** Git 區寫 `dev was moved to <短編號> and could not be moved back.`
 
 ### Requirement: 合併後刪除分支
-使用者勾選刪除時，系統 SHALL 在合併成功後刪除本地的那條分支，且 MUST 先確認它的 commit 都已在目標裡。刪除失敗 MUST NOT 影響合併的結果：Git 區 SHALL 顯示目標分支與下一步，並說明只有刪除沒有完成。
+使用者勾選刪除時，系統 SHALL 在合併成功後刪除本地的那條分支，且 MUST 先確認它的 commit 都已在目標裡。刪除失敗 MUST NOT 影響合併的結果：Git 區 SHALL 顯示目標分支與它做得了的按鈕，並說明只有刪除沒有完成。
 
 #### Scenario: 刪除失敗
 - **WHEN** 合併成功而刪除 `feat/x` 失敗
-- **THEN** Git 區顯示 `dev`，主要按鈕為 `Push`，並說明 `feat/x` 已經合併、只是還沒刪掉
+- **THEN** Git 區顯示 `dev`，有 `Push`，並說明 `feat/x` 已經合併、只是還沒刪掉
 
 #### Scenario: 不刪除
 - **WHEN** 使用者取消勾選後合併
@@ -277,7 +309,7 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 
 #### Scenario: 對應到別條分支的遠端
 - **WHEN** `feat/x` 從 `origin/dev` 開出來，git 因此把它對應到 `origin/dev`，本地也有對應到 `origin/dev` 的 `dev`
-- **THEN** `feat/x` 視為沒推過，主要按鈕為 `Merge`；「⋯」裡的 `Push` 推到 `origin/feat/x`，MUST NOT 推到 `origin/dev`
+- **THEN** `feat/x` 視為沒推過，`Push` 推到 `origin/feat/x`，MUST NOT 推到 `origin/dev`
 
 #### Scenario: 遠端有新的 commit
 - **WHEN** 遠端已有別人推的 commit，使用者按下 Push
@@ -285,7 +317,7 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 
 #### Scenario: 推過但沒有設定對應
 - **WHEN** 使用者在終端機執行 `git push origin feat/x`，沒有加 `-u`
-- **THEN** `feat/x` 視為推過；有新 commit 時主要按鈕為 `Push`，推送後記住對應
+- **THEN** `feat/x` 視為推過；有新 commit 時有 `Push`，推送後記住對應
 
 #### Scenario: 本地的主線沒有設定對應
 - **WHEN** `feat/x` 對應到 `origin/dev`，本地有 `dev` 但它沒有設定對應
@@ -293,18 +325,22 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 
 #### Scenario: 本地沒有那條主線
 - **WHEN** `feat/x` 從 `origin/dev` 開出來，本地沒有 `dev`
-- **THEN** `feat/x` 視為推過，主要按鈕為 `Push`，狀態與按鈕的說明都寫出會推到 `origin/dev`
+- **THEN** `feat/x` 視為推過；有新 commit 時有 `Push`，狀態多一行 `Pushes to origin/dev`，按鈕的說明也寫出會推到 `origin/dev`
 
 ### Requirement: 合併或 rebase 做到一半
-合併、rebase、cherry-pick、revert 做到一半，或有檔案的衝突還沒解時，Git 區的主要按鈕 SHALL 為 `Copy`，MUST NOT 出現 Merge、Push 或「⋯」。狀態 SHALL 寫出哪一種動作在進行與有幾個檔案衝突。複製的文字 SHALL 列出衝突的檔案，並要求先說明再動手、不要推送。
+合併、rebase、cherry-pick、revert 做到一半，或有檔案的衝突還沒解時，Git 區 SHALL 只有一顆按鈕 `Copy`，MUST NOT 出現 Merge 或 Push；App 自己的合併或推送還在進行時例外，見「動作進行中」。狀態 SHALL 寫出哪一種動作在進行與有幾個檔案衝突，各自一行。複製的文字 SHALL 列出衝突的檔案，並要求先說明再動手、不要推送。視窗寬 1180px 以下時這顆 `Copy` 也 SHALL 只有文字，複製成功時只有文字變成 `Copied`，沒有打勾。
 
 #### Scenario: 合併有衝突
 - **WHEN** 使用者在終端機合併，有 2 個檔案衝突
-- **THEN** 狀態為 `Merge in progress  ·  2 files with conflicts`，主要按鈕為 `Copy`
+- **THEN** 狀態為 `Merge in progress` 與 `2 files with conflicts` 兩行，只有 `Copy`
+
+#### Scenario: 視窗窄時複製
+- **WHEN** 視窗寬 900px，合併有衝突，使用者按下 `Copy`
+- **THEN** 按鈕沒有圖示，文字變成 `Copied`
 
 #### Scenario: 衝突解完還沒結束
 - **WHEN** rebase 做到一半，衝突都解完了
-- **THEN** 狀態為 `Rebase in progress  ·  No conflicts left`，主要按鈕仍為 `Copy`
+- **THEN** 狀態為 `Rebase in progress` 與 `No conflicts left` 兩行，仍然只有 `Copy`
 
 #### Scenario: 彈窗開著時發生
 - **WHEN** 合併的彈窗開著，外部工具開始了一次有衝突的合併，使用者切回視窗
@@ -312,11 +348,11 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 
 #### Scenario: 連續好幾個 commit
 - **WHEN** 一次 cherry-pick 2 個 commit，第一個的衝突用 `git commit` 結束
-- **THEN** 狀態仍為 `Cherry-pick in progress  ·  No conflicts left`，主要按鈕為 `Copy`
+- **THEN** 狀態仍為 `Cherry-pick in progress` 與 `No conflicts left` 兩行，只有 `Copy`
 
 #### Scenario: 沒有動作在進行的衝突
 - **WHEN** 取回 stash 後有 1 個檔案衝突
-- **THEN** 狀態為 `1 file with conflicts`，主要按鈕為 `Copy`
+- **THEN** 狀態為 `1 file with conflicts`，只有 `Copy`
 
 #### Scenario: rebase 途中的分支名稱
 - **WHEN** `feat/x` 的 rebase 做到一半
@@ -331,11 +367,11 @@ Merge 與 Push 不是主要按鈕時 SHALL 收進「⋯」：有另一條本地�
 - **THEN** 不視為做到一半，按鈕照常
 
 ### Requirement: 沒有分支或讀不到 git
-下列情況 Git 區 SHALL 以一行文字說明，MUST NOT 出現主要按鈕與「⋯」：不在任何分支上（`Not on a branch`）、還沒有任何 commit（`No commits yet`）、不是 git repo（`Not a git repository.`）、沒有安裝 git（`Git is not installed.`）、讀取失敗（`Could not read git.`，附 `Show details`）。讀取失敗 MUST NOT 影響 Changes 頁的其他部分。`No commits yet` 後面不接未 commit 的檔案數。讀取超過 15 秒，或 git 因為資料夾擁有者不符等原因拒絕讀取時，SHALL 視為讀取失敗，`Show details` 的彈窗附 `Copy`。第一次讀取期間 SHALL 顯示 `Loading…`。macOS 尚未安裝開發工具時，MUST NOT 因讀取而跳出系統的安裝視窗。
+下列情況 Git 區 SHALL 以一行文字說明，MUST NOT 出現 Merge 或 Push：不在任何分支上（`Not on a branch`）、還沒有任何 commit（`No commits yet`）、不是 git repo（`Not a git repository.`）、沒有安裝 git（`Git is not installed.`）、讀取失敗（`Could not read git.`，附 `Show details`）。讀取失敗 MUST NOT 影響 Changes 頁的其他部分。`No commits yet` 之外不寫未 commit 的檔案數；`Not on a branch` 下面 SHALL 另起一行寫。讀取超過 15 秒，或 git 因為資料夾擁有者不符等原因拒絕讀取時，SHALL 視為讀取失敗，`Show details` 的彈窗附 `Copy`。第一次讀取期間 SHALL 顯示 `Loading…`。macOS 尚未安裝開發工具時，MUST NOT 因讀取而跳出系統的安裝視窗。
 
 #### Scenario: 不在分支上
 - **WHEN** 使用者簽出了一個 commit，另有 1 個檔案沒 commit
-- **THEN** 顯示該 commit 的短編號、`Not on a branch  ·  1 uncommitted file`，沒有主要按鈕
+- **THEN** 顯示該 commit 的短編號、`Not on a branch` 與 `1 uncommitted` 兩行，沒有 Merge 或 Push
 
 #### Scenario: 不是 git repo
 - **WHEN** 專案沒有 git，使用者看著一筆進行中的 change
@@ -346,14 +382,14 @@ Git 區 SHALL 在啟動、切換專案、切回 App 視窗、openspec 檔案有�
 
 #### Scenario: 在別處 commit
 - **WHEN** 使用者在終端機完成 commit，再切回 specrun
-- **THEN** 短暫延遲後未 commit 的檔案數更新，出現 `Merge`
+- **THEN** 短暫延遲後未 commit 的檔案數減少，`committed` 的數字增加
 
 #### Scenario: 停在 specrun 時封存
 - **WHEN** specrun 在前景，Claude Code 在旁邊的視窗封存並 commit
 - **THEN** Git 區隨 openspec 檔案的變動更新
 
 ### Requirement: 動作進行中
-合併或推送進行中，主要按鈕 SHALL 變成轉動的圖示與 `Merging…` 或 `Pushing…`，同一個專案的 Git 區 MUST NOT 能再按任何動作。使用者 SHALL 仍能操作 App 的其他部分，包含切換專案；切走之後動作 SHALL 繼續，結果記在原本的專案。
+合併或推送進行中，執行中的那顆按鈕 SHALL 變成轉動的圖示與 `Merging…` 或 `Pushing…`，視窗窄時也有圖示。另一顆 SHALL 留在原位但不能按，同一個專案的 Git 區 MUST NOT 能再按任何會改動 git 的動作。兩顆的顏色都 SHALL 變淡。出現哪些按鈕 SHALL 以按下當時為準，直到動作結束；期間讀到合併做到一半或有衝突時，狀態照實寫，`Copy` 等動作結束才出現。`History` SHALL 仍能按。使用者 SHALL 仍能操作 App 的其他部分，包含切換專案；切走之後動作 SHALL 繼續，結果記在原本的專案。
 
 #### Scenario: 推送途中切換專案
 - **WHEN** 使用者在 `ds` 按下 Push 後立刻切到 `ui`
@@ -363,8 +399,16 @@ Git 區 SHALL 在啟動、切換專案、切回 App 視窗、openspec 檔案有�
 - **WHEN** 使用者快速按兩下 Push
 - **THEN** 只推送一次
 
+#### Scenario: 另一顆按鈕
+- **WHEN** Git 區有 `Merge` 與 `Push`，使用者按下 `Push`
+- **THEN** `Push` 變成 `Pushing…`，`Merge` 留在原位、按了沒有反應，兩顆的顏色都變淡；完成後照最新的狀態顯示
+
+#### Scenario: 合併途中讀到做到一半的狀態
+- **WHEN** 使用者確認合併之前 Git 區已經開始重新讀取，合併進行中才讀完，結果是 `Merge in progress`
+- **THEN** `Merging…` 仍在原位，沒有 `Copy`；動作結束後仍然做到一半時才換成 `Copy`
+
 ### Requirement: 失敗的訊息寫在 Git 區
-合併或推送失敗時，Git 區 SHALL 顯示失敗的動作、一句原因、`Show details` 與關閉鈕，MUST NOT 使用提示（toast）。`Show details` SHALL 以彈窗顯示 git 的完整輸出。訊息 SHALL 留到使用者關閉、同一個動作成功，或目前分支、commit、領先或落後遠端的數字已經改變。再試一次進行中時 SHALL 先收起訊息，再次失敗才出現。重新讀取失敗時 SHALL 保留訊息。移除專案時 SHALL 一起清掉。成功 MUST NOT 顯示訊息。
+合併或推送失敗時，Git 區 SHALL 顯示失敗的動作、一句原因、`Show details`、`Copy` 與關閉鈕，MUST NOT 使用提示（toast）。`Show details` SHALL 以彈窗顯示 git 的完整輸出。訊息 SHALL 留到使用者關閉、同一個動作成功，或目前分支、commit、領先或落後遠端的數字已經改變。再試一次進行中時 SHALL 先收起訊息，再次失敗才出現。重新讀取失敗時 SHALL 保留訊息。移除專案時 SHALL 一起清掉。成功 MUST NOT 顯示訊息。
 
 #### Scenario: 推送被拒
 - **WHEN** 遠端有新的 commit 而推送失敗
@@ -380,7 +424,7 @@ Git 區 SHALL 在啟動、切換專案、切回 App 視窗、openspec 檔案有�
 
 #### Scenario: 只有刪除分支失敗
 - **WHEN** 合併成功而刪除分支失敗
-- **THEN** 訊息為 `Branch not deleted`，主要按鈕仍為 `Push`
+- **THEN** 訊息為 `Branch not deleted`，`Push` 照常可以按
 
 #### Scenario: pre-push 程式擋下推送
 - **WHEN** 專案的 `pre-push` 程式印出 `Test timed out in 5000ms.` 後失敗
@@ -391,14 +435,14 @@ Git 區 SHALL 在啟動、切換專案、切回 App 視窗、openspec 檔案有�
 - **THEN** 失敗的訊息消失，狀態顯示最新的數字
 
 ### Requirement: 失敗後的下一步
-合併或推送失敗時，主要按鈕 SHALL 換成 `Copy`，再試一次的動作 SHALL 收進「⋯」，寫成 `Merge again` 或 `Push again`；其他可以做的動作一起收在裡面，包含原本是主要按鈕的 `Push`。按鈕與複製的文字 MUST NOT 指定要貼給哪一個工具。複製的文字 SHALL 為英文，包含專案路徑、分支、失敗的動作、git 的完整輸出，以及先說明原因、等確認再動手的要求。複製成功 SHALL 在按鈕上顯示打勾與 `Copied`；複製失敗 MUST NOT 顯示成功。系統 MUST NOT 自行把內容傳到任何地方。遠端網址裡的帳號密碼 MUST NOT 出現在畫面或複製的文字裡。
+失敗的訊息裡 SHALL 有 `Copy`，放在 `Show details` 旁邊；`Merge` 與 `Push` SHALL 照目前的狀態顯示，不因為失敗而換掉，再試一次就是再按同一顆。`Copy` 與複製的文字 MUST NOT 指定要貼給哪一個工具。複製的文字 SHALL 為英文，包含專案路徑、分支、失敗的動作、git 的完整輸出，以及先說明原因、等確認再動手的要求。因為遠端有新 commit 而推送失敗時，複製的文字 SHALL 改為寫明兩邊各有對方沒有的 commit，並要求先 fetch 那個遠端，再把遠端的那條分支合併進目前分支，有衝突先給使用者看，不推送。`Show details` 的彈窗裡的 `Copy` SHALL 複製同一段文字。失敗的訊息還在、專案又合併做到一半或有衝突時，兩個 `Copy` SHALL 都在：訊息裡的複製那次失敗，按鈕複製目前的衝突。訊息裡與彈窗裡的 `Copy` 複製成功 SHALL 在原位顯示打勾與 `Copied`；複製失敗 MUST NOT 顯示成功。系統 MUST NOT 自行把內容傳到任何地方。遠端網址裡的帳號密碼 MUST NOT 出現在畫面或複製的文字裡。
 
 #### Scenario: 複製
-- **WHEN** 推送失敗後使用者按下 `Copy`
-- **THEN** 剪貼簿內有專案路徑、`dev`、git 的完整輸出與先說明再等確認的要求，按鈕顯示 `Copied`
+- **WHEN** 因為連不到遠端而推送失敗，使用者按下訊息裡的 `Copy`
+- **THEN** 剪貼簿內有專案路徑、`dev`、git 的完整輸出與先說明再等確認的要求，`Copy` 變成 `Copied`
 
 #### Scenario: 再試一次
-- **WHEN** 網路恢復後，使用者從「⋯」按下 `Push again`
+- **WHEN** 網路恢復後，使用者再按一次 `Push`
 - **THEN** 重新推送，成功後失敗的訊息消失
 
 #### Scenario: 網址帶有密碼
@@ -412,6 +456,14 @@ Git 區 SHALL 在啟動、切換專案、切回 App 視窗、openspec 檔案有�
 #### Scenario: 經過代理伺服器
 - **WHEN** 推送經過代理伺服器而連不上
 - **THEN** 代理伺服器的位址也會被遮住
+
+#### Scenario: 遠端有新的 commit
+- **WHEN** `dev` 有 2 個 commit 還沒推，`origin/dev` 有 4 個本地沒有的，使用者按下 `Push` 被拒，再按 `Copy`
+- **THEN** 剪貼簿的文字寫明 `dev` 與 `origin/dev` 各有對方沒有的 commit，要求先 fetch `origin` 再合併，不推送；`Merge` 與 `Push` 仍在原位
+
+#### Scenario: 失敗的訊息還在時發生衝突
+- **WHEN** 推送失敗的訊息還在，Git 區讀到專案有 1 個檔案衝突
+- **THEN** 訊息裡的 `Copy` 複製推送失敗的內容，下面亮底的 `Copy` 複製衝突的內容
 
 ### Requirement: 看不到 Git 區時的失敗記號
 非目前專案有還沒關閉的 Git 失敗時，側欄那個專案的右側 SHALL 有紅色的警示圖示，滑鼠停留時說明是哪一種失敗。目前專案有失敗而右欄收起時，右欄的開關 SHALL 有紅點，按鈕的說明 SHALL 寫出失敗。只有刪除分支失敗也 SHALL 有記號，說明為 `Branch not deleted`。開關的說明 SHALL 寫成 `Show details (Push failed)` 的形式。失敗的訊息消失後記號 SHALL 一起消失，再試一次進行中時也先收起。重開 App 後 MUST NOT 保留失敗與記號。

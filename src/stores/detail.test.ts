@@ -1004,6 +1004,8 @@ describe('detail store：還沒推的封存', () => {
       head: 'abc',
       branches: [],
       remotes: ['origin'],
+      conflicts: [],
+      operation: null,
       openArchives: world.archives.filter(each => each.stage).map(each => ({ dir: DIR(each.name), stage: each.stage })),
       archiveDirs: world.archives.map(each => DIR(each.name)),
     },

@@ -333,7 +333,7 @@ describe('merge', () => {
 })
 
 describe('pushed without an upstream', () => {
-  const view = async () => describeGitPanel({ kind: 'ready', state: await state() }, null)
+  const view = async () => describeGitPanel({ kind: 'ready', state: await state() })
   const remoteHead = (path: string, ref: string) => execFileSync('git', ['rev-parse', ref], { cwd: path, env, encoding: 'utf8' }).trim()
 
   beforeEach(() => {
@@ -345,24 +345,25 @@ describe('pushed without an upstream', () => {
     const origin = addRemote('origin')
     git('push', '-q', 'origin', 'feat/x')
 
-    expect(await view()).toMatchObject({ statusLine: 'Everything is committed and pushed', primary: null })
+    expect(await view()).toMatchObject({ statusLines: ['Everything is committed and pushed'], actions: ['merge'] })
 
     commit('two')
-    expect(await view()).toMatchObject({ statusLine: '1 commit to push', primary: { kind: 'push', destination: { remote: 'origin', branch: 'feat/x', setUpstream: true } } })
+    expect(await view()).toMatchObject({ statusLines: ['1 committed'], actions: ['merge', 'push'] })
+    expect(pushDestination(await state())).toEqual({ remote: 'origin', branch: 'feat/x', setUpstream: true })
 
     expect(await push()).toEqual({ ok: true })
     expect(remoteHead(origin, 'feat/x')).toBe(git('rev-parse', 'feat/x'))
     expect(git('rev-parse', '--abbrev-ref', 'feat/x@{upstream}')).toBe('origin/feat/x')
   })
 
-  it('offers Copy when both sides have new commits', async () => {
+  it('still offers Push when both sides have new commits', async () => {
     addRemote('origin')
     commit('theirs')
     git('push', '-q', 'origin', 'feat/x')
     git('reset', '-q', '--hard', 'HEAD~1')
     commit('ours')
 
-    expect(await view()).toMatchObject({ primary: { kind: 'copy', about: 'diverged' } })
+    expect(await view()).toMatchObject({ statusLines: ['1 committed', '1 new commit on origin/feat/x'], actions: ['merge', 'push'] })
   })
 
   it('counts as pushed when the upstream is gone but another remote has the branch', async () => {
@@ -374,7 +375,8 @@ describe('pushed without an upstream', () => {
     commit('two')
 
     expect((await state()).branches.find(each => each.name === 'feat/x')!.upstream).toMatchObject({ remote: 'team', gone: true })
-    expect(await view()).toMatchObject({ primary: { kind: 'push', destination: { remote: 'origin', branch: 'feat/x', setUpstream: true } } })
+    expect(await view()).toMatchObject({ actions: ['merge', 'push'] })
+    expect(pushDestination(await state())).toEqual({ remote: 'origin', branch: 'feat/x', setUpstream: true })
   })
 
   it('takes origin first when several remotes have the branch', async () => {
@@ -394,7 +396,7 @@ describe('pushed without an upstream', () => {
 
 describe('feat/x mapped to origin/dev', () => {
   let origin: string
-  const view = async () => describeGitPanel({ kind: 'ready', state: await state() }, null)
+  const view = async () => describeGitPanel({ kind: 'ready', state: await state() })
   const remoteDev = () => execFileSync('git', ['rev-parse', 'dev'], { cwd: origin, env, encoding: 'utf8' }).trim()
 
   beforeEach(() => {
@@ -407,7 +409,7 @@ describe('feat/x mapped to origin/dev', () => {
   it('is not pushed when the local dev has no upstream', async () => {
     const before = remoteDev()
 
-    expect(await view()).toMatchObject({ primary: { kind: 'merge' }, menu: [{ action: 'push', again: false }] })
+    expect(await view()).toMatchObject({ actions: ['merge', 'push'] })
     const forced = await pushBranch(runner(), { branch: 'feat/x', destination: { remote: 'origin', branch: 'dev', setUpstream: false } })
 
     expect(forced.ok).toBe(false)
@@ -426,9 +428,9 @@ describe('feat/x mapped to origin/dev', () => {
     arrange()
 
     expect(await view()).toMatchObject({
-      statusLine: '1 commit to push to origin/dev',
-      primary: { kind: 'push', destination: { remote: 'origin', branch: 'dev', setUpstream: false } },
+      statusLines: ['1 committed', 'Pushes to origin/dev'],
     })
+    expect(pushDestination(await state())).toEqual({ remote: 'origin', branch: 'dev', setUpstream: false })
   })
 })
 
@@ -436,7 +438,7 @@ describe('several commits picked, the first conflict ended with git commit', () 
   it.each([
     ['cherry-pick', 'Cherry-pick'],
     ['revert', 'Revert'],
-  ])('still shows %s in progress, with no Merge, Push or More', async (operation, label) => {
+  ])('still shows %s in progress, with no Merge or Push', async (operation, label) => {
     addRemote('origin')
     commit('f', 'start')
     git('push', '-q', '-u', 'origin', 'dev')
@@ -461,13 +463,13 @@ describe('several commits picked, the first conflict ended with git commit', () 
 
     const now = await state()
 
-    expect(describeGitPanel({ kind: 'ready', state: now }, 'push')).toMatchObject({
-      statusLine: `${label} in progress  ·  No conflicts left`,
-      primary: { kind: 'copy', about: 'blocked' },
-      menu: [],
+    expect(describeGitPanel({ kind: 'ready', state: now })).toMatchObject({
+      statusLines: [`${label} in progress`, 'No conflicts left'],
+      actions: [],
+      blocked: true,
     })
     const before = snapshot()
-    expect(failure(await push()).reason).toContain(`${label} in progress`)
+    expect(failure(await push()).reason).toBe(`${label} in progress  ·  No conflicts left`)
     expect(failure(await mergeBranch(runner(), { branch: 'dev', head: now.head!, target: 'other', targetSha: 'x', deleteBranch: false })).reason).toContain(`${label} in progress`)
     expect(snapshot()).toEqual(before)
   })
@@ -523,7 +525,12 @@ describe('push', () => {
 
     const result = failure(await push())
 
-    expect(result).toMatchObject({ action: 'push', reason: 'The remote has new commits.' })
+    expect(result).toMatchObject({
+      action: 'push',
+      reason: 'The remote has new commits.',
+      cause: 'remote-ahead',
+      destination: { remote: 'origin', branch: 'dev', setUpstream: false },
+    })
     expect(result.output).toContain('fetch first')
     expect({ local: snapshot(), remote: remoteRefs() }).toEqual(before)
   })
@@ -535,6 +542,7 @@ describe('push', () => {
     const result = failure(await push())
 
     expect(result.reason).toBe('Could not reach origin.')
+    expect(result.cause).toBeUndefined()
     expect(JSON.stringify(result)).not.toContain('secret')
   })
 
@@ -558,6 +566,7 @@ describe('push', () => {
     const result = failure(await push())
 
     expect(result.output).toContain(line)
+    expect(result.cause).toBeUndefined()
     expect(result.reason).not.toMatch(/Could not (?:reach|sign in)/)
     expect(result.reason).not.toContain('did not finish')
   })
@@ -592,7 +601,10 @@ describe('push', () => {
   ])('explains %j', async (stderr, reason) => {
     const failing = runner(args => args[0] === 'push' ? { kind: 'exited', status: 128, stdout: '', stderr } : undefined)
 
-    expect(failure(await push(failing)).reason).toBe(reason)
+    const result = failure(await push(failing))
+
+    expect(result.reason).toBe(reason)
+    expect(result.cause).toBeUndefined()
   })
 
   it('gives up after five minutes', async () => {
@@ -626,7 +638,7 @@ describe('push', () => {
 })
 
 describe('read state', () => {
-  it('compares only the merge target, or every other branch on request', async () => {
+  it('compares every other branch only on request', async () => {
     git('branch', 'main')
     git('switch', '-q', '-c', 'feat/x')
     commit('one')
@@ -634,11 +646,10 @@ describe('read state', () => {
       const result = await readGitState(runner(), { compareAll, rememberedTarget })
       if (result.kind !== 'ready')
         throw new Error(result.kind)
-      expect(() => describeGitPanel(result, null)).not.toThrow()
       return result.state.branches.filter(each => each.comparison).map(each => each.name)
     }
 
-    expect(await compared('main')).toEqual(['main'])
+    expect(await compared('main')).toEqual([])
     expect(await compared('feat/x')).toEqual([])
     expect(await compared(null)).toEqual([])
     expect(await compared(null, true)).toEqual(['dev', 'main'])
@@ -707,11 +718,11 @@ describe('spec scenarios on a real repository', () => {
     commit('two')
 
     expect(await mergeBranch(runner(), await mergeRequest())).toEqual({ ok: true })
-    expect(describeGitPanel({ kind: 'ready', state: await state() }, null)).toMatchObject({ title: 'dev', statusLine: '2 commits to push', primary: { kind: 'push' } })
+    expect(describeGitPanel({ kind: 'ready', state: await state() })).toMatchObject({ title: 'dev', statusLines: ['2 committed'], actions: ['push'] })
 
     expect(await push()).toEqual({ ok: true })
     expect(remoteHead(origin, 'dev')).toBe(git('rev-parse', 'dev'))
-    expect(describeGitPanel({ kind: 'ready', state: await state() }, null)).toMatchObject({ statusLine: 'Everything is committed and pushed', primary: null })
+    expect(describeGitPanel({ kind: 'ready', state: await state() })).toMatchObject({ statusLines: ['Everything is committed and pushed'], actions: [] })
   })
 
   it('never pushes feat/x onto origin/dev when git mapped it there', async () => {
@@ -721,7 +732,7 @@ describe('spec scenarios on a real repository', () => {
     commit('one')
     const before = remoteHead(origin, 'dev')
 
-    expect(describeGitPanel({ kind: 'ready', state: await state() }, null).primary).toEqual({ kind: 'merge' })
+    expect(describeGitPanel({ kind: 'ready', state: await state() }).actions).toEqual(['merge', 'push'])
     const forced = await pushBranch(runner(), { branch: 'feat/x', destination: { remote: 'origin', branch: 'dev', setUpstream: false } })
 
     expect(forced.ok).toBe(false)
@@ -732,11 +743,11 @@ describe('spec scenarios on a real repository', () => {
     git('branch', '-m', 'dev', 'trunk')
     git('switch', '-q', '-c', 'feat/x')
     commit('one')
-    expect(describeGitPanel({ kind: 'ready', state: await state() }, null)).toMatchObject({ primary: { kind: 'merge' }, menu: [] })
+    expect(describeGitPanel({ kind: 'ready', state: await state() })).toMatchObject({ actions: ['merge'] })
 
     expect(await mergeBranch(runner(), await mergeRequest('trunk'))).toEqual({ ok: true })
 
-    expect(describeGitPanel({ kind: 'ready', state: await state('trunk') }, null)).toEqual({ title: 'trunk', statusLine: 'Everything is committed', primary: null, menu: [] })
+    expect(describeGitPanel({ kind: 'ready', state: await state('trunk') })).toEqual({ title: 'trunk', statusLines: ['Everything is committed'], actions: [], blocked: false })
   })
 
   it.each([
@@ -758,9 +769,10 @@ describe('spec scenarios on a real repository', () => {
 
     const now = await state()
     expect(now).toMatchObject({ operation, conflicts: ['檔 案'] })
-    expect(describeGitPanel({ kind: 'ready', state: now }, null)).toMatchObject({
-      statusLine: `${label} in progress  ·  1 file with conflicts`,
-      primary: { kind: 'copy', about: 'blocked' },
+    expect(describeGitPanel({ kind: 'ready', state: now })).toMatchObject({
+      statusLines: [`${label} in progress`, '1 file with conflicts'],
+      actions: [],
+      blocked: true,
     })
 
     const before = { local: snapshot(), remote: remoteHead(origin, 'dev') }
@@ -1254,5 +1266,154 @@ describe('merge when the target has commits of its own', () => {
 
       expect(git_.calls).toEqual([])
     })
+  })
+})
+
+describe('status lines, buttons and push failure on a real repository', () => {
+  const view = async () => describeGitPanel({ kind: 'ready', state: await state() })
+
+  function publish(): string {
+    const origin = addRemote('origin')
+    git('push', '-q', '-u', 'origin', 'dev')
+    return origin
+  }
+
+  function pushFromElsewhere(origin: string, branch: string, count: number) {
+    const clone = join(root, 'elsewhere')
+    execFileSync('git', ['clone', '-q', origin, clone, '-b', branch], { env, stdio: 'ignore' })
+    for (let i = 0; i < count; i++)
+      execFileSync('git', ['commit', '-q', '--allow-empty', '-m', `theirs ${i}`], { cwd: clone, env })
+    execFileSync('git', ['push', '-q'], { cwd: clone, env })
+  }
+
+  const remoteTip = (origin: string, ref: string) => execFileSync('git', ['rev-parse', ref], { cwd: origin, env, encoding: 'utf8' }).trim()
+
+  it('writes three lines, still offers Push, and reports a fetched rejection as remote-ahead', async () => {
+    const origin = publish()
+    git('branch', 'feat/x')
+    pushFromElsewhere(origin, 'dev', 4)
+    git('fetch', '-q')
+    commit('one')
+    commit('two')
+    for (const file of ['u1', 'u2', 'u3'])
+      writeFileSync(join(repo, file), 'x')
+
+    expect(await view()).toMatchObject({
+      statusLines: ['3 uncommitted', '2 committed', '4 new commits on origin/dev'],
+      actions: ['merge', 'push'],
+    })
+
+    const before = { local: snapshot(), remote: remoteTip(origin, 'dev') }
+    const result = failure(await push())
+
+    expect(result.output).toContain('non-fast-forward')
+    expect(result.cause).toBe('remote-ahead')
+    expect(result.destination).toEqual({ remote: 'origin', branch: 'dev', setUpstream: false })
+    expect({ local: snapshot(), remote: remoteTip(origin, 'dev') }).toEqual(before)
+  })
+
+  it('counts only the new commits of a never pushed branch cut from a pushed dev', async () => {
+    publish()
+    git('switch', '-q', '-c', 'feat/x')
+
+    expect(await view()).toMatchObject({ statusLines: ['Nothing to commit'], actions: ['merge', 'push'] })
+
+    writeFileSync(join(repo, 'draft'), 'x')
+    expect((await view()).statusLines).toEqual(['1 uncommitted'])
+
+    rmSync(join(repo, 'draft'))
+    commit('one')
+    commit('two')
+    expect(await view()).toMatchObject({ statusLines: ['2 committed'], actions: ['merge', 'push'] })
+  })
+
+  it('offers only Push on the only branch, and no button once there is no remote either', async () => {
+    addRemote('origin')
+
+    expect((await view()).actions).toEqual(['push'])
+
+    git('remote', 'remove', 'origin')
+    expect(await view()).toMatchObject({ statusLines: ['Everything is committed'], actions: [] })
+  })
+
+  it('counts by remote branches when git mapped the branch to the mainline or the remote branch is gone', async () => {
+    publish()
+    git('switch', '-q', '-c', 'feat/x', '--track', 'origin/dev')
+    git('branch', '--unset-upstream', 'dev')
+    commit('one')
+    expect((await view()).statusLines).toEqual(['1 committed'])
+
+    git('push', '-q', '-u', 'origin', 'feat/x')
+    git('push', '-q', 'origin', ':feat/x')
+    commit('two')
+    expect((await view()).statusLines).toEqual(['2 committed'])
+  })
+
+  it('records a destination with a different name when that push is rejected', async () => {
+    const origin = publish()
+    git('switch', '-q', '-c', 'feat/x', '--track', 'origin/dev')
+    git('branch', '-q', '-D', 'dev')
+    commit('one')
+    pushFromElsewhere(origin, 'dev', 1)
+
+    const result = failure(await push())
+
+    expect(result.cause).toBe('remote-ahead')
+    expect(result.destination).toEqual({ remote: 'origin', branch: 'dev', setUpstream: false })
+  })
+
+  it('records the same-named destination when a first push is rejected', async () => {
+    const origin = publish()
+    git('push', '-q', 'origin', 'dev:feat/x')
+    pushFromElsewhere(origin, 'feat/x', 1)
+    git('update-ref', '-d', 'refs/remotes/origin/feat/x')
+    git('switch', '-q', '-c', 'feat/x')
+    commit('one')
+
+    const result = failure(await push())
+
+    expect(result.cause).toBe('remote-ahead')
+    expect(result.destination).toEqual({ remote: 'origin', branch: 'feat/x', setUpstream: true })
+  })
+
+  it('does not call a rejection by the server\'s own hook remote-ahead', async () => {
+    const origin = publish()
+    hook('pre-receive', 'echo "protected branch" >&2; exit 1', origin)
+    commit('one')
+
+    const result = failure(await push())
+
+    expect(result.output).toContain('pre-receive hook declined')
+    expect(result.cause).toBeUndefined()
+  })
+
+  it('keeps the buttons during a bisect', async () => {
+    git('branch', 'other')
+    commit('one')
+    git('bisect', 'start')
+
+    expect(await view()).toMatchObject({ title: 'dev', actions: ['merge'], blocked: false })
+  })
+
+  it('calls an unfinished git am a rebase', async () => {
+    commit('f', 'start')
+    git('switch', '-q', '-c', 'patch')
+    commit('f', 'theirs')
+    const patch = join(root, 'f.patch')
+    writeFileSync(patch, `${git('format-patch', '-1', '--stdout')}\n`)
+    git('switch', '-q', 'dev')
+    commit('f', 'ours')
+    expect(() => git('am', patch)).toThrow()
+
+    expect(await view()).toMatchObject({ statusLines: ['Rebase in progress', 'No conflicts left'], actions: [], blocked: true })
+  })
+
+  it('counts a staged rename with edits as two uncommitted files', async () => {
+    commit('a', Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n'))
+    git('mv', 'a', 'b')
+    writeFileSync(join(repo, 'b'), `${readFileSync(join(repo, 'b'), 'utf8')}more\n`)
+    git('add', '-A')
+
+    expect((await view()).statusLines).toEqual(['2 uncommitted'])
   })
 })

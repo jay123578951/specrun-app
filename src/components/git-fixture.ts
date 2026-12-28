@@ -22,6 +22,7 @@ export function ready(state: Partial<GitRepoState> = {}): GitStateResult {
       remoteDefaultBranches: [],
       mergeTarget: 'dev',
       uncommittedCount: 0,
+      unpushedCount: null,
       conflicts: [],
       operation: null,
       operationBranch: null,

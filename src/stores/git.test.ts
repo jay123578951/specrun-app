@@ -27,6 +27,7 @@ function ready(overrides: Partial<GitRepoState> = {}, ahead = 1): GitStateResult
       remoteDefaultBranches: [],
       mergeTarget: null,
       uncommittedCount: 0,
+      unpushedCount: null,
       conflicts: [],
       operation: null,
       operationBranch: null,
@@ -298,6 +299,16 @@ describe('git store：規格情境', () => {
     const git = await failedPush()
     git.dismiss('/a')
     expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('失敗原因種類與按下 Push 當時的目的地跟失敗一起記下', async () => {
+    const destination = { remote: 'origin', branch: 'dev', setUpstream: false }
+    gateway.pushBranch.mockResolvedValueOnce({ ok: false, failure: { action: 'push', reason: 'nope', output: 'out', cause: 'remote-ahead', destination } })
+    const git = useGitStore()
+    await git.refresh('/a')
+    gateway.getGitState.mockResolvedValue(ready({ branches: [{ name: 'dev', sha: 'a1', worktreePath: null, upstream: { remote: 'team', branch: 'dev', ahead: 1, behind: 0, gone: false } }] }))
+    await git.push('/a')
+    expect(git.failureOf('/a')).toMatchObject({ cause: 'remote-ahead', destination })
   })
 
   it('再試一次成功後訊息消失，即使讀到的狀態沒有變', async () => {

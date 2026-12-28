@@ -369,6 +369,66 @@ describe('archives that are not committed or pushed', () => {
   })
 })
 
+describe('commits of a never pushed branch', () => {
+  const unpushedCount = async () => (await state()).unpushedCount
+
+  it('counts only the commits that are on no remote branch', async () => {
+    start()
+    git('switch', '-q', '-c', 'feat/x')
+    expect(await unpushedCount()).toBe(0)
+
+    commit('one')
+    commit('two')
+
+    expect(await unpushedCount()).toBe(2)
+  })
+
+  it('does not count commits spread over two remote branches twice', async () => {
+    start()
+    for (const name of ['a', 'b']) {
+      git('switch', '-q', '-c', name, 'dev')
+      write(`${name}.txt`)
+      commit(name)
+      git('push', '-q', 'origin', name)
+    }
+    git('switch', '-q', '-c', 'feat/x', 'a')
+    git('merge', '-q', '--no-ff', '-m', 'merge', 'b')
+
+    expect(await unpushedCount()).toBe(1)
+  })
+
+  it('counts every commit when no remote branch is known', async () => {
+    start({ remote: false })
+    git('remote', 'add', 'origin', join(root, 'nowhere.git'))
+    commit('one')
+
+    expect(await unpushedCount()).toBe(2)
+  })
+
+  it('is null without a remote', async () => {
+    start({ remote: false })
+
+    expect(await unpushedCount()).toBeNull()
+  })
+
+  it('is null on a pushed branch', async () => {
+    start()
+    commit('one')
+
+    expect(await unpushedCount()).toBeNull()
+  })
+
+  it('is null off a branch and before the first commit', async () => {
+    git('remote', 'add', 'origin', join(root, 'nowhere.git'))
+    expect(await unpushedCount()).toBeNull()
+
+    commit('one')
+    git('checkout', '-q', '--detach')
+
+    expect(await unpushedCount()).toBeNull()
+  })
+})
+
 describe('when the archives cannot be read', () => {
   const failed: GitRunOutcome = { kind: 'exited', status: 128, stdout: '', stderr: 'fatal: nope' }
   const timedOut: GitRunOutcome = { kind: 'timed-out', stdout: '', stderr: '' }

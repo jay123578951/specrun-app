@@ -53,6 +53,7 @@ export interface GitRepoState {
   remoteDefaultBranches: string[]
   mergeTarget: string | null
   uncommittedCount: number
+  unpushedCount: number | null
   conflicts: string[]
   operation: GitOperation | null
   operationBranch: string | null
@@ -108,6 +109,8 @@ export interface GitFailure {
   action: GitFailedAction
   reason: string
   output: string
+  cause?: 'remote-ahead'
+  destination?: GitPushDestination
 }
 
 export type GitActionResult = { ok: true } | { ok: false, failure: GitFailure }

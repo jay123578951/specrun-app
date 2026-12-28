@@ -36,6 +36,8 @@ export const REMOTE_HEADS_ARGS = read('for-each-ref', '--format=%(refname)%00%(s
 // 改名的相似度不到 100% 時，git 要比對檔案內容，在 partial clone 會去遠端抓缺少的內容
 export const STATUS_ARGS = read('status', '--porcelain=v1', '-z', '-uall', '--find-renames=100%')
 
+export const UNPUSHED_COUNT_ARGS = read('rev-list', '--count', 'HEAD', '--not', '--remotes', '--')
+
 export const ARCHIVE_ROOT = 'openspec/changes/archive/'
 export const SHOW_PATHS_ARGS = read('rev-parse', '--show-toplevel', '--show-prefix')
 export const ARCHIVE_TREE_ARGS = read('ls-tree', '-d', '--name-only', '-z', 'HEAD', '--', ARCHIVE_ROOT)

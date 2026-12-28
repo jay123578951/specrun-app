@@ -2,7 +2,7 @@ import type { GitAction, GitActionResult, GitCommitResult, GitFailedAction, GitF
 import { defineStore } from 'pinia'
 import { markRaw, ref } from 'vue'
 import { gateway } from '../api'
-import { pushDestination, pushedUpstream } from '../api/git/rules'
+import { describeGitPanel, GIT_ACTIONS, pushDestination, pushedUpstream } from '../api/git/rules'
 
 export const FAILURE_TITLES: Record<GitFailedAction, string> = { 'merge': 'Merge failed', 'push': 'Push failed', 'delete-branch': 'Branch not deleted', 'update-files': 'Some files differ' }
 
@@ -17,6 +17,7 @@ export interface GitStoreFailure extends GitFailure {
 export interface ProjectGit {
   state: GitStateResult | null
   running: GitAction | null
+  runningActions?: GitAction[]
   failure: GitStoreFailure | null
 }
 
@@ -48,6 +49,7 @@ export const useGitStore = defineStore('git', () => {
 
   const stateOf = (path: string | null) => (path ? entries.value[path]?.state ?? null : null)
   const runningOf = (path: string | null) => (path ? entries.value[path]?.running ?? null : null)
+  const runningActionsOf = (path: string | null) => (runningOf(path) ? entries.value[path!]!.runningActions ?? null : null)
   const failureOf = (path: string | null) => (path ? entries.value[path]?.failure ?? null : null)
   const shownFailureOf = (path: string | null) => (runningOf(path) ? null : failureOf(path))
   const historyOf = (path: string | null) => (path ? histories.value[path] ?? null : null)
@@ -216,6 +218,8 @@ export const useGitStore = defineStore('git', () => {
     if (entry.running)
       return
 
+    const shown = entry.state ? describeGitPanel(entry.state).actions : []
+    entry.runningActions = GIT_ACTIONS.filter(each => each === action || shown.includes(each))
     entry.running = action
     control.acting = true
     const result = await call()
@@ -269,7 +273,7 @@ export const useGitStore = defineStore('git', () => {
     catch {}
   }
 
-  return { entries, stateOf, runningOf, failureOf, shownFailureOf, refresh, rememberTarget, compareAll, stopComparing, previewMerge, merge, push, dismiss, forget, historyOf, fetchedAtOf, openHistory, closeHistory, fetchRemotes, readCommit }
+  return { entries, stateOf, runningOf, runningActionsOf, failureOf, shownFailureOf, refresh, rememberTarget, compareAll, stopComparing, previewMerge, merge, push, dismiss, forget, historyOf, fetchedAtOf, openHistory, closeHistory, fetchRemotes, readCommit }
 })
 
 function targetKey(path: string): string {

@@ -153,7 +153,7 @@ describe('看不到 Git 區時的失敗記號', () => {
 
     let finish!: (value: unknown) => void
     gateway.pushBranch.mockReturnValue(new Promise(done => finish = done))
-    await wrapper.get('[data-test="primary"]').trigger('click')
+    await wrapper.get('[data-test="push"]').trigger('click')
     select('/q')
     await settle()
     finish({ ok: false, failure: { action: 'push', reason: 'The remote has new commits.', output: 'rejected' } })
@@ -564,7 +564,7 @@ describe('no active changes', () => {
     await useDetailStore().showArchived(useChangesStore().archived[0]!)
     await settle()
     const card = wrapper.get('aside [data-test="git-card"]').element
-    const push = wrapper.get('aside [data-test="primary"]')
+    const push = wrapper.get('aside [data-test="push"]')
     expect(push.text()).toBe('Push')
 
     await push.trigger('click')
@@ -618,8 +618,7 @@ describe('no active changes', () => {
     expect([useDetailStore().changeName, useDetailStore().source]).toEqual(['fix-login', 'active'])
     expect(scroller().scrollTop).toBe(0)
     expect(wrapper.get('aside [data-test="branch"]').text()).toBe('feat/add-report')
-    await wrapper.get('aside [aria-label="More"]').trigger('click')
-    const merge = wrapper.get('[data-test="menu-merge"]')
+    const merge = wrapper.get('aside [data-test="merge"]')
     expect(merge.text()).toBe('Merge')
     expect(merge.attributes('disabled')).toBeUndefined()
     expect(merge.attributes('aria-disabled')).toBeUndefined()
@@ -700,7 +699,7 @@ describe('no active changes', () => {
     const aside = wrapper.get('aside')
     expect(aside.findAll('h2').map(heading => heading.text())).toEqual(['proj'])
     expect(aside.find('dl').exists()).toBe(false)
-    expect(aside.get('[data-test="primary"]').text()).toBe('Merge')
+    expect(aside.get('[data-test="merge"]').text()).toBe('Merge')
 
     serve([active('next')])
     await useChangesStore().loadSilently()

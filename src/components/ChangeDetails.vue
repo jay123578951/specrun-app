@@ -225,7 +225,6 @@ watch([showsDone, () => current.value?.index], ([open]) => {
       v-if="projects.currentPath"
       :key="projects.currentPath"
       :path="projects.currentPath"
-      :below="Boolean(summary || detail.detail)"
     />
   </aside>
 </template>

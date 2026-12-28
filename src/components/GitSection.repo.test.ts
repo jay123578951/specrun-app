@@ -108,11 +108,12 @@ async function open() {
   return {
     wrapper,
     title: () => wrapper.get('[data-test="branch"]').text(),
-    status: () => wrapper.get('p[role="status"]').text(),
-    primary: () => wrapper.find('[data-test="primary"]'),
+    status: () => wrapper.findAll('[data-test="status"] p').map(line => line.text()),
+    buttons: () => wrapper.findAll('[data-test="actions"] button').map(button => button.text()),
+    pushTitle: () => wrapper.get('[data-test="push"]').attributes('title'),
     failure: () => wrapper.find('[data-test="failure"]'),
-    async press() {
-      await wrapper.get('[data-test="primary"]').trigger('click')
+    async press(action: 'merge' | 'push' | 'failure-copy') {
+      await wrapper.get(`[data-test="${action}"]`).trigger('click')
       await flushPromises()
     },
   }
@@ -128,20 +129,22 @@ async function confirmMerge({ keep = false } = {}) {
 describe('git 區接上真的 git', () => {
   it('合併後切到目標並刪除分支，接著推送，成功都不留訊息也不發提示', async () => {
     const view = await open()
-    expect(view.primary().text()).toBe('Merge')
+    expect(view.buttons()).toEqual(['Merge', 'Push'])
+    expect(view.status()).toEqual(['1 committed'])
 
-    await view.press()
+    await view.press('merge')
     await confirmMerge()
 
     expect(view.title()).toBe('dev')
-    expect(view.status()).toBe('1 commit to push')
-    expect(view.primary().text()).toBe('Push')
+    expect(view.status()).toEqual(['1 committed'])
+    expect(view.buttons()).toEqual(['Push'])
+    expect(document.activeElement).toBe(view.wrapper.element)
     expect(git('branch', '--format=%(refname:short)')).toBe('dev')
 
-    await view.press()
+    await view.press('push')
 
-    expect(view.status()).toBe('Everything is committed and pushed')
-    expect(view.primary().exists()).toBe(false)
+    expect(view.status()).toEqual(['Everything is committed and pushed'])
+    expect(view.buttons()).toEqual([])
     expect(view.failure().exists()).toBe(false)
     expect(useChangesStore().toasts).toEqual([])
   })
@@ -149,7 +152,7 @@ describe('git 區接上真的 git', () => {
   it('取消勾選就保留分支', async () => {
     const view = await open()
 
-    await view.press()
+    await view.press('merge')
     await confirmMerge({ keep: true })
 
     expect(view.title()).toBe('dev')
@@ -162,7 +165,7 @@ describe('git 區接上真的 git', () => {
     const before = { refs: git('for-each-ref'), head: git('symbolic-ref', 'HEAD'), mtime: statSync(join(repo, 'one')).mtimeMs }
     const view = await open()
 
-    await view.press()
+    await view.press('merge')
     await body().get('dialog [data-test="cancel"]').trigger('click')
 
     expect({ refs: git('for-each-ref'), head: git('symbolic-ref', 'HEAD'), mtime: statSync(join(repo, 'one')).mtimeMs }).toEqual(before)
@@ -171,11 +174,11 @@ describe('git 區接上真的 git', () => {
   })
 
   it.each([
-    ['目前分支', () => commit('two'), '2 commits not in dev'],
-    ['目標分支', () => git('update-ref', 'refs/heads/dev', git('commit-tree', 'dev^{tree}', '-p', 'dev', '-m', 'other')), '1 commit not in dev'],
+    ['目前分支', () => commit('two'), '2 committed'],
+    ['目標分支', () => git('update-ref', 'refs/heads/dev', git('commit-tree', 'dev^{tree}', '-p', 'dev', '-m', 'other')), '1 committed'],
   ])('確認前%s多了 commit：不合併，說明分支有變動並顯示最新狀態', async (_, change, status) => {
     const view = await open()
-    await view.press()
+    await view.press('merge')
     change()
     const refs = git('for-each-ref')
 
@@ -185,7 +188,7 @@ describe('git 區接上真的 git', () => {
     expect(git('symbolic-ref', 'HEAD')).toBe('refs/heads/feat/x')
     expect(view.failure().text()).toContain('Merge failed')
     expect(view.failure().text()).toContain('The branches changed.')
-    expect(view.status()).toBe(status)
+    expect(view.status()).toEqual([status])
   })
 
   it('目標在另一個資料夾打開：不合併並說明在哪裡', async () => {
@@ -193,24 +196,24 @@ describe('git 區接上真的 git', () => {
     const tip = git('rev-parse', 'dev')
     const view = await open()
 
-    await view.press()
+    await view.press('merge')
     await confirmMerge()
 
     expect(git('rev-parse', 'dev')).toBe(tip)
     expect(view.title()).toBe('feat/x')
     expect(view.failure().text()).toContain(`dev is open in another folder: ${join(root, 'other')}`)
-    expect(view.primary().text()).toBe('Copy')
+    expect(view.buttons()).toEqual(['Merge', 'Push'])
   })
 
   it('刪除分支失敗：顯示目標分支與 Push，說明只有刪除沒完成', async () => {
     failDelete = true
     const view = await open()
 
-    await view.press()
+    await view.press('merge')
     await confirmMerge()
 
     expect(view.title()).toBe('dev')
-    expect(view.primary().text()).toBe('Push')
+    expect(view.buttons()).toContain('Push')
     expect(view.failure().text()).toContain('Branch not deleted')
     expect(view.failure().text()).toContain('feat/x is merged into dev. Only deleting it failed.')
 
@@ -228,13 +231,16 @@ describe('git 區接上真的 git', () => {
     execFileSync('git', ['push', '-q'], { cwd: other, env })
     const view = await open()
 
-    await view.press()
+    await view.press('push')
 
     expect(view.failure().text()).toContain('Push failed')
     expect(view.failure().text()).toContain('The remote has new commits.')
     await view.wrapper.get('[data-test="details"]').trigger('click')
     expect(body().get('dialog pre').text()).toContain('fetch first')
     await body().get('dialog [data-test="close"]').trigger('click')
+    expect(view.buttons()).toContain('Push')
+    await view.press('failure-copy')
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Fetch origin first, then merge origin/dev into dev.'))
 
     git('pull', '-q', '--rebase')
     git('push', '-q')
@@ -242,7 +248,7 @@ describe('git 區接上真的 git', () => {
     await flushPromises()
 
     expect(view.failure().exists()).toBe(false)
-    expect(view.status()).toBe('Everything is committed and pushed')
+    expect(view.status()).toEqual(['Everything is committed and pushed'])
   })
 
   it('pre-push 印出帶密碼的網址：畫面與複製的文字都看不到密碼', async () => {
@@ -254,8 +260,8 @@ describe('git 區接上真的 git', () => {
     chmodSync(hook, 0o755)
     const view = await open()
 
-    await view.press()
-    await view.press()
+    await view.press('push')
+    await view.press('failure-copy')
     await view.wrapper.get('[data-test="details"]').trigger('click')
 
     expect(view.failure().text()).toContain('***@example.com')
@@ -268,10 +274,10 @@ describe('git 區接上真的 git', () => {
     git('branch', '-m', 'dev', 'trunk')
     git('branch', 'aaa', 'trunk')
     const view = await open()
-    expect(view.status()).toBe('Everything is committed')
-    expect(view.primary().text()).toBe('Merge')
+    expect(view.status()).toEqual(['Everything is committed'])
+    expect(view.buttons()).toEqual(['Merge'])
 
-    await view.press()
+    await view.press('merge')
     const select = body().get<HTMLSelectElement>('dialog select')
     expect(select.element.value).toBe('')
     expect(body().get<HTMLButtonElement>('dialog [data-test="confirm"]').element.disabled).toBe(true)
@@ -279,44 +285,43 @@ describe('git 區接上真的 git', () => {
     await confirmMerge()
 
     expect(view.title()).toBe('trunk')
-    expect(view.primary().exists()).toBe(false)
+    expect(view.buttons()).toEqual(['Merge'])
     expect(git('branch', '--format=%(refname:short)').split('\n')).toEqual(['aaa', 'trunk'])
 
     git('switch', '-q', '-c', 'feat/y')
     commit('two')
     await useGitStore().refresh(repo)
     await flushPromises()
-    expect(view.status()).toBe('1 commit not in trunk')
-    await view.press()
+    expect(view.status()).toEqual(['Everything is committed'])
+    await view.press('merge')
     expect(body().get<HTMLSelectElement>('dialog select').element.value).toBe('trunk')
   })
 
-  it('合併進還沒推過的 jay：接著的主要按鈕是 Push', async () => {
+  it('合併進還沒推過的 jay：接著有 Push', async () => {
     git('branch', 'jay', 'dev')
     const view = await open()
 
-    await view.press()
+    await view.press('merge')
     await body().get('dialog select').setValue('jay')
     await confirmMerge()
 
     expect(view.title()).toBe('jay')
-    expect(view.status()).toBe('Nothing to commit')
-    expect(view.primary().text()).toBe('Push')
-    expect(view.primary().attributes('title')).toBe('Push to origin/jay')
+    expect(view.status()).toEqual(['1 committed'])
+    expect(view.buttons()).toContain('Push')
+    expect(view.pushTitle()).toBe('Push to origin/jay')
   })
 
-  it('推過的分支從「⋯」合併：預設不刪，分支與遠端都留著', async () => {
+  it('推過的分支合併：預設不刪，分支與遠端都留著', async () => {
     git('push', '-q', '-u', 'origin', 'feat/x')
     const view = await open()
-    expect(view.primary().exists()).toBe(false)
+    expect(view.buttons()).toEqual(['Merge'])
 
-    await view.wrapper.get('[aria-label="More"]').trigger('click')
-    await view.wrapper.get('[data-test="menu-merge"]').trigger('click')
+    await view.press('merge')
     await vi.waitFor(() => expect(body().find('dialog').exists()).toBe(true))
     await confirmMerge()
 
     expect(view.title()).toBe('dev')
-    expect(view.status()).toBe('1 commit to push')
+    expect(view.status()).toEqual(['1 committed'])
     expect(git('for-each-ref', '--format=%(refname)')).toContain('refs/heads/feat/x')
   })
 
@@ -334,13 +339,13 @@ describe('git 區接上真的 git', () => {
     devMovesOn('other', 'other\n')
     const view = await open()
 
-    await view.press()
+    await view.press('merge')
     await vi.waitFor(() => expect(dialogNote()).toBe('No conflicts. This adds a merge commit to dev.'))
     await confirmMerge()
 
     expect(view.title()).toBe('dev')
     expect(git('log', '-1', '--format=%s')).toBe('Merge branch \'feat/x\' into dev')
-    expect(view.status()).toBe('3 commits to push')
+    expect(view.status()).toEqual(['3 committed'])
   })
 
   it('目標有新 commit、有衝突：列出檔案，取消後什麼都沒變', async () => {
@@ -348,7 +353,7 @@ describe('git 區接上真的 git', () => {
     const refs = git('for-each-ref')
     const view = await open()
 
-    await view.press()
+    await view.press('merge')
     await vi.waitFor(() => expect(dialogNote()).toContain('conflicts in 1 file.'))
     expect(body().findAll('dialog [data-test="conflicts"] li').map(item => item.text())).toEqual(['one'])
     await body().get('dialog [data-test="cancel"]').trigger('click')
@@ -363,7 +368,7 @@ describe('git 區接上真的 git', () => {
     const tip = git('rev-parse', 'dev')
     const view = await open()
 
-    await view.press()
+    await view.press('merge')
     await vi.waitFor(() => expect(dialogNote()).toContain('No conflicts.'))
     await confirmMerge()
 

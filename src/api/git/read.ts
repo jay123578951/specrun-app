@@ -19,6 +19,7 @@ import {
   SHOW_PATHS_ARGS,
   STATUS_ARGS,
   UNPUSHED_ARCHIVE_ARGS,
+  UNPUSHED_COUNT_ARGS,
 } from './args'
 import { outputOf, redactCredentials } from './output'
 import { branchNameOf, parseArchiveLog, parseArchiveStatus, parseArchiveTree, parseBranches, parseComparison, parseRemoteDefaultBranches, parseRemoteRefs, parseRemotes, parseStatus } from './parse'
@@ -39,9 +40,8 @@ export async function readGitState(git: GitRunner, { compareAll = false, remembe
       return { kind: 'not-a-repo' }
 
     const state = await readRepo(git, stdoutOf(gitDir).trim(), rememberedTarget)
-    const others = state.branches.filter(branch => branch.name !== state.branch).map(branch => branch.name)
-    if (state.head)
-      await compare(git, state, compareAll ? others : others.filter(name => name === state.mergeTarget))
+    if (state.head && compareAll)
+      await compare(git, state, state.branches.filter(branch => branch.name !== state.branch).map(branch => branch.name))
     return { kind: 'ready', state }
   }
   catch (error) {
@@ -104,11 +104,14 @@ async function readRepo(git: GitRunner, gitDir: string, rememberedTarget: string
     remoteDefaultBranches,
     mergeTarget: mergeTargetOf({ branches, remoteDefaultBranches }, rememberedTarget),
     ...parseStatus(status),
+    unpushedCount: null,
     operation,
     operationBranch: operation === 'rebase' ? await rebasingBranch(git, gitDir) : null,
     ...await readArchives(git, { head, remotes, remoteRefs, status }),
   }
   await findSameNameRemote(git, state, remoteRefs)
+  if (head && remotes.length > 0 && state.branch && !pushedUpstream(state, state.branch))
+    state.unpushedCount = Number((await read(UNPUSHED_COUNT_ARGS)).trim())
   return state
 }
 

@@ -199,7 +199,7 @@ describe('打開與收起 History', () => {
   ])('%s 沒有 History', async (_, result) => {
     const wrapper = await section(result)
 
-    expect(wrapper.find('[data-test="branch"], p[role="status"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="branch"], [data-test="status"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="history"]').exists()).toBe(false)
   })
 })
@@ -350,17 +350,17 @@ describe('打開與收起 History：規格補充', () => {
     expect(document.activeElement).toBe(button.element)
   })
 
-  it('沒有主要按鈕時仍有 History', async () => {
+  it('沒有動作按鈕時仍有 History', async () => {
     const wrapper = await section(onDev(0, 0))
 
-    expect(wrapper.find('[data-test="primary"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="actions"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="history"]').exists()).toBe(true)
   })
 
   it('衝突只有 Copy 時打得開', async () => {
     const wrapper = await opened(onDev(0, 0, { operation: 'merge', conflicts: ['a'] }))
 
-    expect(wrapper.get('[data-test="primary"]').text()).toBe('Copy')
+    expect(wrapper.get('[data-test="blocked-copy"]').text()).toBe('Copy')
     expect(shown().exists()).toBe(true)
   })
 
@@ -811,14 +811,14 @@ describe('自動與手動 Fetch', () => {
     expect(gateway.fetchRemotes).not.toHaveBeenCalled()
   })
 
-  it('兩個遠端各自失敗：列出兩個名稱，Show details 每段前面有遠端名稱，不跳提示、主要按鈕不變', async () => {
+  it('兩個遠端各自失敗：列出兩個名稱，Show details 每段前面有遠端名稱，不跳提示、Git 區的按鈕不變', async () => {
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true
     }
     serve({ remotes: ['gitlab', 'origin'] }, null)
     gateway.fetchRemotes.mockResolvedValue({ failures: [{ remote: 'gitlab', output: 'fatal: one' }, { remote: 'origin', output: 'fatal: two' }] })
     const wrapper = await section()
-    const before = wrapper.get('[data-test="primary"]').text()
+    const before = wrapper.get('[data-test="actions"]').text()
     await wrapper.get('[data-test="history"]').trigger('click')
     await flushPromises()
 
@@ -827,7 +827,7 @@ describe('自動與手動 Fetch', () => {
 
     expect(body().get('dialog pre').text()).toBe('gitlab\nfatal: one\n\norigin\nfatal: two')
     expect(useChangesStore().toasts).toEqual([])
-    expect(wrapper.get('[data-test="primary"]').text()).toBe(before)
+    expect(wrapper.get('[data-test="actions"]').text()).toBe(before)
   })
 })
 

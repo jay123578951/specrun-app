@@ -427,23 +427,15 @@ describe('右欄裡的 Git 區', () => {
     }
   })
 
-  it('沒有打開 change 時只有 Git 卡片，「⋯」往下打開；有上面那張時往上', async () => {
+  it('沒有打開 change 時只有 Git 卡片', async () => {
     await withGit('/p')
     const { wrapper } = await open()
-    const menu = async () => {
-      await gitSection(wrapper).get('[aria-label="More"]').trigger('click')
-      const classes = gitSection(wrapper).get('[aria-label="More actions"]').classes()
-      await gitSection(wrapper).get('[aria-label="More"]').trigger('click')
-      return classes
-    }
-    expect(await menu()).toContain('bottom-[calc(100%+6px)]')
 
     useDetailStore().close()
     await flushPromises()
 
     expect(wrapper.get('aside').element.children).toHaveLength(1)
     expect(wrapper.get('aside').element.firstElementChild).toBe(gitSection(wrapper).element)
-    expect(await menu()).toContain('top-[calc(100%+6px)]')
   })
 
   it.each([
@@ -455,7 +447,7 @@ describe('右欄裡的 Git 區', () => {
     const { wrapper, titles } = await open()
 
     expect(gitSection(wrapper).text()).toContain(line)
-    expect(gitSection(wrapper).find('[data-test="primary"]').exists()).toBe(false)
+    expect(gitSection(wrapper).find('[data-test="actions"]').exists()).toBe(false)
     expect(headings(wrapper)).toContain('Progress')
     expect(titles()).not.toHaveLength(0)
   })
@@ -466,17 +458,17 @@ describe('右欄裡的 Git 區', () => {
     gateway.getGitState.mockImplementation(async (path: string) => onDev(path === '/ds' ? 2 : 1))
     await withGit('/ds', '/ui')
     const { wrapper } = await open()
-    const primary = () => gitSection(wrapper).get('[data-test="primary"]')
+    const push = () => gitSection(wrapper).get('[data-test="push"]')
     const select = async (current: string) => {
       useProjectsStore().currentPath = current
       await flushPromises()
     }
-    await primary().trigger('click')
-    expect(primary().text()).toBe('Pushing…')
+    await push().trigger('click')
+    expect(push().text()).toBe('Pushing…')
 
     await select('/ui')
-    expect(primary().text()).toBe('Push')
-    expect(primary().attributes('aria-disabled')).toBeUndefined()
+    expect(push().text()).toBe('Push')
+    expect(push().attributes('aria-disabled')).toBeUndefined()
 
     done({ ok: false, failure: { action: 'push', reason: 'Could not reach origin.', output: '' } })
     await flushPromises()
@@ -490,7 +482,7 @@ describe('右欄裡的 Git 區', () => {
     gateway.getGitState.mockResolvedValue(ready())
     await withGit('/ds', '/ui')
     const { wrapper } = await open()
-    await gitSection(wrapper).get('[data-test="primary"]').trigger('click')
+    await gitSection(wrapper).get('[data-test="merge"]').trigger('click')
     await flushPromises()
     expect(document.querySelector('dialog')).not.toBeNull()
 

@@ -19,6 +19,7 @@ function repo(over: Partial<GitRepoState> = {}): GitRepoState {
     remoteDefaultBranches: [],
     mergeTarget: 'dev',
     uncommittedCount: 0,
+    unpushedCount: null,
     conflicts: [],
     operation: null,
     operationBranch: null,
@@ -28,13 +29,9 @@ function repo(over: Partial<GitRepoState> = {}): GitRepoState {
   }
 }
 
-function view(state: GitRepoState, failed: Parameters<typeof describeGitPanel>[1] = null) {
-  return describeGitPanel({ kind: 'ready', state }, failed)
+function view(state: GitRepoState) {
+  return describeGitPanel({ kind: 'ready', state })
 }
-
-const push = (branch: string) => ({ kind: 'push', destination: { remote: 'origin', branch, setUpstream: true } })
-const MERGE = { action: 'merge', again: false }
-const PUSH = { action: 'push', again: false }
 
 describe('merge target', () => {
   const branches = [branch('feat/x'), branch('jay'), branch('develop'), branch('main')]
@@ -90,80 +87,105 @@ describe('whether a branch can be merged', () => {
   })
 })
 
-describe('primary button', () => {
-  it('offers Merge on an unpushed branch, with Push in the menu', () => {
-    expect(view(repo())).toEqual({
-      title: 'feat/x',
-      statusLine: '2 commits not in dev',
-      primary: { kind: 'merge' },
-      menu: [PUSH],
-    })
+const pushed = (name: string, over: Partial<GitUpstream> = {}) => branch(name, { upstream: upstream(name, over) })
+
+describe('buttons in one row', () => {
+  it.each([0, 2])('offers Merge and Push on a never pushed branch with %i new commits', (unpushedCount) => {
+    expect(view(repo({ unpushedCount })).actions).toEqual(['merge', 'push'])
   })
 
-  it('offers Push on a pushed branch, and keeps Merge in the menu before and after', () => {
-    const pushed = (ahead: number) => repo({
-      branches: [branch('feat/x', { upstream: upstream('feat/x', { ahead }) }), branch('dev', { comparison: { onlyBranch: 0, onlyHead: 2 } })],
-    })
+  it('offers Merge and Push on a pushed branch that is ahead, and only Merge after the push', () => {
+    const state = (ahead: number) => repo({ branches: [pushed('feat/x', { ahead }), branch('dev')] })
 
-    expect(view(pushed(1))).toMatchObject({ statusLine: '1 commit to push', primary: { kind: 'push' }, menu: [MERGE] })
-    expect(view(pushed(0))).toMatchObject({ statusLine: 'Everything is committed and pushed', primary: null, menu: [MERGE] })
+    expect(view(state(1)).actions).toEqual(['merge', 'push'])
+    expect(view(state(0)).actions).toEqual(['merge'])
   })
 
-  it('says a new branch has no commits, with Merge and Push in the menu', () => {
-    const state = repo({ branches: [branch('feat/x'), branch('dev')] })
+  it('still offers Push when both sides have new commits', () => {
+    const state = repo({ branch: 'dev', branches: [pushed('dev', { ahead: 2, behind: 4 }), branch('feat/x')] })
 
-    expect(view(state)).toMatchObject({ statusLine: 'No new commits yet', primary: null, menu: [MERGE, PUSH] })
-    expect(view({ ...state, uncommittedCount: 1 }).statusLine).toBe('1 uncommitted file')
+    expect(view(state).actions).toEqual(['merge', 'push'])
   })
 
-  it('offers Merge while the target is unknown, such as a mainline called trunk without a remote', () => {
+  it('offers only Merge for a mainline called trunk without a remote', () => {
     const state = repo({ branches: [branch('feat/x'), branch('trunk')], remotes: [], mergeTarget: null })
 
-    expect(view(state)).toMatchObject({ statusLine: 'Everything is committed', primary: { kind: 'merge' }, menu: [] })
-    expect(view({ ...state, remotes: ['origin'] })).toMatchObject({ statusLine: 'Nothing to commit', primary: { kind: 'merge' }, menu: [PUSH] })
+    expect(view(state).actions).toEqual(['merge'])
   })
 
-  it('offers Push on the merge target itself, with Merge in the menu', () => {
-    const state = repo({ branch: 'jay', branches: [branch('feat/x'), branch('jay')], mergeTarget: 'jay' })
-
-    expect(view(state)).toMatchObject({ statusLine: 'Nothing to commit', primary: push('jay'), menu: [MERGE] })
-    expect(view({ ...state, remotes: [] })).toMatchObject({ statusLine: 'Everything is committed', primary: null, menu: [MERGE] })
+  it('offers only Push on the only branch', () => {
+    expect(view(repo({ branches: [branch('feat/x')], mergeTarget: null, unpushedCount: 1 })).actions).toEqual(['push'])
   })
 
-  it('has neither Push nor a menu without a remote on the only branch', () => {
+  it('offers nothing on the only branch without a remote', () => {
     const state = repo({ branch: 'main', branches: [branch('main')], remotes: [], mergeTarget: null })
 
-    expect(view(state)).toMatchObject({ statusLine: 'Everything is committed', primary: null, menu: [] })
+    expect(view(state).actions).toEqual([])
+  })
+})
+
+describe('one status per line', () => {
+  it('lists uncommitted, committed and new remote commits in that order', () => {
+    const state = repo({ branch: 'dev', branches: [pushed('dev', { ahead: 2, behind: 4 })], uncommittedCount: 3 })
+
+    expect(view(state).statusLines).toEqual(['3 uncommitted', '2 committed', '4 new commits on origin/dev'])
   })
 
-  it('offers Push on the only branch', () => {
-    expect(view(repo({ branches: [branch('feat/x')], mergeTarget: null }))).toMatchObject({ primary: push('feat/x'), menu: [] })
+  it('puts the destination after the other three lines', () => {
+    const state = repo({ branches: [branch('feat/x', { upstream: upstream('dev', { ahead: 2, behind: 4 }) })], uncommittedCount: 3 })
+
+    expect(view(state).statusLines).toEqual(['3 uncommitted', '2 committed', '4 new commits on origin/dev', 'Pushes to origin/dev'])
   })
 
-  it('offers Copy when both sides have new commits', () => {
-    const state = repo({
-      branch: 'dev',
-      branches: [branch('dev', { upstream: upstream('dev', { ahead: 1, behind: 4 }) })],
-    })
+  it('uses the singular for one', () => {
+    const state = repo({ branch: 'dev', branches: [pushed('dev', { ahead: 1, behind: 1 })], uncommittedCount: 1 })
 
-    expect(view(state)).toMatchObject({
-      statusLine: '4 new commits on origin/dev  ·  1 commit to push',
-      primary: { kind: 'copy', about: 'diverged' },
-      menu: [],
-    })
-    expect(view({ ...state, branches: [...state.branches, branch('feat/x')] }).menu).toEqual([MERGE])
+    expect(view(state).statusLines).toEqual(['1 uncommitted', '1 committed', '1 new commit on origin/dev'])
   })
 
-  it('has no button when only the remote has new commits', () => {
-    const state = repo({ branch: 'dev', branches: [branch('dev', { upstream: upstream('dev', { behind: 4 }) })] })
+  it('counts a never pushed branch by the commits on no remote branch, not against the merge target', () => {
+    const state = repo({ branches: [branch('feat/x'), branch('dev', { comparison: { onlyBranch: 0, onlyHead: 9 } })], unpushedCount: 2 })
 
-    expect(view(state)).toMatchObject({ statusLine: '4 new commits on origin/dev', primary: null })
+    expect(view(state).statusLines).toEqual(['2 committed'])
   })
 
-  it('throws when the target was not compared', () => {
+  it('counts the commits to push after a merge', () => {
+    expect(view(repo({ branch: 'dev', branches: [pushed('dev', { ahead: 2 })] })).statusLines).toEqual(['2 committed'])
+  })
+
+  it('says everything is pushed', () => {
+    expect(view(repo({ branch: 'dev', branches: [pushed('dev')] })).statusLines).toEqual(['Everything is committed and pushed'])
+  })
+
+  it('says nothing to commit on a new branch', () => {
+    expect(view(repo({ unpushedCount: 0 })).statusLines).toEqual(['Nothing to commit'])
+  })
+
+  it('never writes committed without a remote', () => {
+    expect(view(repo({ remotes: [] })).statusLines).toEqual(['Everything is committed'])
+  })
+
+  it('shows only the uncommitted files when there is no new commit', () => {
+    expect(view(repo({ uncommittedCount: 1, unpushedCount: 0 })).statusLines).toEqual(['1 uncommitted'])
+  })
+
+  it('only reports new commits on the remote when behind', () => {
+    const state = repo({ branch: 'dev', branches: [pushed('dev', { behind: 4 })] })
+
+    expect(view(state)).toMatchObject({ statusLines: ['4 new commits on origin/dev'], actions: [] })
+  })
+
+  it('names a destination with a different name only while there are commits to push', () => {
+    const state = (ahead: number) => repo({ branches: [branch('feat/x', { upstream: upstream('dev', { remote: 'team', ahead }) })] })
+
+    expect(view(state(2)).statusLines).toEqual(['2 committed', 'Pushes to team/dev'])
+    expect(view(state(0)).statusLines).toEqual(['Everything is committed and pushed'])
+  })
+
+  it('does not need the merge target to be compared', () => {
     const state = repo({ branches: [branch('feat/x'), branch('dev', { comparison: undefined })] })
 
-    expect(() => view(state)).toThrow('dev')
+    expect(view(state)).toMatchObject({ statusLines: ['Nothing to commit'], actions: ['merge', 'push'] })
   })
 })
 
@@ -172,20 +194,18 @@ describe('push destination', () => {
     const state = repo({
       branches: [
         branch('feat/x', { upstream: upstream('dev', { ahead: 1 }) }),
-        branch('dev', { upstream: upstream('dev'), comparison: { onlyBranch: 0, onlyHead: 1 } }),
+        branch('dev', { upstream: upstream('dev') }),
       ],
+      unpushedCount: 1,
     })
 
-    expect(view(state).primary).toEqual({ kind: 'merge' })
+    expect(view(state)).toMatchObject({ statusLines: ['1 committed'], actions: ['merge', 'push'] })
     expect(pushDestination(state)).toEqual({ remote: 'origin', branch: 'feat/x', setUpstream: true })
   })
 
-  it('names a remote branch with a different name', () => {
-    const state = repo({
-      branches: [branch('feat/x', { upstream: upstream('dev', { remote: 'team', ahead: 2 }) })],
-    })
+  it('keeps a remote branch with a different name', () => {
+    const state = repo({ branches: [branch('feat/x', { upstream: upstream('dev', { remote: 'team', ahead: 2 }) })] })
 
-    expect(view(state).statusLine).toBe('2 commits to push to team/dev')
     expect(pushDestination(state)).toEqual({ remote: 'team', branch: 'dev', setUpstream: false })
   })
 
@@ -197,91 +217,49 @@ describe('push destination', () => {
   })
 })
 
-describe('status line and blocked states', () => {
-  it('puts uncommitted files first', () => {
-    expect(view(repo({ uncommittedCount: 3 })).statusLine).toBe('3 uncommitted files  ·  2 commits not in dev')
-  })
-
-  it('shows a merge with conflicts', () => {
-    const state = repo({ operation: 'merge', conflicts: ['a', 'b'], uncommittedCount: 2 })
-
-    expect(view(state, 'push')).toEqual({
+describe('blocked states and states without a branch', () => {
+  it.each([
+    ['merge', 'Merge'],
+    ['rebase', 'Rebase'],
+    ['cherry-pick', 'Cherry-pick'],
+    ['revert', 'Revert'],
+  ] as const)('shows a %s with conflicts on two lines, with only Copy', (operation, label) => {
+    expect(view(repo({ operation, conflicts: ['a', 'b'], uncommittedCount: 2 }))).toEqual({
       title: 'feat/x',
-      statusLine: 'Merge in progress  ·  2 files with conflicts',
-      primary: { kind: 'copy', about: 'blocked' },
-      menu: [],
+      statusLines: [`${label} in progress`, '2 files with conflicts'],
+      actions: [],
+      blocked: true,
     })
   })
 
   it('shows a finished-conflict rebase under its original branch', () => {
     const state = repo({ branch: null, operation: 'rebase', operationBranch: 'feat/x' })
 
-    expect(view(state)).toMatchObject({ title: 'feat/x', statusLine: 'Rebase in progress  ·  No conflicts left' })
+    expect(view(state)).toMatchObject({ title: 'feat/x', statusLines: ['Rebase in progress', 'No conflicts left'], blocked: true })
   })
 
   it('shows conflicts that belong to no operation', () => {
-    expect(view(repo({ conflicts: ['a'] })).statusLine).toBe('1 file with conflicts')
+    expect(view(repo({ conflicts: ['a'] }))).toMatchObject({ statusLines: ['1 file with conflicts'], blocked: true })
   })
 
   it('shows a detached commit and an empty repo without buttons', () => {
-    expect(view(repo({ branch: null, uncommittedCount: 1 }), 'push')).toEqual({
+    expect(view(repo({ branch: null, uncommittedCount: 1 }))).toEqual({
       title: '1234567',
-      statusLine: 'Not on a branch  ·  1 uncommitted file',
-      primary: null,
-      menu: [],
+      statusLines: ['Not on a branch', '1 uncommitted'],
+      actions: [],
+      blocked: false,
     })
-    expect(view(repo({ head: null, branches: [] }))).toMatchObject({ statusLine: 'No commits yet', primary: null })
+    expect(view(repo({ head: null, branches: [], uncommittedCount: 1 }))).toMatchObject({ statusLines: ['No commits yet'], actions: [] })
   })
 
   it.each([
     ['not-a-repo', 'Not a git repository.'],
     ['not-installed', 'Git is not installed.'],
-  ] as const)('explains %s', (kind, statusLine) => {
-    expect(describeGitPanel({ kind }, null)).toEqual({ title: null, statusLine, primary: null, menu: [] })
+  ] as const)('explains %s', (kind, line) => {
+    expect(describeGitPanel({ kind })).toEqual({ title: null, statusLines: [line], actions: [], blocked: false })
   })
 
   it('explains a failed read', () => {
-    expect(describeGitPanel({ kind: 'read-failed', output: 'x' }, null).statusLine).toBe('Could not read git.')
-  })
-})
-
-describe('remaining spec scenarios', () => {
-  it.each([
-    ['cherry-pick', 'Cherry-pick'],
-    ['revert', 'Revert'],
-  ] as const)('names a %s in progress and drops the menu', (operation, label) => {
-    expect(view(repo({ operation }), 'merge')).toMatchObject({
-      statusLine: `${label} in progress  ·  No conflicts left`,
-      primary: { kind: 'copy', about: 'blocked' },
-      menu: [],
-    })
-  })
-})
-
-describe('after a failure', () => {
-  const ahead = { upstream: upstream('dev', { ahead: 2 }) }
-
-  it('swaps the button for Copy and lists the failed action once, as again', () => {
-    expect(view(repo(), 'merge')).toMatchObject({
-      primary: { kind: 'copy', about: 'failure' },
-      menu: [{ action: 'merge', again: true }, PUSH],
-    })
-    expect(view(repo({ branch: 'dev', branches: [branch('dev', ahead)] }), 'push')).toMatchObject({
-      primary: { kind: 'copy', about: 'failure' },
-      menu: [{ action: 'push', again: true }],
-    })
-  })
-
-  it('keeps the other action in the menu', () => {
-    const state = repo({ branch: 'dev', branches: [branch('dev', ahead), branch('feat/x')] })
-
-    expect(view(state, 'push').menu).toEqual([{ action: 'push', again: true }, MERGE])
-    expect(view(state, 'merge').menu).toEqual([{ action: 'merge', again: true }, PUSH])
-  })
-
-  it('does not block the next step when only deleting the branch failed', () => {
-    const state = repo({ branch: 'dev', branches: [branch('dev', ahead), branch('feat/x')] })
-
-    expect(view(state, 'delete-branch')).toMatchObject({ primary: { kind: 'push' }, menu: [MERGE] })
+    expect(describeGitPanel({ kind: 'read-failed', output: 'x' }).statusLines).toEqual(['Could not read git.'])
   })
 })

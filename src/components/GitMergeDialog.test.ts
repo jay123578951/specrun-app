@@ -46,7 +46,7 @@ async function open(result: GitStateResult = ready()) {
   gateway.getGitState.mockResolvedValue(result)
   await useGitStore().refresh('/p')
   const wrapper = mount(GitSection, { props: { path: '/p' }, attachTo: document.body })
-  await wrapper.get('[data-test="primary"]').trigger('click')
+  await wrapper.get('[data-test="merge"]').trigger('click')
   await flushPromises()
   return wrapper
 }
@@ -89,7 +89,7 @@ describe('合併的彈窗', () => {
 
     expect(dialog().exists()).toBe(false)
     expect(gateway.mergeBranch).not.toHaveBeenCalled()
-    expect(document.activeElement).toBe(wrapper.get('[data-test="primary"]').element)
+    expect(document.activeElement).toBe(wrapper.get('[data-test="merge"]').element)
   })
 
   it('按 Merge 帶著畫面上的 commit 合併，不勾就不刪分支', async () => {
@@ -170,7 +170,7 @@ describe('合併的彈窗', () => {
     gateway.getGitState.mockResolvedValue(ready())
     await useGitStore().refresh('/p')
     const wrapper = mount(GitSection, { props: { path: '/p' }, attachTo: document.body })
-    await wrapper.get('[data-test="primary"]').trigger('click')
+    await wrapper.get('[data-test="merge"]').trigger('click')
 
     wrapper.unmount()
     await flushPromises()
@@ -188,11 +188,11 @@ describe('合併的彈窗：其他情況', () => {
     const wrapper = mount(GitSection, { props: { path: '/p' }, attachTo: document.body })
     gateway.getGitState.mockResolvedValue(ready({ operation: 'merge', conflicts: ['a'] }))
 
-    await wrapper.get('[data-test="primary"]').trigger('click')
+    await wrapper.get('[data-test="merge"]').trigger('click')
     await flushPromises()
 
     expect(dialog().exists()).toBe(false)
-    expect(wrapper.get('[data-test="primary"]').text()).toBe('Copy')
+    expect(wrapper.get('[data-test="blocked-copy"]').text()).toBe('Copy')
   })
 
   it('瀏覽器按 Esc 直接關掉彈窗時：移除、不合併、焦點回到按鈕', async () => {
@@ -207,7 +207,7 @@ describe('合併的彈窗：其他情況', () => {
 
     expect(dialog().exists()).toBe(false)
     expect(gateway.mergeBranch).not.toHaveBeenCalled()
-    expect(document.activeElement).toBe(wrapper.get('[data-test="primary"]').element)
+    expect(document.activeElement).toBe(wrapper.get('[data-test="merge"]').element)
   })
 
   it('接不上去時複製被拒就不顯示 Copied', async () => {
@@ -231,12 +231,11 @@ describe('合併的彈窗：選目標', () => {
     return gateway.getGitState.mock.lastCall![1].rememberedTarget
   }
 
-  async function openFromMenu(result: GitStateResult) {
+  async function openOn(result: GitStateResult) {
     gateway.getGitState.mockResolvedValue(result)
     await useGitStore().refresh('/p')
     const wrapper = mount(GitSection, { props: { path: '/p' }, attachTo: document.body })
-    await wrapper.get('[aria-label="More"]').trigger('click')
-    await wrapper.get('[data-test="menu-merge"]').trigger('click')
+    await wrapper.get('[data-test="merge"]').trigger('click')
     await flushPromises()
   }
 
@@ -266,18 +265,18 @@ describe('合併的彈窗：選目標', () => {
 
   it('在合併目標自己身上：預設遠端的預設分支，沒有就留空', async () => {
     const onJay = { branch: 'jay', branches, mergeTarget: 'jay' }
-    await openFromMenu(ready({ ...onJay, remoteDefaultBranches: ['main'] }))
+    await openOn(ready({ ...onJay, remoteDefaultBranches: ['main'] }))
     expect(select().element.value).toBe('main')
     await dialog().get('[data-test="cancel"]').trigger('click')
 
-    await openFromMenu(ready(onJay))
+    await openOn(ready(onJay))
     expect(select().element.value).toBe('')
     expect(confirm().element.disabled).toBe(true)
   })
 
   it('推過的分支預設不刪，沒推過的預設刪', async () => {
     const checked = () => dialog().get<HTMLInputElement>('input[type="checkbox"]').element.checked
-    await openFromMenu(ready({ branch: 'develop', branches: [branch('develop', { upstream: upstream('develop') }), branch('main', compared)], mergeTarget: 'main' }))
+    await openOn(ready({ branch: 'develop', branches: [branch('develop', { upstream: upstream('develop') }), branch('main', compared)], mergeTarget: 'main' }))
     expect(dialog().text()).toContain('Delete develop afterwards')
     expect(checked()).toBe(false)
     await confirm().trigger('click')
@@ -291,7 +290,7 @@ describe('合併的彈窗：選目標', () => {
     await dialog().get('[data-test="cancel"]').trigger('click')
     expect(await remembered()).toBeNull()
 
-    await body().get('[data-test="primary"]').trigger('click')
+    await body().get('[data-test="merge"]').trigger('click')
     await flushPromises()
     expect(select().element.value).toBe('jay')
     await select().setValue('develop')
@@ -341,11 +340,12 @@ describe('合併的彈窗：選目標', () => {
     const wrapper = mount(GitSection, { props: { path: '/p' }, attachTo: document.body })
     gateway.getGitState.mockResolvedValue(ready({ branches: [branch('feat/x')], mergeTarget: null }))
 
-    await wrapper.get('[data-test="primary"]').trigger('click')
+    await wrapper.get('[data-test="merge"]').trigger('click')
     await flushPromises()
 
     expect(dialog().exists()).toBe(false)
-    expect(wrapper.get('[data-test="primary"]').text()).toBe('Push')
+    expect(wrapper.find('[data-test="merge"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="push"]').text()).toBe('Push')
   })
 })
 

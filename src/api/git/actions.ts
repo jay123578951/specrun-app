@@ -1,4 +1,4 @@
-import type { GitActionResult, GitFailedAction, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunner, GitRunOutcome, GitStateResult } from './types'
+import type { GitActionResult, GitFailedAction, GitFailure, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunner, GitRunOutcome, GitStateResult } from './types'
 import {
   branchTipArgs,
   changedPathsArgs,
@@ -201,7 +201,9 @@ export async function pushBranch(git: GitRunner, { branch, destination }: GitPus
     return failedAction('push', CHANGED)
 
   const pushed = await git.run(pushArgs(branch, destination), { timeoutMs: GIT_PUSH_TIMEOUT_MS })
-  return succeeded(pushed) ? { ok: true } : failedAction('push', pushReason(pushed, destination.remote), pushed)
+  return succeeded(pushed)
+    ? { ok: true }
+    : { ok: false, failure: { action: 'push', ...pushReason(pushed, destination.remote), output: outputOf(pushed), destination } }
 }
 
 // 只比對 git、ssh、curl 自己的句型：`pre-push` 程式也可能印出 `timed out` 或 `Permission denied`
@@ -214,15 +216,15 @@ const UNREACHABLE = new RegExp([
   /errno=(?:Connection refused|Connection timed out|Operation timed out|Network is unreachable|No route to host)/,
 ].map(pattern => pattern.source).join('|'), 'm')
 
-function pushReason(outcome: GitRunOutcome, remote: string): string {
+function pushReason(outcome: GitRunOutcome, remote: string): Pick<GitFailure, 'reason' | 'cause'> {
   const output = outputOf(outcome)
   if (/^!\t[^\t]*\t.*\((?:fetch first|non-fast-forward)\)/m.test(output))
-    return 'The remote has new commits.'
+    return { reason: 'The remote has new commits.', cause: 'remote-ahead' }
   if (SIGN_IN_FAILED.test(output))
-    return `Could not sign in to ${remote}.`
+    return { reason: `Could not sign in to ${remote}.` }
   if (UNREACHABLE.test(output))
-    return `Could not reach ${remote}.`
-  return reasonOf(outcome, GIT_PUSH_TIMEOUT_MS)
+    return { reason: `Could not reach ${remote}.` }
+  return { reason: reasonOf(outcome, GIT_PUSH_TIMEOUT_MS) }
 }
 
 function reasonOf(outcome: GitRunOutcome, timeoutMs: number): string {
@@ -234,7 +236,7 @@ function reasonOf(outcome: GitRunOutcome, timeoutMs: number): string {
 }
 
 function notReady(action: GitFailedAction, read: GitStateResult): GitActionResult {
-  const reason = describeGitPanel(read, null).statusLine
+  const reason = describeGitPanel(read).statusLines.join('  ·  ')
   return { ok: false, failure: { action, reason, output: read.kind === 'read-failed' ? read.output : '' } }
 }
 
