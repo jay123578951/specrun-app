@@ -1,8 +1,10 @@
-import type { GitAction, GitActionResult, GitCommitResult, GitFailedAction, GitFailure, GitFetchFailure, GitGraph, GitMergeCommits, GitMergePreview, GitMergeRequest, GitStateResult } from '../api/git/types'
+import type { GitAction, GitActionResult, GitCommitResult, GitFailedAction, GitFailure, GitFetchFailure, GitGraph, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateResult } from '../api/git/types'
 import { defineStore } from 'pinia'
 import { markRaw, ref } from 'vue'
 import { gateway } from '../api'
-import { describeGitPanel, GIT_ACTIONS, pushDestination, pushedUpstream } from '../api/git/rules'
+import { describeGitPanel, GIT_ACTIONS, pushedUpstream } from '../api/git/rules'
+import { useChangesStore } from './changes'
+import { useProjectsStore } from './projects'
 
 export const FAILURE_TITLES: Record<GitFailedAction, string> = { 'merge': 'Merge failed', 'push': 'Push failed', 'delete-branch': 'Branch not deleted', 'update-files': 'Some files differ' }
 
@@ -34,7 +36,7 @@ interface Control {
   reading: Promise<void> | null
   queued: boolean
   acting: boolean
-  compareAll: boolean
+  dialog: GitAction | null
   historyOpen: boolean
   readingHistory: Promise<void> | null
   historyQueued: boolean
@@ -62,7 +64,7 @@ export const useGitStore = defineStore('git', () => {
   function open(path: string) {
     let control = controls.get(path)
     if (!control) {
-      control = { reading: null, queued: false, acting: false, compareAll: false, historyOpen: false, readingHistory: null, historyQueued: false, attemptedAt: null }
+      control = { reading: null, queued: false, acting: false, dialog: null, historyOpen: false, readingHistory: null, historyQueued: false, attemptedAt: null }
       controls.set(path, control)
       entries.value[path] = { state: null, running: null, failure: null }
       histories.value[path] = { graph: null, readError: null, fetching: false, failures: [], fileFetchedAt: null, succeededAt: null }
@@ -101,7 +103,7 @@ export const useGitStore = defineStore('git', () => {
     try {
       do {
         control.queued = false
-        const result = await gateway.getGitState(path, { compareAll: control.compareAll, rememberedTarget: rememberedTarget(path) })
+        const result = await gateway.getGitState(path, { compareAll: control.dialog === 'merge', ...(control.dialog === 'push' && { countAll: true }), rememberedTarget: rememberedTarget(path) })
         if (controls.get(path) !== control)
           return
         apply(entries.value[path]!, result)
@@ -145,8 +147,10 @@ export const useGitStore = defineStore('git', () => {
 
   function apply(entry: ProjectGit, result: GitStateResult): void {
     entry.state = result
-    const seen = seenAt(result)
-    if (!entry.failure || seen === null)
+    if (!entry.failure)
+      return
+    const seen = seenAt(result, entry.failure)
+    if (seen === null)
       return
     if (entry.failure.seenAt === null)
       entry.failure.seenAt = seen
@@ -202,18 +206,18 @@ export const useGitStore = defineStore('git', () => {
     return gateway.getGitCommit(path, sha)
   }
 
-  async function compareAll(path: string): Promise<void> {
-    open(path).control.compareAll = true
+  async function readForDialog(path: string, action: GitAction): Promise<void> {
+    open(path).control.dialog = action
     await refresh(path)
   }
 
-  function stopComparing(path: string): void {
+  function closeDialog(path: string): void {
     const control = controls.get(path)
     if (control)
-      control.compareAll = false
+      control.dialog = null
   }
 
-  async function act(path: string, action: GitAction, branch: string, call: () => Promise<GitActionResult>): Promise<void> {
+  async function act(path: string, action: GitAction, branch: string, done: string, call: () => Promise<GitActionResult>): Promise<void> {
     const { control, entry } = open(path)
     if (entry.running)
       return
@@ -227,14 +231,23 @@ export const useGitStore = defineStore('git', () => {
     if (controls.get(path) !== control)
       return
 
+    if (result.ok && useProjectsStore().currentPath === path)
+      useChangesStore().notifySuccess(done, action)
     await read(path, control)
     if (control.historyOpen)
       void readHistory(path, control)
     entry.running = null
-    if (!result.ok)
-      entry.failure = { ...result.failure, branch, seenAt: seenAt(entry.state) }
-    else if (entry.failure?.action === action || (action === 'merge' && (entry.failure?.action === 'delete-branch' || entry.failure?.action === 'update-files')))
+    if (!result.ok) {
+      entry.failure = { ...result.failure, branch, seenAt: seenAt(entry.state, { action: result.failure.action, branch }) }
+      if (useProjectsStore().currentPath === path) {
+        const changes = useChangesStore()
+        changes.resolveToasts(action)
+        changes.notify(failureTitle(entry.failure, entry.state), undefined, action)
+      }
+    }
+    else if (entry.failure?.action === action || (action === 'merge' && (entry.failure?.action === 'delete-branch' || entry.failure?.action === 'update-files'))) {
       entry.failure = null
+    }
   }
 
   function previewMerge(path: string, commits: GitMergeCommits): Promise<GitMergePreview> {
@@ -243,17 +256,12 @@ export const useGitStore = defineStore('git', () => {
 
   function merge(path: string, request: GitMergeRequest): Promise<void> {
     saveTarget(path, request.target)
-    return act(path, 'merge', request.branch, () => gateway.mergeBranch(path, request))
+    return act(path, 'merge', request.branch, `Merged into ${request.target}`, () => gateway.mergeBranch(path, request))
   }
 
-  async function push(path: string): Promise<void> {
-    const result = stateOf(path)
-    if (result?.kind !== 'ready')
-      return
-    const { branch } = result.state
-    const destination = pushDestination(result.state)
-    if (branch && destination)
-      await act(path, 'push', branch, () => gateway.pushBranch(path, { branch, destination }))
+  function push(path: string, request: GitPushRequest): Promise<void> {
+    const { remote, branch } = request.destination
+    return act(path, 'push', request.branch, `Pushed to ${remote}/${branch}`, () => gateway.pushBranch(path, request))
   }
 
   function dismiss(path: string): void {
@@ -273,8 +281,18 @@ export const useGitStore = defineStore('git', () => {
     catch {}
   }
 
-  return { entries, stateOf, runningOf, runningActionsOf, failureOf, shownFailureOf, refresh, rememberTarget, compareAll, stopComparing, previewMerge, merge, push, dismiss, forget, historyOf, fetchedAtOf, openHistory, closeHistory, fetchRemotes, readCommit }
+  return { entries, stateOf, runningOf, runningActionsOf, failureOf, shownFailureOf, refresh, rememberTarget, readForDialog, closeDialog, previewMerge, merge, push, dismiss, forget, historyOf, fetchedAtOf, openHistory, closeHistory, fetchRemotes, readCommit }
 })
+
+export function failedOtherBranch(failed: GitStoreFailure, result: GitStateResult | null): boolean {
+  if (failed.action !== 'push' || result?.kind !== 'ready')
+    return false
+  return failed.branch !== (result.state.branch ?? result.state.operationBranch)
+}
+
+export function failureTitle(failed: GitStoreFailure, result: GitStateResult | null): string {
+  return failedOtherBranch(failed, result) ? `${FAILURE_TITLES[failed.action]} for ${failed.branch}` : FAILURE_TITLES[failed.action]
+}
 
 function targetKey(path: string): string {
   return `${MERGE_TARGET_KEY}:${path}`
@@ -289,10 +307,14 @@ function readTarget(path: string): string | null {
   }
 }
 
-function seenAt(result: GitStateResult | null): string | null {
+function seenAt(result: GitStateResult | null, failed: Pick<GitStoreFailure, 'action' | 'branch'>): string | null {
   if (result?.kind !== 'ready')
     return null
-  const { branch, head } = result.state
+  const { branch, head, branches } = result.state
+  if (failed.action === 'push' && failed.branch !== branch) {
+    const pushed = branches.find(each => each.name === failed.branch)
+    return JSON.stringify([branch, pushed?.sha, pushed?.upstream?.ahead, pushed?.upstream?.behind])
+  }
   const upstream = branch ? pushedUpstream(result.state, branch) : null
   return JSON.stringify([branch, head, upstream?.ahead, upstream?.behind])
 }

@@ -36,10 +36,10 @@ function git(...args: string[]): string {
   return execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 }
 
-async function load({ projects = [repo], current = null as string | null, macOS = false, spawn = undefined as ((program: string) => SpawnOutcome | undefined) | undefined } = {}) {
+async function load({ projects = [repo], current = null as string | null, macOS = false, spawn = undefined as ((program: string, args: string[]) => SpawnOutcome | undefined) | undefined } = {}) {
   const granted: string[] = []
   const spawnBin = vi.fn(async (program: string, args: string[], cwd: string, _limits: SpawnLimits, extra?: Record<string, string>): Promise<SpawnOutcome> => {
-    const replaced = spawn?.(program)
+    const replaced = spawn?.(program, args)
     if (replaced)
       return replaced
     const { status, stdout, stderr } = spawnSync(program, args, { cwd, env: { ...env, ...extra }, encoding: 'utf8' })
@@ -128,6 +128,16 @@ describe('desktop/git', () => {
     expect(await getGitState(repo, { rememberedTarget: 'jay' })).toMatchObject({ kind: 'ready', state: { mergeTarget: 'jay' } })
   })
 
+  it('讀取：要算全部分支時，別條分支也有 commit 數', async () => {
+    git('remote', 'add', 'origin', join(root, 'nowhere.git'))
+    git('branch', 'other')
+    const { getGitState } = await load()
+
+    const read = await getGitState(repo, { countAll: true })
+
+    expect(read.kind === 'ready' && read.state.branches.map(each => [each.name, each.unpushedCount])).toEqual([['dev', 1], ['other', 1]])
+  })
+
   it('事前檢查衝突：清單內的專案回傳結果，清單外與不是 commit 編號的不執行任何程式', async () => {
     git('switch', '-q', '-c', 'feat/x')
     git('commit', '-q', '--allow-empty', '-m', 'b')
@@ -152,10 +162,22 @@ describe('desktop/git', () => {
     git('remote', 'add', 'origin', origin)
     const { pushBranch } = await load()
 
-    const result = await pushBranch(repo, { branch: 'dev', destination: { remote: 'origin', branch: 'dev', setUpstream: true } })
+    const result = await pushBranch(repo, { branch: 'dev', sha: git('rev-parse', 'dev'), destination: { remote: 'origin', branch: 'dev', setUpstream: true } })
 
     expect(result).toEqual({ ok: true })
     expect(git('rev-parse', 'origin/dev')).toBe(git('rev-parse', 'dev'))
+  })
+
+  it('推送：關閉登入詢問、上限 5 分鐘，外殼回報逾時就是失敗', async () => {
+    git('remote', 'add', 'origin', join(root, 'origin.git'))
+    const { pushBranch, spawnBin } = await load({ spawn: (_, args) => args[0] === 'push' ? failWith({ status: null, timedOut: true }) : undefined })
+
+    const result = await pushBranch(repo, { branch: 'dev', sha: git('rev-parse', 'dev'), destination: { remote: 'origin', branch: 'dev', setUpstream: true } })
+
+    expect(result).toMatchObject({ ok: false, failure: { action: 'push', reason: 'It did not finish within 5 minutes.' } })
+    const [, , , limits, extra] = spawnBin.mock.calls.find(([, args]) => args[0] === 'push')!
+    expect(limits.timeoutMs).toBe(300_000)
+    expect(extra).toMatchObject({ GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: '', SSH_ASKPASS: 'false', SSH_ASKPASS_REQUIRE: 'force' })
   })
 
   it('推送的是傳入路徑的專案，不是目前專案', async () => {
@@ -167,7 +189,7 @@ describe('desktop/git', () => {
     git('-C', other, 'remote', 'add', 'origin', origin)
     const { pushBranch } = await load({ projects: [repo, other], current: repo })
 
-    expect(await pushBranch(other, { branch: 'dev', destination: { remote: 'origin', branch: 'dev', setUpstream: true } })).toEqual({ ok: true })
+    expect(await pushBranch(other, { branch: 'dev', sha: git('-C', other, 'rev-parse', 'dev'), destination: { remote: 'origin', branch: 'dev', setUpstream: true } })).toEqual({ ok: true })
 
     expect(git('--git-dir', origin, 'log', '--format=%s', 'dev')).toBe('other')
   })
@@ -177,7 +199,7 @@ describe('desktop/git', () => {
 
     expect(await getGitState(repo)).toEqual({ kind: 'read-failed', output: 'This project is not in the project list.' })
     expect(await mergeBranch(repo, { branch: 'a', head: 'a', target: 'b', targetSha: 'b', deleteBranch: true })).toMatchObject({ ok: false, failure: { action: 'merge' } })
-    expect(await pushBranch(repo, { branch: 'a', destination: { remote: 'origin', branch: 'a', setUpstream: true } })).toMatchObject({ ok: false, failure: { action: 'push' } })
+    expect(await pushBranch(repo, { branch: 'a', sha: 'a', destination: { remote: 'origin', branch: 'a', setUpstream: true } })).toMatchObject({ ok: false, failure: { action: 'push' } })
     expect(spawnBin).not.toHaveBeenCalled()
   })
 

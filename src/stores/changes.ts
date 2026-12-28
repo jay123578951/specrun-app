@@ -10,8 +10,7 @@ export interface Toast {
   message: string
   detail?: string
   source?: string
-  /** 'info' 是純告知（做成了、已經有了），不掛錯誤圖示與色；預設是失敗 */
-  tone: 'error' | 'info'
+  tone: 'error' | 'info' | 'success'
 }
 
 export type OpenArchiveSummary = ArchivedSummary & { stage: GitOpenArchive['stage'] }
@@ -507,6 +506,21 @@ export const useChangesStore = defineStore('changes', () => {
     push({ message, tone: 'info' })
   }
 
+  function notifySuccess(message: string, source?: string): void {
+    const shown = source ? toasts.value.find(each => each.tone === 'success' && each.source === source) : undefined
+    if (!shown) {
+      if (source)
+        resolveToasts(source)
+      push({ message, tone: 'success', ...(source ? { source } : {}) })
+      return
+    }
+
+    const replaced = { ...shown, message }
+    toasts.value = toasts.value.map(each => each === shown ? replaced : each)
+    stopTimer(shown.id)
+    startTimer(replaced)
+  }
+
   function push(toast: Omit<Toast, 'id'>): void {
     const entry: Toast = { id: ++toastSeq, ...toast }
     removeToasts(each => each.message === entry.message && each.source === entry.source)
@@ -604,6 +618,7 @@ export const useChangesStore = defineStore('changes', () => {
     unpark,
     notify,
     notifyInfo,
+    notifySuccess,
     dismissToast,
     resolveToasts,
     clearToasts,

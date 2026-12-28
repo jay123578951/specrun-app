@@ -31,6 +31,8 @@ const gateway = vi.hoisted(() => ({
 }))
 vi.mock('../api', () => ({ gateway }))
 
+const PUSH = { branch: 'dev', sha: 'a1', destination: { remote: 'origin', branch: 'dev', setUpstream: false } }
+
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -802,7 +804,7 @@ describe('自動與手動 Fetch', () => {
     gateway.getGitState.mockResolvedValue(onDev())
     await useGitStore().refresh('/p')
     await panel()
-    void useGitStore().push('/p')
+    void useGitStore().push('/p', PUSH)
     await flushPromises()
 
     await click('[data-test="fetch"]')

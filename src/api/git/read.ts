@@ -1,4 +1,4 @@
-import type { GitOpenArchive, GitOperation, GitRepoState, GitRunner, GitRunOutcome, GitStateOptions, GitStateResult } from './types'
+import type { GitBranch, GitOpenArchive, GitOperation, GitRepoState, GitRunner, GitRunOutcome, GitStateOptions, GitStateResult } from './types'
 import {
   ARCHIVE_ROOT,
   ARCHIVE_TREE_ARGS,
@@ -19,7 +19,7 @@ import {
   SHOW_PATHS_ARGS,
   STATUS_ARGS,
   UNPUSHED_ARCHIVE_ARGS,
-  UNPUSHED_COUNT_ARGS,
+  unpushedCountArgs,
 } from './args'
 import { outputOf, redactCredentials } from './output'
 import { branchNameOf, parseArchiveLog, parseArchiveStatus, parseArchiveTree, parseBranches, parseComparison, parseRemoteDefaultBranches, parseRemoteRefs, parseRemotes, parseStatus } from './parse'
@@ -33,13 +33,13 @@ class GitReadError extends Error {
   }
 }
 
-export async function readGitState(git: GitRunner, { compareAll = false, rememberedTarget = null }: GitStateOptions = {}): Promise<GitStateResult> {
+export async function readGitState(git: GitRunner, { compareAll = false, countAll = false, rememberedTarget = null }: GitStateOptions = {}): Promise<GitStateResult> {
   try {
     const gitDir = await git.run(GIT_DIR_ARGS, { timeoutMs: GIT_READ_TIMEOUT_MS })
     if (gitDir.kind === 'exited' && gitDir.status !== 0 && gitDir.stderr.includes('not a git repository'))
       return { kind: 'not-a-repo' }
 
-    const state = await readRepo(git, stdoutOf(gitDir).trim(), rememberedTarget)
+    const state = await readRepo(git, stdoutOf(gitDir).trim(), { countAll, rememberedTarget })
     if (state.head && compareAll)
       await compare(git, state, state.branches.filter(branch => branch.name !== state.branch).map(branch => branch.name))
     return { kind: 'ready', state }
@@ -79,7 +79,7 @@ export function gitReader(git: GitRunner) {
   }
 }
 
-async function readRepo(git: GitRunner, gitDir: string, rememberedTarget: string | null): Promise<GitRepoState> {
+async function readRepo(git: GitRunner, gitDir: string, { countAll, rememberedTarget }: { countAll: boolean, rememberedTarget: string | null }): Promise<GitRepoState> {
   const { read, readOptional } = gitReader(git)
 
   const [branchRef, head, branchesOutput, remotesOutput, remoteHeads, status, operation] = await Promise.all([
@@ -104,14 +104,15 @@ async function readRepo(git: GitRunner, gitDir: string, rememberedTarget: string
     remoteDefaultBranches,
     mergeTarget: mergeTargetOf({ branches, remoteDefaultBranches }, rememberedTarget),
     ...parseStatus(status),
-    unpushedCount: null,
     operation,
     operationBranch: operation === 'rebase' ? await rebasingBranch(git, gitDir) : null,
     ...await readArchives(git, { head, remotes, remoteRefs, status }),
   }
-  await findSameNameRemote(git, state, remoteRefs)
-  if (head && remotes.length > 0 && state.branch && !pushedUpstream(state, state.branch))
-    state.unpushedCount = Number((await read(UNPUSHED_COUNT_ARGS)).trim())
+  await inBatches(countAll ? branches : branches.filter(branch => branch.name === state.branch), async (branch) => {
+    await findSameNameRemote(git, state, branch, remoteRefs)
+    if (remotes.length > 0 && !pushedUpstream(state, branch.name))
+      branch.unpushedCount = Number((await read(unpushedCountArgs(branch.name))).trim())
+  })
   return state
 }
 
@@ -177,9 +178,8 @@ async function inBatches<T>(items: T[], each: (item: T) => Promise<void>): Promi
     await Promise.all(items.slice(start, start + CONCURRENCY).map(each))
 }
 
-async function findSameNameRemote(git: GitRunner, state: GitRepoState, remoteRefs: Set<string>): Promise<void> {
-  const branch = state.branches.find(each => each.name === state.branch)
-  if (!branch || pushedUpstream(state, branch.name))
+async function findSameNameRemote(git: GitRunner, state: GitRepoState, branch: GitBranch, remoteRefs: Set<string>): Promise<void> {
+  if (pushedUpstream(state, branch.name))
     return
   const remote = preferredRemotes(state).find(each => remoteRefs.has(`refs/remotes/${each}/${branch.name}`))
   if (!remote)

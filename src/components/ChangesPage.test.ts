@@ -35,6 +35,14 @@ const gateway = vi.hoisted(() => ({
 vi.mock('../api', () => ({ gateway }))
 
 enableAutoUnmount(afterEach)
+
+HTMLDialogElement.prototype.showModal ??= function () {
+  this.open = true
+}
+HTMLDialogElement.prototype.close ??= function () {
+  this.open = false
+  this.dispatchEvent(new Event('close'))
+}
 beforeAll(async () => {
   await renderMarkdown('warmup', {})
 })
@@ -154,6 +162,8 @@ describe('看不到 Git 區時的失敗記號', () => {
     let finish!: (value: unknown) => void
     gateway.pushBranch.mockReturnValue(new Promise(done => finish = done))
     await wrapper.get('[data-test="push"]').trigger('click')
+    await settle()
+    document.querySelector<HTMLButtonElement>('dialog [data-test="confirm"]')!.click()
     select('/q')
     await settle()
     finish({ ok: false, failure: { action: 'push', reason: 'The remote has new commits.', output: 'rejected' } })
@@ -569,14 +579,19 @@ describe('no active changes', () => {
 
     await push.trigger('click')
     await settle()
+    document.querySelector<HTMLButtonElement>('dialog [data-test="confirm"]')!.click()
+    await settle()
 
     expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
     expect(wrapper.get('aside [data-test="git-card"]').element).toBe(card)
     return { wrapper, card }
   }
 
+  const toasts = () => useChangesStore().toasts.map(each => [each.message, each.tone])
+
   it('推送唯一一筆封存的：換成 No active changes，Git 區還在，焦點留在 Git 區', async () => {
     const { wrapper, card } = await pushViewedArchive([])
+    expect(toasts()).toEqual([['add-report pushed', 'success']])
     expect(text(wrapper)).toContain('No active changes')
     expect(wrapper.find('header').exists()).toBe(false)
     expect(document.activeElement).toBe(card)
@@ -584,6 +599,7 @@ describe('no active changes', () => {
 
   it('推送正在看的封存、另有一筆進行中：換到它，Git 區不重新載入', async () => {
     const { wrapper, card } = await pushViewedArchive([active('next')])
+    expect(toasts()).toEqual([['add-report pushed', 'success']])
     expect([useDetailStore().changeName, useDetailStore().source]).toEqual(['next', 'active'])
     expect(card.textContent).not.toContain('Loading…')
     expect(document.activeElement).toBe(card)

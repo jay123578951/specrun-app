@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import type { GitActionResult, GitFetchResult, GitGraph, GitHistoryResult, GitRepoState, GitStateResult } from '../api/git/types'
+import type { GitActionResult, GitFailedAction, GitFetchResult, GitGraph, GitHistoryResult, GitRepoState, GitStateResult } from '../api/git/types'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useChangesStore } from './changes'
 import { useGitStore } from './git'
+import { useProjectsStore } from './projects'
 
 const gateway = vi.hoisted(() => ({
   getGitState: vi.fn(),
@@ -27,7 +29,6 @@ function ready(overrides: Partial<GitRepoState> = {}, ahead = 1): GitStateResult
       remoteDefaultBranches: [],
       mergeTarget: null,
       uncommittedCount: 0,
-      unpushedCount: null,
       conflicts: [],
       operation: null,
       operationBranch: null,
@@ -38,6 +39,8 @@ function ready(overrides: Partial<GitRepoState> = {}, ahead = 1): GitStateResult
   }
 }
 
+const PUSH = { branch: 'dev', sha: 'a1', destination: { remote: 'origin', branch: 'dev', setUpstream: false } }
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((done) => {
@@ -46,7 +49,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-function failed(action: 'push' | 'delete-branch' = 'push'): GitActionResult {
+function failed(action: GitFailedAction = 'push'): GitActionResult {
   return { ok: false, failure: { action, reason: 'nope', output: 'out' } }
 }
 
@@ -84,8 +87,8 @@ describe('git store', () => {
     await git.refresh('/a')
     const pushing = deferred<GitActionResult>()
     gateway.pushBranch.mockReturnValueOnce(pushing.promise)
-    const done = git.push('/a')
-    void git.push('/a')
+    const done = git.push('/a', PUSH)
+    void git.push('/a', PUSH)
     await git.refresh('/a')
     await git.refresh('/b')
     expect(git.runningOf('/a')).toBe('push')
@@ -107,7 +110,7 @@ describe('git store', () => {
     const git = useGitStore()
     await git.refresh('/a')
     gateway.pushBranch.mockResolvedValue(failed())
-    await git.push('/a')
+    await git.push('/a', PUSH)
     await git.refresh('/a')
     expect(git.failureOf('/a')).not.toBeNull()
     gateway.getGitState.mockResolvedValue(changed)
@@ -120,7 +123,7 @@ describe('git store', () => {
     await git.refresh('/a')
     gateway.pushBranch.mockResolvedValue(failed())
     gateway.getGitState.mockResolvedValueOnce({ kind: 'read-failed', output: 'x' })
-    await git.push('/a')
+    await git.push('/a', PUSH)
     await git.refresh('/a')
     expect(git.failureOf('/a')).not.toBeNull()
   })
@@ -133,18 +136,27 @@ describe('git store', () => {
     await git.merge('/a', request)
     expect(git.failureOf('/a')?.action).toBe('delete-branch')
     gateway.pushBranch.mockResolvedValue({ ok: true })
-    await git.push('/a')
+    await git.push('/a', PUSH)
     expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
     gateway.mergeBranch.mockResolvedValue({ ok: true })
     await git.merge('/a', request)
     expect(git.failureOf('/a')).toBeNull()
   })
 
+  it('推送彈窗打開期間每次重讀都數每條分支', async () => {
+    const git = useGitStore()
+    await git.readForDialog('/a', 'push')
+    await git.refresh('/a')
+    git.closeDialog('/a')
+    await git.refresh('/a')
+    expect(gateway.getGitState.mock.calls.map(call => call[1].countAll)).toEqual([true, true, undefined])
+  })
+
   it('合併彈窗打開期間每次重讀都比較所有分支', async () => {
     const git = useGitStore()
-    await git.compareAll('/a')
+    await git.readForDialog('/a', 'merge')
     await git.refresh('/a')
-    git.stopComparing('/a')
+    git.closeDialog('/a')
     await git.refresh('/a')
     expect(gateway.getGitState.mock.calls.map(call => call[1].compareAll)).toEqual([true, true, false])
   })
@@ -181,7 +193,7 @@ describe('git store：規格情境', () => {
   async function failedPush() {
     const git = await read()
     gateway.pushBranch.mockResolvedValueOnce(failed())
-    await git.push('/a')
+    await git.push('/a', PUSH)
     return git
   }
 
@@ -210,15 +222,12 @@ describe('git store：規格情境', () => {
     expect(gateway.getGitState).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['推過的分支推到對應的遠端分支', ready({ branches: [{ name: 'dev', sha: 'a1', worktreePath: null, upstream: { remote: 'team', branch: 'dev', ahead: 2, behind: 0, gone: false } }], remotes: ['origin', 'team'] }), { branch: 'dev', destination: { remote: 'team', branch: 'dev', setUpstream: false } }],
-    ['第一次推送且有兩個遠端', ready({ branch: 'main', branches: [{ name: 'main', sha: 'a1', worktreePath: null, upstream: null }], remotes: ['team', 'origin'] }), { branch: 'main', destination: { remote: 'origin', branch: 'main', setUpstream: true } }],
-  ])('push 只送目前分支：%s', async (_, state, expected) => {
-    gateway.getGitState.mockResolvedValue(state)
+  it('push 原樣送出給定的分支、commit 與目的地', async () => {
     gateway.pushBranch.mockResolvedValue({ ok: true })
     const git = await read()
-    await git.push('/a')
-    expect(gateway.pushBranch.mock.calls).toEqual([['/a', expected]])
+    const request = { branch: 'main', sha: 'm1', destination: { remote: 'team', branch: 'main', setUpstream: true } }
+    await git.push('/a', request)
+    expect(gateway.pushBranch.mock.calls).toEqual([['/a', request]])
   })
 
   it('合併進行中不能再合併或推送，結束後重讀，成功不留訊息', async () => {
@@ -228,7 +237,7 @@ describe('git store：規格情境', () => {
 
     const done = git.merge('/a', request)
     void git.merge('/a', request)
-    void git.push('/a')
+    void git.push('/a', PUSH)
     expect(git.runningOf('/a')).toBe('merge')
 
     merging.resolve({ ok: true })
@@ -244,10 +253,10 @@ describe('git store：規格情境', () => {
     const git = await read('/a')
     const pushingA = deferred<GitActionResult>()
     gateway.pushBranch.mockReturnValueOnce(pushingA.promise).mockResolvedValueOnce({ ok: true })
-    const a = git.push('/a')
+    const a = git.push('/a', PUSH)
 
     await git.refresh('/b')
-    await git.push('/b')
+    await git.push('/b', PUSH)
     expect(gateway.pushBranch.mock.calls.map(call => call[0])).toEqual(['/a', '/b'])
     expect(git.runningOf('/a')).toBe('push')
     expect(git.failureOf('/b')).toBeNull()
@@ -266,7 +275,7 @@ describe('git store：規格情境', () => {
     gateway.pushBranch.mockResolvedValue({ ok: true })
 
     void git.refresh('/a')
-    const done = git.push('/a')
+    const done = git.push('/a', PUSH)
     await flushPromises()
     expect(git.runningOf('/a')).toBe('push')
 
@@ -285,7 +294,7 @@ describe('git store：規格情境', () => {
 
     void git.refresh('/a')
     void git.refresh('/a')
-    const done = git.push('/a')
+    const done = git.push('/a', PUSH)
     inFlight.resolve(ready())
     await flushPromises()
     const readsWhileRunning = gateway.getGitState.mock.calls.length
@@ -307,14 +316,14 @@ describe('git store：規格情境', () => {
     const git = useGitStore()
     await git.refresh('/a')
     gateway.getGitState.mockResolvedValue(ready({ branches: [{ name: 'dev', sha: 'a1', worktreePath: null, upstream: { remote: 'team', branch: 'dev', ahead: 1, behind: 0, gone: false } }] }))
-    await git.push('/a')
+    await git.push('/a', PUSH)
     expect(git.failureOf('/a')).toMatchObject({ cause: 'remote-ahead', destination })
   })
 
   it('再試一次成功後訊息消失，即使讀到的狀態沒有變', async () => {
     const git = await failedPush()
     gateway.pushBranch.mockResolvedValueOnce({ ok: true })
-    await git.push('/a')
+    await git.push('/a', PUSH)
     expect(git.failureOf('/a')).toBeNull()
   })
 
@@ -364,7 +373,7 @@ describe('git store：規格情境', () => {
     const git = await read()
     const pushing = deferred<GitActionResult>()
     gateway.pushBranch.mockReturnValueOnce(pushing.promise)
-    const done = git.push('/a')
+    const done = git.push('/a', PUSH)
     git.forget('/a')
     pushing.resolve(failed())
     await done
@@ -557,7 +566,7 @@ describe('git store：History', () => {
     await git.refresh('/a')
     const pushing = deferred<GitActionResult>()
     gateway.pushBranch.mockReturnValueOnce(pushing.promise)
-    const done = git.push('/a')
+    const done = git.push('/a', PUSH)
     await git.openHistory('/a')
     await git.fetchRemotes('/a')
     expect(gateway.fetchRemotes).not.toHaveBeenCalled()
@@ -577,7 +586,7 @@ describe('git store：History', () => {
     expect(git.historyOf('/a')!.graph).toEqual(graph())
 
     gateway.pushBranch.mockResolvedValue({ ok: true })
-    await git.push('/a')
+    await git.push('/a', PUSH)
     expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
 
     gateway.getGitState.mockClear()
@@ -650,5 +659,203 @@ describe('git store：History', () => {
     fetching.resolve({ failures: [] })
     await done
     expect(git.historyOf('/a')).toBeNull()
+  })
+})
+
+describe('成功的提示', () => {
+  const MERGE = { branch: 'feat/x', head: 'a1', target: 'main', targetSha: 'b1', deleteBranch: true }
+  const shown = () => useChangesStore().toasts.map(toast => [toast.message, toast.tone])
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    gateway.getGitState.mockResolvedValue(ready())
+    gateway.mergeBranch.mockResolvedValue({ ok: true })
+    gateway.pushBranch.mockResolvedValue({ ok: true })
+    useProjectsStore().currentPath = '/a'
+  })
+
+  it('合併成功', async () => {
+    await useGitStore().merge('/a', MERGE)
+    expect(shown()).toEqual([['Merged into main', 'success']])
+  })
+
+  it('推送成功寫目的地的分支，在重讀狀態之前就發出', async () => {
+    const late = deferred<GitStateResult>()
+    gateway.getGitState.mockReturnValueOnce(late.promise)
+    const done = useGitStore().push('/a', { ...PUSH, destination: { remote: 'team', branch: 'other', setUpstream: false } })
+    await flushPromises()
+    expect(shown()).toEqual([['Pushed to team/other', 'success']])
+    late.resolve(ready())
+    await done
+  })
+
+  it('切到別的專案', async () => {
+    const pushing = deferred<GitActionResult>()
+    gateway.pushBranch.mockReturnValueOnce(pushing.promise)
+    const done = useGitStore().push('/a', PUSH)
+    useProjectsStore().currentPath = '/b'
+    pushing.resolve({ ok: true })
+    await done
+    expect(shown()).toEqual([])
+  })
+
+  it('在終端機推送：只是重讀，沒有提示', async () => {
+    await useGitStore().refresh('/a')
+    gateway.getGitState.mockResolvedValue(ready({}, 0))
+    await useGitStore().refresh('/a')
+    expect(shown()).toEqual([])
+  })
+
+  it('推的不是目前分支：寫推送的那一條的目的地', async () => {
+    gateway.getGitState.mockResolvedValue(ready({ branch: 'feat/x' }))
+    await useGitStore().refresh('/a')
+    await useGitStore().push('/a', { branch: 'main', sha: 'm1', destination: { remote: 'origin', branch: 'main', setUpstream: false } })
+    expect(shown()).toEqual([['Pushed to origin/main', 'success']])
+  })
+
+  it('切走又切回來才完成：照樣有提示', async () => {
+    const pushing = deferred<GitActionResult>()
+    gateway.pushBranch.mockReturnValueOnce(pushing.promise)
+    const done = useGitStore().push('/a', PUSH)
+    useProjectsStore().currentPath = '/b'
+    useProjectsStore().currentPath = '/a'
+    pushing.resolve({ ok: true })
+    await done
+    expect(shown()).toEqual([['Pushed to origin/dev', 'success']])
+  })
+
+  it.each([['/a', '/b'], ['/b', '/a']])('兩個專案同時推送，%s 先完成：只有目前專案 /b 的提示', async (first, second) => {
+    const pending: Record<string, ReturnType<typeof deferred<GitActionResult>>> = { '/a': deferred(), '/b': deferred() }
+    gateway.pushBranch.mockImplementation((path: string) => pending[path]!.promise)
+    const a = useGitStore().push('/a', PUSH)
+    useProjectsStore().currentPath = '/b'
+    const b = useGitStore().push('/b', { ...PUSH, destination: { remote: 'origin', branch: 'ui', setUpstream: false } })
+    pending[first]!.resolve({ ok: true })
+    await flushPromises()
+    pending[second]!.resolve({ ok: true })
+    await Promise.all([a, b])
+    expect(shown()).toEqual([['Pushed to origin/ui', 'success']])
+  })
+})
+
+describe('失敗的提示', () => {
+  const MERGE = { branch: 'feat/x', head: 'a1', target: 'main', targetSha: 'b1', deleteBranch: true }
+  const PUSH_MAIN = { branch: 'main', sha: 'm1', destination: { remote: 'origin', branch: 'main', setUpstream: false } }
+  const toasts = () => useChangesStore().toasts
+  const shown = () => toasts().map(toast => [toast.message, toast.tone])
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    vi.useFakeTimers()
+    gateway.getGitState.mockResolvedValue(ready())
+    gateway.mergeBranch.mockResolvedValue({ ok: true })
+    gateway.pushBranch.mockResolvedValue({ ok: true })
+    useProjectsStore().currentPath = '/a'
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('推送失敗：沒附原因，6 秒後消失，Git 區的訊息仍在', async () => {
+    gateway.pushBranch.mockResolvedValue(failed())
+    const git = useGitStore()
+    await git.push('/a', PUSH)
+    expect(shown()).toEqual([['Push failed', 'error']])
+    expect(toasts()[0]!.detail).toBeUndefined()
+
+    vi.advanceTimersByTime(5999)
+    expect(shown()).toEqual([['Push failed', 'error']])
+    vi.advanceTimersByTime(1)
+    expect(shown()).toEqual([])
+    expect(git.failureOf('/a')).toMatchObject({ action: 'push', reason: 'nope' })
+  })
+
+  it('推送別條分支失敗：寫出是哪一條', async () => {
+    gateway.getGitState.mockResolvedValue(ready({ branch: 'feat/x' }))
+    gateway.pushBranch.mockResolvedValue(failed())
+    const git = useGitStore()
+    await git.refresh('/a')
+    await git.push('/a', PUSH_MAIN)
+    expect(shown()).toEqual([['Push failed for main', 'error']])
+  })
+
+  it('目前分支照重讀後的結果判斷', async () => {
+    gateway.pushBranch.mockResolvedValue(failed())
+    const git = useGitStore()
+    await git.refresh('/a')
+    gateway.getGitState.mockResolvedValue(ready({ branch: 'main' }))
+    await git.push('/a', PUSH)
+    expect(shown()).toEqual([['Push failed for dev', 'error']])
+  })
+
+  it.each([
+    ['merge', 'Merge failed'],
+    ['delete-branch', 'Branch not deleted'],
+    ['update-files', 'Some files differ'],
+  ] as const)('合併的結果是 %s：%s', async (action, title) => {
+    gateway.mergeBranch.mockResolvedValue(failed(action))
+    await useGitStore().merge('/a', MERGE)
+    expect(shown()).toEqual([[title, 'error']])
+  })
+
+  it('失敗後馬上再試而且成功：換成成功的提示', async () => {
+    gateway.pushBranch.mockResolvedValueOnce(failed())
+    const git = useGitStore()
+    await git.push('/a', PUSH)
+    await git.push('/a', PUSH)
+    expect(shown()).toEqual([['Pushed to origin/dev', 'success']])
+  })
+
+  it('先成功再失敗：成功的提示被換掉', async () => {
+    const git = useGitStore()
+    await git.push('/a', PUSH)
+    gateway.pushBranch.mockResolvedValueOnce(failed())
+    await git.push('/a', PUSH)
+    expect(shown()).toEqual([['Push failed', 'error']])
+  })
+
+  it('合併的兩種失敗前後發生：只留最新的一則', async () => {
+    const git = useGitStore()
+    gateway.mergeBranch.mockResolvedValueOnce(failed('merge')).mockResolvedValueOnce(failed('delete-branch'))
+    await git.merge('/a', MERGE)
+    await git.merge('/a', MERGE)
+    expect(shown()).toEqual([['Branch not deleted', 'error']])
+  })
+
+  it('推送的結果不換掉合併的提示與其他提示', async () => {
+    const git = useGitStore()
+    useChangesStore().notify('Refresh failed.', 'why', 'refresh')
+    gateway.mergeBranch.mockResolvedValue(failed('merge'))
+    await git.merge('/a', MERGE)
+    gateway.pushBranch.mockResolvedValue(failed())
+    await git.push('/a', PUSH)
+    expect(shown().map(([message]) => message)).toEqual(['Refresh failed.', 'Merge failed', 'Push failed'])
+  })
+
+  it('切到別的專案：沒有提示', async () => {
+    const pushing = deferred<GitActionResult>()
+    gateway.pushBranch.mockReturnValueOnce(pushing.promise)
+    const git = useGitStore()
+    const done = git.push('/a', PUSH)
+    useProjectsStore().currentPath = '/b'
+    pushing.resolve(failed())
+    await done
+    expect(shown()).toEqual([])
+    expect(git.failureOf('/a')).not.toBeNull()
+  })
+
+  it('重讀期間切到別的專案：沒有提示', async () => {
+    const late = deferred<GitStateResult>()
+    gateway.getGitState.mockReturnValueOnce(late.promise)
+    gateway.pushBranch.mockResolvedValue(failed())
+    const done = useGitStore().push('/a', PUSH)
+    await flushPromises()
+    useProjectsStore().currentPath = '/b'
+    late.resolve(ready())
+    await done
+    expect(shown()).toEqual([])
   })
 })

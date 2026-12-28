@@ -30,6 +30,8 @@ const gateway = vi.hoisted(() => ({
 
 vi.mock('../api', () => ({ gateway }))
 
+const PUSH = { branch: 'dev', sha: 'a1', destination: { remote: 'origin', branch: 'dev', setUpstream: false } }
+
 const change = (name: string): ChangeSummary => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress', lastModified: 1, createdAt: null, summary: '' })
 const parked = (name: string): ParkedSummary => ({ name, completedTasks: 1, totalTasks: 2, status: 'in-progress', parkedAt: 1, currentSection: null, createdAt: null, summary: '' })
 const answer = (content: string) => ({ ok: true, detail: { name: 'a', artifacts: [{ id: 'proposal', missing: false, files: [{ path: 'proposal.md', content }] }] } })
@@ -1002,7 +1004,7 @@ describe('detail store：還沒推的封存', () => {
     state: {
       branch: 'main',
       head: 'abc',
-      branches: [],
+      branches: [{ name: 'main', sha: 'abc', upstream: null }],
       remotes: ['origin'],
       conflicts: [],
       operation: null,
@@ -1374,8 +1376,8 @@ describe('detail store：還沒推的封存', () => {
     expect([shown(), toasts()]).toEqual([['fix-login', 'active'], ['add-report pushed']])
   })
 
-  it('在 App 按 Push 成功：不用別的通知就換走並從頭打開，提示是 6 秒後消失的告知', async () => {
-    gateway.getGitState.mockImplementation(async () => ({ ...gitNow(), state: { ...gitNow().state, branch: 'feat/add-report' } }))
+  it('在 App 按 Push 成功：不用別的通知就換走並從頭打開，提示是 6 秒後消失的成功提示', async () => {
+    gateway.getGitState.mockImplementation(async () => ({ ...gitNow(), state: { ...gitNow().state, branch: 'feat/add-report', branches: [{ name: 'feat/add-report', sha: 'abc', upstream: null }] } }))
     await viewing()
     useDetailStore().rememberScroll(300)
     const opened = useDetailStore().openCount
@@ -1383,21 +1385,136 @@ describe('detail store：還沒推的封存', () => {
       push()
       return { ok: true }
     })
-    await useGitStore().push('/p')
+    await useGitStore().push('/p', PUSH)
     await flush()
 
     expect([shown(), useDetailStore().openCount, useDetailStore().rememberedScroll()]).toEqual([['fix-login', 'active'], opened + 1, 0])
-    expect(useChangesStore().toasts.map(each => [each.message, each.tone])).toEqual([['add-report pushed', 'info']])
+    expect(useChangesStore().toasts.map(each => [each.message, each.tone])).toEqual([['add-report pushed', 'success']])
     await vi.advanceTimersByTimeAsync(5999)
     expect(toasts()).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(toasts()).toEqual([])
   })
 
+  it('在 App 推送、封存清單要等：先顯示 Pushed to，換走時原地換掉文字', async () => {
+    await viewing()
+    archive('b', 'unpushed', 9)
+    slowList(1000)
+    gateway.pushBranch.mockImplementation(async () => {
+      push('add-report')
+      return { ok: true }
+    })
+    await useGitStore().push('/p', PUSH)
+    await flush()
+    const [{ id }] = useChangesStore().toasts
+    expect(toasts()).toEqual(['Pushed to origin/dev'])
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(useChangesStore().toasts.map(each => [each.id, each.message])).toEqual([[id, 'add-report pushed']])
+  })
+
+  async function pushWithSlowRest({ git = 0, list }: { git?: number, list: number }) {
+    await viewing()
+    archive('b', 'unpushed', 9)
+    slowList(list)
+    gateway.pushBranch.mockImplementation(async () => {
+      push('add-report')
+      if (git)
+        gateway.getGitState.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(gitNow()), git)))
+      return { ok: true }
+    })
+    void useGitStore().push('/p', PUSH)
+    await flush()
+  }
+
+  const toastsNow = () => useChangesStore().toasts.map(each => [each.message, each.tone])
+
+  it('在 App 推送、封存清單超過 3 秒：同一則換成 pushed，從換掉起算 6 秒', async () => {
+    await pushWithSlowRest({ list: 5000 })
+    const [{ id }] = useChangesStore().toasts
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(toasts()).toEqual(['Pushed to origin/dev'])
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(useChangesStore().toasts.map(each => [each.id, each.message])).toEqual([[id, 'add-report pushed']])
+    await vi.advanceTimersByTimeAsync(5999)
+    expect(toasts()).toEqual(['add-report pushed'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(toasts()).toEqual([])
+  })
+
+  it('在 App 推送、換走前使用者關掉第一則：換走的提示照樣出現', async () => {
+    await pushWithSlowRest({ list: 1000 })
+    useChangesStore().dismissToast(useChangesStore().toasts[0]!.id)
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(toastsNow()).toEqual([['add-report pushed', 'success']])
+  })
+
+  it('在 App 推送、第一則快到 6 秒才換走：換掉文字後重新計時', async () => {
+    await pushWithSlowRest({ git: 5000, list: 500 })
+    await vi.advanceTimersByTimeAsync(5500)
+    expect(toasts()).toEqual(['add-report pushed'])
+
+    await vi.advanceTimersByTimeAsync(5999)
+    expect(toasts()).toEqual(['add-report pushed'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(toasts()).toEqual([])
+  })
+
+  it('在 App 推送、第一則消失後才換走：另出一則', async () => {
+    await pushWithSlowRest({ git: 7000, list: 500 })
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(toasts()).toEqual([])
+
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(toastsNow()).toEqual([['add-report pushed', 'success']])
+  })
+
+  it.each([
+    ['只有正在看的一筆', []],
+    ['一次推好幾筆', [{ name: 'b', at: 5 }, { name: 'c', at: 6 }]],
+  ])('在 App 推送（%s）：任何時間點都只有一則', async (_, others) => {
+    await viewing(...others)
+    const seen: string[][] = []
+    watch(() => useChangesStore().toasts, list => seen.push(list.map(each => each.message)), { flush: 'sync' })
+    gateway.pushBranch.mockImplementation(async () => {
+      push()
+      return { ok: true }
+    })
+    await useGitStore().push('/p', PUSH)
+    await flush()
+
+    expect(seen).toEqual([['Pushed to origin/dev'], ['add-report pushed']])
+  })
+
+  it('在終端機推送：沒有 Pushed to，換走的提示是成功的樣子', async () => {
+    await viewing()
+    push()
+    await notify()
+
+    expect(toastsNow()).toEqual([['add-report pushed', 'success']])
+  })
+
+  it('在 App 推送時人在別頁：回來換走，不出現 add-report pushed', async () => {
+    await viewing()
+    useViewStore().show('specs')
+    gateway.pushBranch.mockImplementation(async () => {
+      push()
+      return { ok: true }
+    })
+    await useGitStore().push('/p', PUSH)
+    await flush()
+    useViewStore().show('changes')
+    await flush()
+
+    expect([shown(), toasts()]).toEqual([['fix-login', 'active'], ['Pushed to origin/dev']])
+  })
+
   it('在 App 按 Push 失敗：不動', async () => {
     await viewing()
     gateway.pushBranch.mockResolvedValue({ ok: false, failure: { action: 'push', output: 'rejected' } })
-    await useGitStore().push('/p')
+    await useGitStore().push('/p', PUSH)
     await vi.advanceTimersByTimeAsync(10_000)
 
     expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
@@ -1409,10 +1526,10 @@ describe('detail store：還沒推的封存', () => {
     await reading()
     const [content, opened] = [useDetailStore().detail, useDetailStore().openCount]
     gateway.pushBranch.mockResolvedValue({ ok: true })
-    await useGitStore().push('/p')
+    await useGitStore().push('/p', PUSH)
     await notify()
 
-    expect([shown(), useDetailStore().detail === content, useDetailStore().openCount, toasts()]).toEqual([['add-report', 'active'], true, opened, []])
+    expect([shown(), useDetailStore().detail === content, useDetailStore().openCount, toasts()]).toEqual([['add-report', 'active'], true, opened, ['Pushed to origin/dev']])
   })
 
   it('別的封存被推上去：看著的不動、沒有提示，那一筆不再列出', async () => {
@@ -1451,6 +1568,70 @@ describe('detail store：還沒推的封存', () => {
     await read()
     await flush()
   }
+
+  const RESULTS = [
+    ['成功', { ok: true }],
+    ['失敗', { ok: false, failure: { action: 'push', output: 'rejected' } }],
+  ] as const
+
+  function heldPush() {
+    let finish!: (result: unknown) => void
+    gateway.pushBranch.mockImplementation(() => new Promise(resolve => finish = resolve))
+    const done = useGitStore().push('/p', PUSH)
+    return async (result: unknown) => {
+      finish(result)
+      await done
+      await flush()
+    }
+  }
+
+  it.each(RESULTS)('推送中讀到它已經推上去（按推送前發出的讀取）：不換走，推送%s回來後才換走，只有一則', async (_, result) => {
+    await viewing()
+    let answer!: () => void
+    gateway.getGitState.mockImplementationOnce(() => new Promise(resolve => answer = () => resolve(gitNow())))
+    const earlier = read()
+    const finish = heldPush()
+    push()
+    answer()
+    await earlier
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect([useGitStore().runningOf('/p'), shown(), toasts()]).toEqual(['push', ['add-report', 'archived'], []])
+
+    await finish(result)
+    expect([shown(), toastsNow()]).toEqual([['fix-login', 'active'], [['add-report pushed', 'success']]])
+  })
+
+  it('推送中讀到已經推上去、沒有別的封存：推送期間不重新指派封存清單', async () => {
+    await viewing()
+    let answer!: () => void
+    gateway.getGitState.mockImplementationOnce(() => new Promise(resolve => answer = () => resolve(gitNow())))
+    const earlier = read()
+    heldPush()
+    push()
+    let assigned = 0
+    watch(() => useChangesStore().archived, () => assigned++, { flush: 'sync' })
+    answer()
+    await earlier
+    await flush()
+
+    expect([useGitStore().runningOf('/p'), gitNow().state.openArchives, assigned]).toEqual(['push', [], 0])
+  })
+
+  it.each([
+    [...RESULTS[0], ['b'], ['fix-login', 'active']],
+    [...RESULTS[1], [], ['b', 'archived']],
+  ] as const)('等封存清單時按下推送：推送中不換走，推送%s回來後才換走，只有一則', async (_, result, pushed, expected) => {
+    await waiting()
+    const finish = heldPush()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect([useGitStore().runningOf('/p'), shown(), toasts()]).toEqual(['push', ['add-report', 'archived'], []])
+
+    if (pushed.length)
+      push(...pushed)
+    await finish(result)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect([shown(), toastsNow()]).toEqual([expected, [['add-report pushed', 'success']]])
+  })
 
   it('封存清單還沒回來：留在原本內容，回來後直接換到最近修改的那一筆', async () => {
     await waiting()
@@ -1558,6 +1739,30 @@ describe('detail store：還沒推的封存', () => {
 
     await vi.advanceTimersByTimeAsync(2000)
     expect([shown(), toasts()]).toEqual([['fix-login', 'active'], ['add-report pushed']])
+  })
+
+  it('回來時 git 讀取失敗：先留著，下一次讀到才換走並提示', async () => {
+    await viewing()
+    useViewStore().show('specs')
+    push()
+    gateway.getGitState.mockResolvedValue({ kind: 'read-failed', output: 'x' })
+    useViewStore().show('changes')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect([shown(), toasts()]).toEqual([['add-report', 'archived'], []])
+
+    gateway.getGitState.mockImplementation(async () => gitNow())
+    await notify()
+    expect([shown(), toasts()]).toEqual([['fix-login', 'active'], ['add-report pushed']])
+  })
+
+  it('等待封存清單時離開再回來：直接換走，沒有提示', async () => {
+    await waiting()
+    useViewStore().show('specs')
+    await vi.advanceTimersByTimeAsync(1000)
+    useViewStore().show('changes')
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect([shown(), toasts()]).toEqual([['b', 'archived'], []])
   })
 
   it('離開期間被封存：回來仍是那一筆', async () => {

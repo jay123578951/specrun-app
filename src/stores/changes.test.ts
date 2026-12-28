@@ -366,6 +366,32 @@ describe('提示停留多久', () => {
     vi.useRealTimers()
   })
 
+  it('同來源的成功提示原地換掉文字，重新計時', () => {
+    const store = useChangesStore()
+    store.notifySuccess('Pushed to origin/main', 'push')
+    store.notify('Failed.')
+    const { id } = store.toasts[0]!
+
+    vi.advanceTimersByTime(4000)
+    store.notifySuccess('add-report pushed', 'push')
+    expect(messages()).toEqual(['add-report pushed', 'Failed.'])
+    expect(store.toasts[0]!.id).toBe(id)
+
+    vi.advanceTimersByTime(5999)
+    expect(messages()).toEqual(['add-report pushed'])
+    vi.advanceTimersByTime(1)
+    expect(messages()).toEqual([])
+  })
+
+  it('成功提示換掉同來源的失敗提示，其他提示不動', () => {
+    const store = useChangesStore()
+    store.notify('Push failed', undefined, 'push')
+    store.notify('Merge failed', undefined, 'merge')
+
+    store.notifySuccess('add-report pushed', 'push')
+    expect(messages()).toEqual(['Merge failed', 'add-report pushed'])
+  })
+
   it('沒附原因的 6 秒後消失', () => {
     const store = useChangesStore()
     store.notify('Failed.')

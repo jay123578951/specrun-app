@@ -359,7 +359,7 @@ describe('webGateway.getGitState／mergeBranch／pushBranch: 請求與回應', (
     return fetchMock
   }
   const merge = { branch: 'feat/x', head: 'a', target: 'dev', targetSha: 'b', deleteBranch: true }
-  const push = { branch: 'dev', destination: { remote: 'origin', branch: 'dev', setUpstream: false } }
+  const push = { branch: 'dev', sha: 'c', destination: { remote: 'origin', branch: 'dev', setUpstream: false } }
 
   it('讀取狀態：路徑放在 query，要算全部分支時帶 compare=all，記住的合併目標放在 target', async () => {
     const fetchMock = respond({ kind: 'not-a-repo' })
@@ -367,8 +367,9 @@ describe('webGateway.getGitState／mergeBranch／pushBranch: 請求與回應', (
     expect(await webGateway.getGitState('/a b')).toEqual({ kind: 'not-a-repo' })
     await webGateway.getGitState('/a b', { compareAll: true, rememberedTarget: null })
     await webGateway.getGitState('/a b', { rememberedTarget: 'feat/a&b' })
+    await webGateway.getGitState('/a b', { countAll: true })
 
-    expect(fetchMock.mock.calls).toEqual([['/api/git?path=%2Fa+b'], ['/api/git?path=%2Fa+b&compare=all'], ['/api/git?path=%2Fa+b&target=feat%2Fa%26b']])
+    expect(fetchMock.mock.calls).toEqual([['/api/git?path=%2Fa+b'], ['/api/git?path=%2Fa+b&compare=all'], ['/api/git?path=%2Fa+b&target=feat%2Fa%26b'], ['/api/git?path=%2Fa+b&count=all']])
   })
 
   it('合併與推送：POST 專案路徑與請求內容，400 的失敗 body 原樣回傳', async () => {

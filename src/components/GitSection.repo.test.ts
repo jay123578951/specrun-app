@@ -110,13 +110,17 @@ async function open() {
     title: () => wrapper.get('[data-test="branch"]').text(),
     status: () => wrapper.findAll('[data-test="status"] p').map(line => line.text()),
     buttons: () => wrapper.findAll('[data-test="actions"] button').map(button => button.text()),
-    pushTitle: () => wrapper.get('[data-test="push"]').attributes('title'),
     failure: () => wrapper.find('[data-test="failure"]'),
     async press(action: 'merge' | 'push' | 'failure-copy') {
       await wrapper.get(`[data-test="${action}"]`).trigger('click')
       await flushPromises()
     },
   }
+}
+
+async function confirmPush() {
+  await body().get('dialog [data-test="confirm"]').trigger('click')
+  await flushPromises()
 }
 
 async function confirmMerge({ keep = false } = {}) {
@@ -142,6 +146,7 @@ describe('git 區接上真的 git', () => {
     expect(git('branch', '--format=%(refname:short)')).toBe('dev')
 
     await view.press('push')
+    await confirmPush()
 
     expect(view.status()).toEqual(['Everything is committed and pushed'])
     expect(view.buttons()).toEqual([])
@@ -232,6 +237,7 @@ describe('git 區接上真的 git', () => {
     const view = await open()
 
     await view.press('push')
+    await confirmPush()
 
     expect(view.failure().text()).toContain('Push failed')
     expect(view.failure().text()).toContain('The remote has new commits.')
@@ -251,6 +257,71 @@ describe('git 區接上真的 git', () => {
     expect(view.status()).toEqual(['Everything is committed and pushed'])
   })
 
+  it('在彈窗選別條分支推送：只推那一條，目前分支與工作區不變', async () => {
+    git('switch', '-q', 'dev')
+    commit('mine')
+    git('switch', '-q', 'feat/x')
+    writeFileSync(join(repo, 'draft'), 'x')
+    const before = [git('symbolic-ref', 'HEAD'), git('rev-parse', 'HEAD'), git('status', '--porcelain')]
+    const view = await open()
+
+    await view.press('push')
+    expect(body().findAll('dialog option').map(option => option.text())).toEqual(['feat/x · 1 commit', 'dev · 1 commit'])
+    await body().get('dialog select').setValue('dev')
+    await confirmPush()
+
+    expect(view.failure().exists()).toBe(false)
+    expect(git('ls-remote', '--heads', 'origin')).toBe(`${git('rev-parse', 'dev')}\trefs/heads/dev`)
+    expect([git('symbolic-ref', 'HEAD'), git('rev-parse', 'HEAD'), git('status', '--porcelain')]).toEqual(before)
+  })
+
+  it('別條分支被拒：重讀與再開彈窗時訊息留著，在別處推上去後消失', async () => {
+    git('switch', '-q', 'dev')
+    commit('mine')
+    git('switch', '-q', 'feat/x')
+    const other = join(root, 'clone')
+    execFileSync('git', ['clone', '-q', '-b', 'dev', join(root, 'origin.git'), other], { env })
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'theirs'], { cwd: other, env })
+    execFileSync('git', ['push', '-q'], { cwd: other, env })
+    const view = await open()
+
+    await view.press('push')
+    await body().get('dialog select').setValue('dev')
+    await confirmPush()
+    await useGitStore().refresh(repo)
+    await view.press('push')
+    await body().get('dialog [data-test="cancel"]').trigger('click')
+    await flushPromises()
+
+    expect(view.failure().text()).toContain('Push failed for dev')
+    expect(view.failure().text()).toContain('The remote has new commits.')
+    await view.press('failure-copy')
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('merge origin/dev into dev.'))
+    expect(writeText.mock.calls[0]![0]).toContain('I am on feat/x now.')
+
+    git('switch', '-q', 'dev')
+    git('pull', '-q', '--rebase')
+    git('push', '-q')
+    git('switch', '-q', 'feat/x')
+    await useGitStore().refresh(repo)
+    await flushPromises()
+
+    expect(view.failure().exists()).toBe(false)
+  })
+
+  it('彈窗開著時多了 commit 而 App 還沒讀到：按 Push 不推送，顯示最新狀態', async () => {
+    const view = await open()
+    await view.press('push')
+    expect(body().get('dialog [data-test="note"]').text()).toContain('1 commit will be pushed.')
+    commit('two')
+
+    await confirmPush()
+
+    expect(git('ls-remote', '--heads', 'origin', 'feat/x')).toBe('')
+    expect(view.failure().text()).toContain('The branches changed. Check the latest status, then try again.')
+    expect(view.status()).toEqual(['2 committed'])
+  })
+
   it('pre-push 印出帶密碼的網址：畫面與複製的文字都看不到密碼', async () => {
     git('switch', '-q', 'dev')
     commit('mine')
@@ -261,6 +332,7 @@ describe('git 區接上真的 git', () => {
     const view = await open()
 
     await view.press('push')
+    await confirmPush()
     await view.press('failure-copy')
     await view.wrapper.get('[data-test="details"]').trigger('click')
 
@@ -308,7 +380,8 @@ describe('git 區接上真的 git', () => {
     expect(view.title()).toBe('jay')
     expect(view.status()).toEqual(['1 committed'])
     expect(view.buttons()).toContain('Push')
-    expect(view.pushTitle()).toBe('Push to origin/jay')
+    await view.press('push')
+    expect(body().get('dialog [data-test="note"]').text()).toContain('Pushes to origin/jay.')
   })
 
   it('推過的分支合併：預設不刪，分支與遠端都留著', async () => {

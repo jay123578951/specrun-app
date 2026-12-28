@@ -643,7 +643,8 @@ export const useDetailStore = defineStore('detail', () => {
   }
 
   async function leavePushed(dir: string): Promise<void> {
-    if (chosenElsewhere() || leaving?.dir === dir)
+    const isRunning = () => !!useGitStore().runningOf(useProjectsStore().currentPath)
+    if (isRunning() || chosenElsewhere() || leaving?.dir === dir)
       return
 
     const mine = { dir }
@@ -655,12 +656,12 @@ export const useDetailStore = defineStore('detail', () => {
     if (leaving !== mine)
       return
     leaving = null
-    if (archiveDir.value !== dir || chosenElsewhere() || !isPushed(dir))
+    if (archiveDir.value !== dir || isRunning() || chosenElsewhere() || !isPushed(dir))
       return
 
     const message = `${changeName.value} ${repo()!.remotes.length ? 'pushed' : 'committed'}`
     openLatest({ dir })
-    useChangesStore().notifyInfo(message)
+    useChangesStore().notifySuccess(message, 'push')
   }
 
   async function resume(): Promise<void> {

@@ -3,6 +3,7 @@ import type { GitActionResult, GitFailure, GitStateResult } from '../api/git/typ
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useChangesStore } from '../stores/changes'
 import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { branch, onDev, ready, upstream } from './git-fixture'
@@ -64,10 +65,16 @@ async function press(wrapper: Wrapper, selector: string) {
   await flushPromises()
 }
 
+async function confirmPush(wrapper: Wrapper) {
+  await press(wrapper, '[data-test="push"]')
+  document.querySelector<HTMLButtonElement>('dialog [data-test="confirm"]')!.click()
+  await flushPromises()
+}
+
 async function failPush(failure: Partial<GitFailure> = {}) {
   const wrapper = await open(onDev())
   pushFails(failure)
-  await press(wrapper, '[data-test="push"]')
+  await confirmPush(wrapper)
   return wrapper
 }
 
@@ -81,7 +88,7 @@ const request = { branch: 'feat/x', head: 'abcdef1234', target: 'dev', targetSha
 
 describe('git 區的內容', () => {
   it('沒推過的分支顯示名稱、狀態，Merge 與 Push 排成一排且外觀相同', async () => {
-    const wrapper = await open(ready({ unpushedCount: 2 }))
+    const wrapper = await open(ready({ branches: [branch('dev', { upstream: upstream('dev') }), branch('feat/x', { unpushedCount: 2 })] }))
 
     expect(wrapper.get('[data-test="branch"]').text()).toBe('feat/x')
     expect(status(wrapper)).toEqual(['2 committed'])
@@ -100,7 +107,7 @@ describe('git 區的內容', () => {
     const wrapper = await open(onDev(2, 4))
     gateway.pushBranch.mockResolvedValue({ ok: true })
 
-    await press(wrapper, '[data-test="push"]')
+    await confirmPush(wrapper)
 
     expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
     expect(writeText).not.toHaveBeenCalled()
@@ -114,7 +121,7 @@ describe('git 區的內容', () => {
   })
 
   it('只有一條分支、沒推過時只有 Push', async () => {
-    const wrapper = await open(ready({ branches: [branch('feat/x')], mergeTarget: null }))
+    const wrapper = await open(ready({ branches: [branch('feat/x', { unpushedCount: 1 })], mergeTarget: null }))
 
     expect(buttons(wrapper)).toEqual(['Push'])
   })
@@ -125,11 +132,11 @@ describe('git 區的內容', () => {
     expect(buttons(wrapper)).toEqual(['Merge'])
   })
 
-  it('剛開的分支寫 Nothing to commit，仍有 Merge 與 Push', async () => {
-    const wrapper = await open(ready({ unpushedCount: 0 }))
+  it('剛開的分支寫 Nothing to commit，只有 Merge', async () => {
+    const wrapper = await open(ready({ branches: [branch('dev', { upstream: upstream('dev') }), branch('feat/x', { unpushedCount: 0 })] }))
 
     expect(status(wrapper)).toEqual(['Nothing to commit'])
-    expect(buttons(wrapper)).toEqual(['Merge', 'Push'])
+    expect(buttons(wrapper)).toEqual(['Merge'])
   })
 
   it('只有遠端有新 commit 時寫出數字，沒有 Push', async () => {
@@ -139,17 +146,16 @@ describe('git 區的內容', () => {
     expect(pushButton(wrapper).exists()).toBe(false)
   })
 
-  it('推送的目的地寫在滑鼠停留的說明', async () => {
+  it('滑鼠停在 Push 上沒有說明', async () => {
     const wrapper = await open(onDev())
 
-    expect(pushButton(wrapper).attributes('title')).toBe('Push to origin/dev')
+    expect(pushButton(wrapper).attributes('title')).toBeUndefined()
   })
 
-  it('目的地名稱不同時狀態與說明都寫出', async () => {
+  it('目的地名稱不同時狀態寫出', async () => {
     const wrapper = await open(ready({ branch: 'team-dev', branches: [branch('team-dev', { upstream: upstream('dev', 1) })] }))
 
     expect(status(wrapper)).toEqual(['1 committed', 'Pushes to origin/dev'])
-    expect(pushButton(wrapper).attributes('title')).toBe('Push to origin/dev')
   })
 
   it('合併按鈕不寫目標的名稱', async () => {
@@ -159,13 +165,13 @@ describe('git 區的內容', () => {
     expect(mergeButton(wrapper).attributes('title')).toBeUndefined()
   })
 
-  it('沒推過的分支按 Push 直接推送，不開彈窗', async () => {
+  it('沒推過的分支在彈窗確認後推送，彈窗隨即關閉', async () => {
     const wrapper = await open(ready())
     gateway.pushBranch.mockResolvedValue({ ok: true })
 
-    await press(wrapper, '[data-test="push"]')
+    await confirmPush(wrapper)
 
-    expect(gateway.pushBranch).toHaveBeenCalledExactlyOnceWith('/p', { branch: 'feat/x', destination: { remote: 'origin', branch: 'feat/x', setUpstream: true } })
+    expect(gateway.pushBranch).toHaveBeenCalledExactlyOnceWith('/p', { branch: 'feat/x', sha: 'feat/x-sha', destination: { remote: 'origin', branch: 'feat/x', setUpstream: true } })
     expect(document.querySelector('dialog')).toBeNull()
   })
 
@@ -173,10 +179,12 @@ describe('git 區的內容', () => {
     const pushed = (ahead: number) => ready({ branches: [branch('dev', { upstream: upstream('dev') }), branch('feat/x', { upstream: upstream('feat/x', ahead) })] })
     const wrapper = await open(pushed(1))
     expect(buttons(wrapper)).toEqual(['Merge', 'Push'])
-    gateway.getGitState.mockResolvedValue(pushed(0))
-    gateway.pushBranch.mockResolvedValue({ ok: true })
+    gateway.pushBranch.mockImplementation(async () => {
+      gateway.getGitState.mockResolvedValue(pushed(0))
+      return { ok: true }
+    })
 
-    await press(wrapper, '[data-test="push"]')
+    await confirmPush(wrapper)
 
     expect(buttons(wrapper)).toEqual(['Merge'])
     expect(document.activeElement).toBe(wrapper.element)
@@ -186,10 +194,12 @@ describe('git 區的內容', () => {
 
   it('按鈕全部消失後焦點留在 Git 區', async () => {
     const wrapper = await open(onDev())
-    gateway.getGitState.mockResolvedValue(onDev(0))
-    gateway.pushBranch.mockResolvedValue({ ok: true })
+    gateway.pushBranch.mockImplementation(async () => {
+      gateway.getGitState.mockResolvedValue(onDev(0))
+      return { ok: true }
+    })
 
-    await press(wrapper, '[data-test="push"]')
+    await confirmPush(wrapper)
 
     expect(wrapper.find('[data-test="actions"]').exists()).toBe(false)
     expect(document.activeElement).toBe(wrapper.element)
@@ -219,18 +229,99 @@ describe('git 區的內容', () => {
     expect(document.activeElement).toBe(mergeButton(wrapper).element)
   })
 
-  it('讀取期間已經開始推送就不打開彈窗', async () => {
+  it('先後按 Merge 與 Push 只開後按的', async () => {
     const wrapper = await open(ready())
     const done = pendingRead()
-    gateway.pushBranch.mockReturnValue(new Promise(() => {}))
     await press(wrapper, '[data-test="merge"]')
 
+    await press(wrapper, '[data-test="push"]')
+    expect(mergeButton(wrapper).attributes('aria-busy')).toBeUndefined()
+    expect(pushButton(wrapper).attributes('aria-busy')).toBe('true')
+    done(ready())
+    await flushPromises()
+
+    expect(document.querySelectorAll('dialog')).toHaveLength(1)
+    expect(body().get('dialog h2').text()).toBe('Push')
+    expect(gateway.pushBranch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['push merge', 'merge', 'Merge'],
+    ['merge push merge', 'merge', 'Merge'],
+    ['push merge push', 'push', 'Push'],
+  ])('讀取期間依序按 %s：只開最後按的彈窗', async (order, last, title) => {
+    const wrapper = await open(ready())
+    const done = pendingRead()
+    for (const action of order.split(' '))
+      await press(wrapper, `[data-test="${action}"]`)
+
+    expect(wrapper.findAll('[aria-busy="true"]').map(button => button.attributes('data-test'))).toEqual([last])
+    done(ready())
+    await flushPromises()
+
+    expect(document.querySelectorAll('dialog')).toHaveLength(1)
+    expect(body().get('dialog h2').text()).toBe(title)
+    expect(wrapper.find('[aria-busy="true"]').exists()).toBe(false)
+    expect(gateway.getGitState.mock.calls.at(-1)![1]).toMatchObject(last === 'push' ? { countAll: true } : { compareAll: true })
+    expect(gateway.pushBranch).not.toHaveBeenCalled()
+    expect(gateway.mergeBranch).not.toHaveBeenCalled()
+  })
+
+  it('讀取期間連按幾下 Push 只讀一次、只開一個彈窗', async () => {
+    const wrapper = await open(ready())
+    const reads = gateway.getGitState.mock.calls.length
+    const done = pendingRead()
+
+    await press(wrapper, '[data-test="push"]')
+    await press(wrapper, '[data-test="push"]')
     await press(wrapper, '[data-test="push"]')
     done(ready())
     await flushPromises()
 
-    expect(pushButton(wrapper).text()).toBe('Pushing…')
+    expect(document.querySelectorAll('dialog')).toHaveLength(1)
+    expect(gateway.getGitState).toHaveBeenCalledTimes(reads + 1)
+  })
+
+  it('讀取期間 Git 區被卸載（切換專案）：不打開彈窗，之後不再數每條分支', async () => {
+    const wrapper = await open(ready())
+    const done = pendingRead()
+    await press(wrapper, '[data-test="push"]')
+
+    wrapper.unmount()
+    done(ready())
+    await flushPromises()
+    await useGitStore().refresh('/p')
+
     expect(document.querySelector('dialog')).toBeNull()
+    expect(gateway.getGitState.mock.calls.at(-1)![1].countAll).toBeUndefined()
+  })
+
+  it('按 Push 讀取期間顯示進行中，取消後焦點回到 Push', async () => {
+    const wrapper = await open(ready())
+    const done = pendingRead()
+
+    await press(wrapper, '[data-test="push"]')
+
+    expect(pushButton(wrapper).find('.animate-spin').exists()).toBe(true)
+    expect(pushButton(wrapper).text()).toBe('Push')
+
+    done(ready())
+    await flushPromises()
+    await body().get('dialog [data-test="cancel"]').trigger('click')
+
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(document.activeElement).toBe(pushButton(wrapper).element)
+    expect(gateway.pushBranch).not.toHaveBeenCalled()
+  })
+
+  it('讀完沒有東西可以推就不打開彈窗', async () => {
+    const wrapper = await open(onDev())
+    gateway.getGitState.mockResolvedValue(onDev(0))
+
+    await press(wrapper, '[data-test="push"]')
+
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(status(wrapper)).toEqual(['Everything is committed and pushed'])
   })
 
   it('窄視窗不顯示圖示，轉動中的圖示照樣顯示', async () => {
@@ -240,7 +331,7 @@ describe('git 區的內容', () => {
     expect(pushButton(wrapper).get('span').classes()).toContain(hidden)
     gateway.pushBranch.mockReturnValue(new Promise(() => {}))
 
-    await press(wrapper, '[data-test="push"]')
+    await confirmPush(wrapper)
 
     expect(pushButton(wrapper).get('span').classes()).not.toContain(hidden)
     expect(mergeButton(wrapper).get('span').classes()).toContain(hidden)
@@ -315,7 +406,7 @@ describe('git 區的內容', () => {
   it('標題右側的 History 在動作進行中仍能按', async () => {
     const wrapper = await open(onDev())
     gateway.pushBranch.mockReturnValue(new Promise(() => {}))
-    await press(wrapper, '[data-test="push"]')
+    await confirmPush(wrapper)
     const history = wrapper.get('[data-test="history"]')
     expect(history.element.previousElementSibling?.tagName).toBe('H2')
     expect(history.attributes('aria-disabled')).toBeUndefined()
@@ -333,7 +424,7 @@ describe('git 區的動作', () => {
     const wrapper = await open(ready())
     const reads = gateway.getGitState.mock.calls.length
 
-    await press(wrapper, '[data-test="push"]')
+    await confirmPush(wrapper)
     await press(wrapper, '[data-test="push"]')
     await press(wrapper, '[data-test="merge"]')
 
@@ -342,7 +433,7 @@ describe('git 區的動作', () => {
     expect(pushButton(wrapper).attributes('aria-disabled')).toBe('true')
     expect(mergeButton(wrapper).classes()).toContain('opacity-55')
     expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
-    expect(gateway.getGitState).toHaveBeenCalledTimes(reads)
+    expect(gateway.getGitState).toHaveBeenCalledTimes(reads + 1)
     expect(document.querySelector('dialog')).toBeNull()
 
     done({ ok: true })
@@ -358,7 +449,7 @@ describe('git 區的動作', () => {
     gateway.pushBranch.mockReturnValue(new Promise(() => {}))
     gateway.mergeBranch.mockReturnValue(new Promise(() => {}))
     if (running === 'push')
-      await press(wrapper, '[data-test="push"]')
+      await confirmPush(wrapper)
     else
       void useGitStore().merge('/p', request)
     await flushPromises()
@@ -448,6 +539,20 @@ describe('git 區的失敗', () => {
     expect(failureCopy(wrapper).find('.i-lucide-check').exists()).toBe(true)
   })
 
+  it('按下推送後離開這一頁，之後失敗照樣有提示', async () => {
+    useProjectsStore().currentPath = '/p'
+    const wrapper = await open(onDev())
+    let fail!: (result: GitActionResult) => void
+    gateway.pushBranch.mockReturnValue(new Promise<GitActionResult>(resolve => (fail = resolve)))
+    await confirmPush(wrapper)
+
+    wrapper.unmount()
+    fail({ ok: false, failure: { action: 'push', reason: 'nope', output: '' } })
+    await flushPromises()
+
+    expect(useChangesStore().toasts.map(toast => toast.message)).toEqual(['Push failed'])
+  })
+
   it('role="alert" 只包標題與原因，裡面沒有按鈕', async () => {
     const wrapper = await failPush()
 
@@ -489,7 +594,7 @@ describe('git 區的失敗', () => {
     const wrapper = await failPush()
     let done!: (result: GitActionResult) => void
     gateway.pushBranch.mockReturnValue(new Promise<GitActionResult>(resolve => (done = resolve)))
-    await press(wrapper, '[data-test="push"]')
+    await confirmPush(wrapper)
     expect(wrapper.find('[data-test="failure"]').exists()).toBe(false)
 
     done({ ok: false, failure: { action: 'push', reason: 'Could not reach origin.', output: '' } })
@@ -579,7 +684,7 @@ describe('git 區的失敗', () => {
     let done!: (result: GitActionResult) => void
     gateway.pushBranch.mockReturnValue(new Promise<GitActionResult>(resolve => (done = resolve)))
 
-    await press(wrapper, '[data-test="push"]')
+    await confirmPush(wrapper)
 
     expect(gateway.pushBranch).toHaveBeenCalledTimes(2)
     expect(buttons(wrapper)).toEqual(['Pushing…'])
@@ -626,6 +731,94 @@ describe('git 區的失敗', () => {
   })
 })
 
+describe('彈窗關閉後的焦點', () => {
+  async function reread(result: GitStateResult) {
+    gateway.getGitState.mockResolvedValue(result)
+    await useGitStore().refresh('/p')
+    await flushPromises()
+  }
+
+  // jsdom 沒有實作 `showModal()`，焦點不會自己移進 `<dialog>`；先移進去，彈窗移除後焦點才會像瀏覽器一樣掉到 `body`
+  function focusInDialog(selector: string) {
+    const button = body().get<HTMLElement>(`dialog ${selector}`)
+    button.element.focus()
+    return button
+  }
+
+  it('推送的彈窗因為每一條分支都在別處推完而自動關閉：焦點在 Git 區', async () => {
+    const wrapper = await open(onDev())
+    await press(wrapper, '[data-test="push"]')
+    focusInDialog('[aria-label="Close"]')
+
+    await reread(onDev(0))
+
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(pushButton(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.element)
+  })
+
+  it('目前分支在別處推完、別條還有東西：彈窗留著，按 Cancel 後焦點在 Git 區', async () => {
+    const state = (current: number) => ready({ branches: [
+      branch('feat/x', { upstream: upstream('feat/x', current) }),
+      branch('main', { upstream: upstream('main', 2) }),
+    ] })
+    const wrapper = await open(state(1))
+    await press(wrapper, '[data-test="push"]')
+
+    await reread(state(0))
+    expect(pushButton(wrapper).exists()).toBe(false)
+    await focusInDialog('[data-test="cancel"]').trigger('click')
+
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(document.activeElement).toBe(wrapper.element)
+  })
+
+  it('合併的彈窗關閉時 Merge 按鈕已經不在：焦點在 Git 區', async () => {
+    const wrapper = await open(ready())
+    await press(wrapper, '[data-test="merge"]')
+    focusInDialog('[aria-label="Close"]')
+
+    await reread(ready({ operation: 'merge' }))
+
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(mergeButton(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.element)
+  })
+
+  it('失敗的 Show details 開著時訊息因重讀而消失：關閉後焦點在 Git 區', async () => {
+    const wrapper = await failPush()
+    await press(wrapper, '[data-test="details"]')
+
+    await reread(onDev(3))
+    expect(wrapper.find('[data-test="failure"]').exists()).toBe(false)
+    await focusInDialog('[data-test="close"]').trigger('click')
+
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(document.activeElement).toBe(wrapper.element)
+  })
+
+  it('讀取失敗的 Show details 開著時重讀成功：關閉後焦點在 Git 區', async () => {
+    const wrapper = await open({ kind: 'read-failed', output: 'boom' })
+    await press(wrapper, '[data-test="read-details"]')
+
+    await reread(ready())
+    expect(wrapper.find('[data-test="read-details"]').exists()).toBe(false)
+    await focusInDialog('[data-test="close"]').trigger('click')
+
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(document.activeElement).toBe(wrapper.element)
+  })
+
+  it('讀取失敗的 Show details 關閉時按鈕還在：焦點回到它', async () => {
+    const wrapper = await open({ kind: 'read-failed', output: 'boom' })
+    await press(wrapper, '[data-test="read-details"]')
+
+    await focusInDialog('[data-test="close"]').trigger('click')
+
+    expect(document.activeElement).toBe(wrapper.get('[data-test="read-details"]').element)
+  })
+})
+
 describe('git 區的標題', () => {
   it('標題是傳入路徑那個專案的名稱，不是目前專案，也不是從路徑切出來的', async () => {
     useProjectsStore().projects = [
@@ -659,6 +852,140 @@ describe('有檔案沒更新', () => {
     gateway.mergeBranch.mockResolvedValueOnce({ ok: true })
     await git.merge('/p', request)
     await flushPromises()
+    expect(wrapper.find('[data-test="failure"]').exists()).toBe(false)
+  })
+})
+
+describe('推送別條分支失敗', () => {
+  const state = (mainSha = 'main-sha', current: 'feat/x' | 'dev' = 'feat/x') => ready({ branch: current, branches: [
+    branch('dev'),
+    branch('feat/x', { unpushedCount: 1 }),
+    branch('main', { sha: mainSha, upstream: upstream('main', 2) }),
+  ] })
+
+  async function failMain(failure: Partial<GitFailure> = {}) {
+    const wrapper = await open(state())
+    pushFails(failure)
+    await press(wrapper, '[data-test="push"]')
+    await body().get('dialog select').setValue('main')
+    await body().get('dialog [data-test="confirm"]').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  async function reread(result: GitStateResult) {
+    gateway.getGitState.mockResolvedValue(result)
+    await useGitStore().refresh('/p')
+    await flushPromises()
+  }
+
+  it('標題寫出分支，彈窗的標題相同', async () => {
+    const wrapper = await failMain()
+
+    expect(wrapper.get('[data-test="failure"]').text()).toContain('Push failed for main')
+    await press(wrapper, '[data-test="details"]')
+    expect(body().get('dialog h2').text()).toBe('Push failed for main')
+  })
+
+  it('提示的文字與 Git 區那則訊息的標題相同', async () => {
+    useProjectsStore().currentPath = '/p'
+    const wrapper = await failMain()
+
+    expect(useChangesStore().toasts.map(toast => [toast.message, toast.tone])).toEqual([['Push failed for main', 'error']])
+    expect(wrapper.get('[data-test="failure"]').text()).toContain('Push failed for main')
+  })
+
+  it('遠端有新 commit 時複製的文字寫明目前在哪一條分支', async () => {
+    const wrapper = await failMain({ cause: 'remote-ahead', destination: { remote: 'origin', branch: 'main', setUpstream: false } })
+
+    await press(wrapper, '[data-test="failure-copy"]')
+
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('merge origin/main into main.'))
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('I am on feat/x now. Switch back to it when you are done.'))
+  })
+
+  it.each([
+    ['那條分支多了 commit', state('main-2')],
+    ['目前分支換了', state('main-sha', 'dev')],
+  ])('%s後訊息消失', async (_, next) => {
+    const wrapper = await failMain()
+    await reread(state())
+    expect(wrapper.find('[data-test="failure"]').exists()).toBe(true)
+
+    await reread(next)
+
+    expect(wrapper.find('[data-test="failure"]').exists()).toBe(false)
+  })
+
+  it('目前分支的 commit 改變、或打開彈窗多讀到同名遠端時訊息留著', async () => {
+    const wrapper = await failMain()
+    const next = state()
+    if (next.kind !== 'ready')
+      return
+    next.state.head = 'other'
+    next.state.branches[2]!.sameNameRemote = upstream('main', 5)
+
+    await reread(next)
+
+    expect(wrapper.find('[data-test="failure"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['領先的數字', upstream('main', 3)],
+    ['落後的數字', { ...upstream('main', 2), behind: 4 }],
+  ])('那條分支%s改變後訊息消失', async (_, next) => {
+    const wrapper = await failMain()
+    const result = state()
+    if (result.kind !== 'ready')
+      return
+    result.state.branches[2]!.upstream = next
+
+    await reread(result)
+
+    expect(wrapper.find('[data-test="failure"]').exists()).toBe(false)
+  })
+
+  it('打開推送的彈窗再取消，訊息留著', async () => {
+    const wrapper = await failMain()
+
+    await press(wrapper, '[data-test="push"]')
+    await body().get('dialog [data-test="cancel"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="failure"]').text()).toContain('Push failed for main')
+  })
+
+  it('不是遠端有新 commit 時，複製的文字寫失敗的那條分支', async () => {
+    const wrapper = await failMain({ reason: 'Could not reach origin.' })
+
+    await press(wrapper, '[data-test="failure-copy"]')
+
+    expect(writeText.mock.calls[0]![0]).toMatch(/\bmain\b/)
+    expect(writeText.mock.calls[0]![0]).not.toContain('feat/x')
+  })
+
+  it('推目前分支失敗時標題不寫分支，複製的文字不提切回來', async () => {
+    const wrapper = await open(state())
+    pushFails({ cause: 'remote-ahead', destination: { remote: 'origin', branch: 'feat/x', setUpstream: true } })
+
+    await confirmPush(wrapper)
+    await press(wrapper, '[data-test="failure-copy"]')
+
+    expect(wrapper.get('[data-test="failure"] p').text()).toBe('Push failed')
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('merge origin/feat/x into feat/x.'))
+    expect(writeText.mock.calls[0]![0]).not.toContain('I am on')
+  })
+
+  it('再推一次別條分支成功後訊息消失', async () => {
+    const wrapper = await failMain()
+    gateway.pushBranch.mockResolvedValue({ ok: true })
+
+    await press(wrapper, '[data-test="push"]')
+    await body().get('dialog select').setValue('main')
+    await body().get('dialog [data-test="confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(gateway.pushBranch).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-test="failure"]').exists()).toBe(false)
   })
 })

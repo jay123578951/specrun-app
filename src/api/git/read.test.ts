@@ -370,7 +370,10 @@ describe('archives that are not committed or pushed', () => {
 })
 
 describe('commits of a never pushed branch', () => {
-  const unpushedCount = async () => (await state()).unpushedCount
+  const unpushedCount = async () => {
+    const { branch, branches } = await state()
+    return branches.find(each => each.name === branch)?.unpushedCount
+  }
 
   it('counts only the commits that are on no remote branch', async () => {
     start()
@@ -405,27 +408,116 @@ describe('commits of a never pushed branch', () => {
     expect(await unpushedCount()).toBe(2)
   })
 
-  it('is null without a remote', async () => {
+  it('is not counted without a remote', async () => {
     start({ remote: false })
 
-    expect(await unpushedCount()).toBeNull()
+    expect(await unpushedCount()).toBeUndefined()
   })
 
-  it('is null on a pushed branch', async () => {
+  it('is not counted on a pushed branch', async () => {
     start()
     commit('one')
 
-    expect(await unpushedCount()).toBeNull()
+    expect(await unpushedCount()).toBeUndefined()
   })
 
-  it('is null off a branch and before the first commit', async () => {
+  it('is not counted off a branch and before the first commit', async () => {
     git('remote', 'add', 'origin', join(root, 'nowhere.git'))
-    expect(await unpushedCount()).toBeNull()
+    expect(await unpushedCount()).toBeUndefined()
 
     commit('one')
     git('checkout', '-q', '--detach')
 
-    expect(await unpushedCount()).toBeNull()
+    expect(await unpushedCount()).toBeUndefined()
+  })
+})
+
+describe('counting every branch', () => {
+  const all = async () => {
+    const result = await readGitState(runner(), { countAll: true })
+    if (result.kind !== 'ready')
+      throw new Error(result.kind)
+    return Object.fromEntries(result.state.branches.map(each => [each.name, each]))
+  }
+  const branchWithCommit = (name: string, from = 'dev') => {
+    git('switch', '-q', '-c', name, from)
+    commit(name)
+  }
+
+  it('counts never pushed branches and leaves pushed ones to their upstream', async () => {
+    start()
+    branchWithCommit('other')
+    branchWithCommit('mapped')
+    git('push', '-q', '-u', 'origin', 'mapped:elsewhere')
+    commit('more')
+    branchWithCommit('same-name')
+    git('push', '-q', 'origin', 'same-name')
+    commit('more')
+    git('switch', '-q', 'dev')
+
+    const branches = await all()
+
+    expect(branches.other!.unpushedCount).toBe(1)
+    expect(branches.mapped!.upstream).toMatchObject({ branch: 'elsewhere', ahead: 1 })
+    expect(branches.mapped!.unpushedCount).toBeUndefined()
+    expect(branches['same-name']!.sameNameRemote).toMatchObject({ remote: 'origin', ahead: 1, behind: 0 })
+    expect(branches['same-name']!.unpushedCount).toBeUndefined()
+    expect(branches.dev!.unpushedCount).toBeUndefined()
+  })
+
+  it('counts each of more than eight branches, including one with no new commit', async () => {
+    start()
+    const names = Array.from({ length: 10 }, (_, index) => `b${index}`)
+    for (const name of names)
+      branchWithCommit(name)
+    git('branch', 'empty', 'dev')
+    git('switch', '-q', 'dev')
+
+    const branches = await all()
+
+    expect(names.map(name => branches[name]!.unpushedCount)).toEqual(names.map(() => 1))
+    expect(branches.empty!.unpushedCount).toBe(0)
+  })
+
+  it('counts another branch that is mapped to the remote of a different local branch', async () => {
+    start()
+    git('switch', '-q', '-c', 'feat/x', 'origin/dev')
+    commit('mine')
+    git('switch', '-q', 'dev')
+
+    const branches = await all()
+
+    expect(branches['feat/x']!.upstream).toMatchObject({ remote: 'origin', branch: 'dev' })
+    expect(branches['feat/x']!.unpushedCount).toBe(1)
+  })
+
+  it('counts the branch, not a tag of the same name', async () => {
+    start()
+    branchWithCommit('v1')
+    git('tag', 'v1', 'dev')
+    git('switch', '-q', 'dev')
+
+    expect((await all()).v1!.unpushedCount).toBe(1)
+  })
+
+  it('counts nothing without a remote', async () => {
+    start({ remote: false })
+    branchWithCommit('other')
+
+    expect(Object.values(await all()).map(each => each.unpushedCount)).toEqual([undefined, undefined])
+  })
+
+  it('counts only the current branch on an ordinary read', async () => {
+    start()
+    branchWithCommit('other')
+    branchWithCommit('same-name')
+    git('push', '-q', 'origin', 'same-name')
+    git('switch', '-q', '-c', 'current', 'dev')
+
+    const { branches } = await state()
+
+    expect(branches.filter(each => each.unpushedCount !== undefined).map(each => each.name)).toEqual(['current'])
+    expect(branches.find(each => each.name === 'same-name')!.sameNameRemote).toBeUndefined()
   })
 })
 

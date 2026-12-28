@@ -20,7 +20,7 @@ import {
 import { outputOf, succeeded } from './output'
 import { branchNameOf, parseMergeTree, parseStatusPaths } from './parse'
 import { readGitState } from './read'
-import { describeGitPanel, isBlocked, pushDestination } from './rules'
+import { describeGitPanel, isBlocked, pushableCount, pushDestination } from './rules'
 
 const CHANGED = 'The branches changed. Check the latest status, then try again.'
 
@@ -187,17 +187,17 @@ async function deleteMerged(git: GitRunner, { branch, head, target }: GitMergeRe
     : failedAction('delete-branch', `${branch} is merged into ${target}. Only deleting it failed.`, deleted)
 }
 
-export async function pushBranch(git: GitRunner, { branch, destination }: GitPushRequest): Promise<GitActionResult> {
-  const read = await readGitState(git)
+export async function pushBranch(git: GitRunner, { branch, sha, destination }: GitPushRequest): Promise<GitActionResult> {
+  const read = await readGitState(git, { countAll: true })
   if (read.kind !== 'ready' || isBlocked(read.state))
     return notReady('push', read)
   const { state } = read
-  const current = pushDestination(state)
-  const unchanged = state.branch === branch
+  const current = pushDestination(state, branch)
+  const unchanged = state.branches.find(each => each.name === branch)?.sha === sha
     && current?.remote === destination.remote
     && current.branch === destination.branch
     && current.setUpstream === destination.setUpstream
-  if (!unchanged || !state.head)
+  if (!unchanged || pushableCount(state, branch) === 0)
     return failedAction('push', CHANGED)
 
   const pushed = await git.run(pushArgs(branch, destination), { timeoutMs: GIT_PUSH_TIMEOUT_MS })

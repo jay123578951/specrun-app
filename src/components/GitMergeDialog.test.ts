@@ -338,7 +338,7 @@ describe('合併的彈窗：選目標', () => {
     gateway.getGitState.mockResolvedValue(ready())
     await useGitStore().refresh('/p')
     const wrapper = mount(GitSection, { props: { path: '/p' }, attachTo: document.body })
-    gateway.getGitState.mockResolvedValue(ready({ branches: [branch('feat/x')], mergeTarget: null }))
+    gateway.getGitState.mockResolvedValue(ready({ branches: [branch('feat/x', { unpushedCount: 1 })], mergeTarget: null }))
 
     await wrapper.get('[data-test="merge"]').trigger('click')
     await flushPromises()

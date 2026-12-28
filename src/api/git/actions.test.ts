@@ -1,4 +1,4 @@
-import type { GitActionResult, GitMergeRequest, GitRepoState, GitRunner, GitRunOutcome } from './types'
+import type { GitActionResult, GitMergeRequest, GitPushRequest, GitRepoState, GitRunner, GitRunOutcome } from './types'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -92,9 +92,14 @@ async function mergeRequest(target = 'dev', deleteBranch = true): Promise<GitMer
   return { branch: branch!, head: head!, target, targetSha: branches.find(each => each.name === target)!.sha, deleteBranch }
 }
 
+async function pushRequest(name: string): Promise<GitPushRequest> {
+  const now = await state()
+  return { branch: name, sha: now.branches.find(each => each.name === name)!.sha, destination: pushDestination(now, name)! }
+}
+
 async function push(git: GitRunner = runner()): Promise<GitActionResult> {
   const now = await state()
-  return pushBranch(git, { branch: now.branch!, destination: pushDestination(now)! })
+  return pushBranch(git, await pushRequest(now.branch!))
 }
 
 function failure(result: GitActionResult) {
@@ -410,7 +415,7 @@ describe('feat/x mapped to origin/dev', () => {
     const before = remoteDev()
 
     expect(await view()).toMatchObject({ actions: ['merge', 'push'] })
-    const forced = await pushBranch(runner(), { branch: 'feat/x', destination: { remote: 'origin', branch: 'dev', setUpstream: false } })
+    const forced = await pushBranch(runner(), { branch: 'feat/x', sha: git('rev-parse', 'feat/x'), destination: { remote: 'origin', branch: 'dev', setUpstream: false } })
 
     expect(forced.ok).toBe(false)
     expect(remoteDev()).toBe(before)
@@ -618,7 +623,7 @@ describe('push', () => {
   it('refuses a destination that changed', async () => {
     git('push', '-q', '-u', 'origin', 'dev')
 
-    expect(failure(await pushBranch(runner(), { branch: 'dev', destination: { remote: 'origin', branch: 'dev', setUpstream: true } })).reason).toContain('changed')
+    expect(failure(await pushBranch(runner(), { branch: 'dev', sha: git('rev-parse', 'dev'), destination: { remote: 'origin', branch: 'dev', setUpstream: true } })).reason).toContain('changed')
   })
 
   it('pushes a branch that has a merge target, under its own name', async () => {
@@ -733,7 +738,7 @@ describe('spec scenarios on a real repository', () => {
     const before = remoteHead(origin, 'dev')
 
     expect(describeGitPanel({ kind: 'ready', state: await state() }).actions).toEqual(['merge', 'push'])
-    const forced = await pushBranch(runner(), { branch: 'feat/x', destination: { remote: 'origin', branch: 'dev', setUpstream: false } })
+    const forced = await pushBranch(runner(), { branch: 'feat/x', sha: git('rev-parse', 'feat/x'), destination: { remote: 'origin', branch: 'dev', setUpstream: false } })
 
     expect(forced.ok).toBe(false)
     expect(remoteHead(origin, 'dev')).toBe(before)
@@ -1316,7 +1321,7 @@ describe('status lines, buttons and push failure on a real repository', () => {
     publish()
     git('switch', '-q', '-c', 'feat/x')
 
-    expect(await view()).toMatchObject({ statusLines: ['Nothing to commit'], actions: ['merge', 'push'] })
+    expect(await view()).toMatchObject({ statusLines: ['Nothing to commit'], actions: ['merge'] })
 
     writeFileSync(join(repo, 'draft'), 'x')
     expect((await view()).statusLines).toEqual(['1 uncommitted'])
@@ -1415,5 +1420,149 @@ describe('status lines, buttons and push failure on a real repository', () => {
     git('add', '-A')
 
     expect((await view()).statusLines).toEqual(['2 uncommitted'])
+  })
+})
+
+describe('pushing a branch that is not the current one', () => {
+  let origin: string
+  const remoteRefs = () => execFileSync('git', ['for-each-ref', '--format=%(refname) %(objectname)'], { cwd: origin, env, encoding: 'utf8' }).trim()
+
+  beforeEach(() => {
+    origin = addRemote('origin')
+    git('push', '-q', '-u', 'origin', 'dev')
+    commit('mainline')
+    git('switch', '-q', '-c', 'feat/x')
+    commit('mine')
+    writeFileSync(join(repo, 'staged'), 'staged')
+    git('add', 'staged')
+    writeFileSync(join(repo, 'untracked'), 'untracked')
+  })
+
+  it('pushes only that branch and leaves the current branch and the files alone', async () => {
+    const before = snapshot()
+
+    expect(await pushBranch(runner(), await pushRequest('dev'))).toEqual({ ok: true })
+
+    expect(remoteRefs()).toBe(`refs/heads/dev ${git('rev-parse', 'dev')}`)
+    expect(snapshot()).toMatchObject({ head: before.head, status: before.status, index: before.index })
+  })
+
+  it('remembers the upstream of a never pushed branch', async () => {
+    git('switch', '-q', '-c', 'other')
+
+    expect(await pushBranch(runner(), await pushRequest('feat/x'))).toEqual({ ok: true })
+
+    expect(git('rev-parse', '--abbrev-ref', 'feat/x@{upstream}')).toBe('origin/feat/x')
+    expect(git('symbolic-ref', 'HEAD')).toBe('refs/heads/other')
+  })
+
+  it('does not push when the branch has moved', async () => {
+    const request = await pushRequest('dev')
+    const before = remoteRefs()
+    git('update-ref', 'refs/heads/dev', git('commit-tree', 'dev^{tree}', '-p', 'dev', '-m', 'more'))
+
+    expect(failure(await pushBranch(runner(), request)).reason).toContain('changed')
+    expect(remoteRefs()).toBe(before)
+  })
+
+  it('does not push while an operation is in progress', async () => {
+    const request = await pushRequest('dev')
+    const before = remoteRefs()
+    writeFileSync(join(repo, '.git/MERGE_HEAD'), `${git('rev-parse', 'dev')}\n`)
+
+    expect(failure(await pushBranch(runner(), request)).reason).toContain('Merge in progress')
+    expect(remoteRefs()).toBe(before)
+  })
+})
+
+describe('pushing another branch after reading every branch again', () => {
+  let origin: string
+  let team: string
+  const refsOf = (bare: string) => execFileSync('git', ['for-each-ref', '--format=%(refname) %(objectname)'], { cwd: bare, env, encoding: 'utf8' }).trim()
+  const requestFor = async (name: string): Promise<GitPushRequest> => {
+    const result = await readGitState(runner(), { countAll: true })
+    if (result.kind !== 'ready')
+      throw new Error(result.kind)
+    return { branch: name, sha: result.state.branches.find(each => each.name === name)!.sha, destination: pushDestination(result.state, name)! }
+  }
+
+  beforeEach(() => {
+    origin = addRemote('origin')
+    team = addRemote('team')
+    git('push', '-q', '-u', 'origin', 'dev')
+    git('switch', '-q', '-c', 'side')
+    commit('side')
+    git('switch', '-q', 'dev')
+  })
+
+  it('pushes to the remote that has the same name, and remembers it', async () => {
+    git('push', '-q', 'team', 'side')
+    git('switch', '-q', 'side')
+    commit('more')
+    git('switch', '-q', 'dev')
+    const request = await requestFor('side')
+
+    expect(request.destination).toEqual({ remote: 'team', branch: 'side', setUpstream: true })
+    expect(await pushBranch(runner(), request)).toEqual({ ok: true })
+
+    expect(refsOf(team)).toBe(`refs/heads/side ${git('rev-parse', 'side')}`)
+    expect(refsOf(origin)).not.toContain('refs/heads/side')
+    expect(git('rev-parse', '--abbrev-ref', 'side@{upstream}')).toBe('team/side')
+  })
+
+  it('pushes a never pushed branch to origin when there are two remotes', async () => {
+    expect(await pushBranch(runner(), await requestFor('side'))).toEqual({ ok: true })
+
+    expect(refsOf(origin)).toContain(`refs/heads/side ${git('rev-parse', 'side')}`)
+    expect(refsOf(team)).toBe('')
+  })
+
+  it('never pushes a branch mapped to origin/dev onto origin/dev', async () => {
+    git('switch', '-q', '-c', 'feat/x', 'origin/dev')
+    commit('mine')
+    git('switch', '-q', 'dev')
+    const dev = git('rev-parse', 'origin/dev')
+
+    expect(await pushBranch(runner(), await requestFor('feat/x'))).toEqual({ ok: true })
+
+    expect(refsOf(origin)).toContain(`refs/heads/dev ${dev}`)
+    expect(refsOf(origin)).toContain(`refs/heads/feat/x ${git('rev-parse', 'feat/x')}`)
+  })
+
+  it('does not push when the destination has changed', async () => {
+    const request = await requestFor('side')
+    git('push', '-q', 'team', 'side')
+    const before = [refsOf(origin), refsOf(team)]
+
+    expect(failure(await pushBranch(runner(), request)).reason).toContain('changed')
+    expect([refsOf(origin), refsOf(team)]).toEqual(before)
+  })
+
+  it('does not push a branch that has been deleted', async () => {
+    const request = await requestFor('side')
+    git('branch', '-q', '-D', 'side')
+    const before = refsOf(origin)
+
+    expect(failure(await pushBranch(runner(), request)).reason).toContain('changed')
+    expect(refsOf(origin)).toBe(before)
+  })
+
+  it('does not push a branch with nothing left to push', async () => {
+    git('branch', 'empty', 'dev')
+    const before = refsOf(origin)
+
+    expect(failure(await pushBranch(runner(), await requestFor('empty'))).reason).toContain('changed')
+    expect(refsOf(origin)).toBe(before)
+  })
+
+  it('leaves both sides alone when the remote of that branch has new commits', async () => {
+    git('push', '-q', '-u', 'origin', 'side')
+    git('push', '-q', 'origin', `${git('commit-tree', 'side^{tree}', '-p', 'side', '-m', 'theirs')}:refs/heads/side`)
+    git('update-ref', 'refs/remotes/origin/side', 'side')
+    git('update-ref', 'refs/heads/side', git('commit-tree', 'side^{tree}', '-p', 'side', '-m', 'ours'))
+    const before = [refsOf(origin), git('rev-parse', 'side'), git('symbolic-ref', 'HEAD')]
+
+    expect(failure(await pushBranch(runner(), await requestFor('side'))).cause).toBe('remote-ahead')
+    expect([refsOf(origin), git('rev-parse', 'side'), git('symbolic-ref', 'HEAD')]).toEqual(before)
   })
 })

@@ -464,6 +464,9 @@ describe('右欄裡的 Git 區', () => {
       await flushPromises()
     }
     await push().trigger('click')
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('dialog [data-test="confirm"]')!.click()
+    await flushPromises()
     expect(push().text()).toBe('Pushing…')
 
     await select('/ui')

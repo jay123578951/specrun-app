@@ -79,11 +79,11 @@ function mergeRequestOf(body: unknown): GitMergeRequest | null {
 }
 
 function pushRequestOf(body: unknown): GitPushRequest | null {
-  const { branch, destination } = (body ?? {}) as Record<string, unknown>
+  const { branch, sha, destination } = (body ?? {}) as Record<string, unknown>
   const { remote, branch: remoteBranch, setUpstream } = (destination ?? {}) as Record<string, unknown>
-  if (!isBranchName(branch) || !isBranchName(remoteBranch) || typeof remote !== 'string' || typeof setUpstream !== 'boolean')
+  if (!isBranchName(branch) || typeof sha !== 'string' || !isBranchName(remoteBranch) || typeof remote !== 'string' || typeof setUpstream !== 'boolean')
     return null
-  return { branch, destination: { remote, branch: remoteBranch, setUpstream } }
+  return { branch, sha, destination: { remote, branch: remoteBranch, setUpstream } }
 }
 
 async function runnerFor(input: unknown): Promise<GitRunner | null> {

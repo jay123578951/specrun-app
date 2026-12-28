@@ -35,6 +35,7 @@ export interface GitBranch {
   upstream: GitUpstream | null
   worktreePath: string | null
   sameNameRemote?: GitUpstream
+  unpushedCount?: number
   comparison?: GitComparison
 }
 
@@ -53,7 +54,6 @@ export interface GitRepoState {
   remoteDefaultBranches: string[]
   mergeTarget: string | null
   uncommittedCount: number
-  unpushedCount: number | null
   conflicts: string[]
   operation: GitOperation | null
   operationBranch: string | null
@@ -69,6 +69,7 @@ export type GitStateResult
 
 export interface GitStateOptions {
   compareAll?: boolean
+  countAll?: boolean
   rememberedTarget?: string | null
 }
 
@@ -102,6 +103,7 @@ export type GitMergePreview
 
 export interface GitPushRequest {
   branch: string
+  sha: string
   destination: GitPushDestination
 }
 

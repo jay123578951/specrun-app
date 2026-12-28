@@ -10,6 +10,17 @@ import { fetchInProject, mergeInProject, previewInProject, projectGitCommit, pro
 
 const listed = vi.hoisted(() => ({ paths: [] as string[] }))
 const loginShell = vi.hoisted(() => ({ env: undefined as { PATH: string } | undefined }))
+const push = vi.hoisted(() => ({ cutTo: undefined as number | undefined, limits: [] as (number | undefined)[] }))
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>()
+  const execFile = (file: string, args: string[], options: { timeout?: number }, callback: () => void) => {
+    if (file !== 'git' || args[0] !== 'push')
+      return actual.execFile(file, args, options, callback)
+    push.limits.push(options.timeout)
+    return actual.execFile(file, args, { ...options, timeout: push.cutTo ?? options.timeout }, callback)
+  }
+  return { ...actual, execFile }
+})
 vi.mock('./project-state', () => ({ projectEntries: async () => listed.paths.map(path => ({ path, current: false, temporary: false })) }))
 vi.mock('./cli-resolver', () => ({ cliSettings: async () => ({ env: loginShell.env }) }))
 
@@ -37,6 +48,8 @@ beforeEach(() => {
   git('commit', '-q', '--allow-empty', '-m', 'b')
   listed.paths = [repo]
   loginShell.env = undefined
+  push.cutTo = undefined
+  push.limits = []
 })
 
 afterEach(() => {
@@ -63,7 +76,7 @@ function mergeBody(over: object = {}) {
 }
 
 function pushBody(over: object = {}) {
-  return { path: repo, branch: 'dev', destination: { remote: 'origin', branch: 'dev', setUpstream: true }, ...over }
+  return { path: repo, branch: 'dev', sha: git('rev-parse', 'dev'), destination: { remote: 'origin', branch: 'dev', setUpstream: true }, ...over }
 }
 
 describe('server/utils/git', () => {
@@ -99,6 +112,22 @@ describe('server/utils/git', () => {
 
     expect(git('branch', '--format=%(refname:short)')).toBe('dev')
     expect(git('rev-parse', 'origin/dev')).toBe(git('rev-parse', 'dev'))
+  })
+
+  it('要算全部分支時，別條分支也有 commit 數；推別條分支不切換分支，沒帶 sha 就不推', async () => {
+    const origin = join(root, 'origin.git')
+    git('init', '-q', '--bare', origin)
+    git('remote', 'add', 'origin', origin)
+
+    const read = await projectGitState(repo, { countAll: true })
+    expect(read.kind === 'ready' && read.state.branches.map(each => [each.name, each.unpushedCount])).toEqual([['dev', 1], ['feat/x', 2]])
+
+    expect(await pushInProject(JSON_TYPE, pushBody({ sha: undefined }))).toMatchObject({ ok: false, failure: { action: 'push' } })
+    expect(git('--git-dir', origin, 'for-each-ref')).toBe('')
+
+    expect(await pushInProject(JSON_TYPE, pushBody())).toEqual({ ok: true })
+    expect(git('--git-dir', origin, 'for-each-ref', '--format=%(refname)')).toBe('refs/heads/dev')
+    expect(git('symbolic-ref', 'HEAD')).toBe('refs/heads/feat/x')
   })
 
   it('事前檢查衝突：只收清單內的專案、commit 編號與 JSON', async () => {
@@ -275,6 +304,44 @@ describe('server/utils/git: 帶給 git 的環境', () => {
     }
   }, 20_000)
 
+  it('ssh 遠端要密碼：ssh 拿到的詢問程式一定失敗，不從終端機讀', async () => {
+    const seen = join(root, 'seen')
+    const ssh = join(root, 'ssh')
+    script(ssh, [
+      `echo "$SSH_ASKPASS_REQUIRE $GCM_INTERACTIVE $GIT_TERMINAL_PROMPT [$GIT_ASKPASS]" > '${seen}'`,
+      `"$SSH_ASKPASS" 'password:' || echo 'git@example.com: Permission denied (publickey,password).' >&2`,
+      'exit 255',
+    ].join('\n'))
+    const asked = join(root, 'asked')
+    const askpass = join(root, 'askpass')
+    script(askpass, `echo x >> '${asked}'; echo nobody`)
+    for (const [key, value] of Object.entries({ GIT_SSH_COMMAND: ssh, SSH_ASKPASS: askpass, GIT_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'never', GCM_INTERACTIVE: 'always', GIT_TERMINAL_PROMPT: '1' }))
+      vi.stubEnv(key, value)
+    git('remote', 'add', 'origin', 'git@example.com:x.git')
+    git('switch', '-q', 'dev')
+
+    const result = await pushInProject(JSON_TYPE, pushBody())
+
+    expect(result).toMatchObject({ ok: false, failure: { action: 'push', reason: 'Could not sign in to origin.' } })
+    expect(readFileSync(seen, 'utf8')).toBe('force never 0 []\n')
+    expect(existsSync(asked)).toBe(false)
+  })
+
+  it('推送超過時間上限：上限是 5 分鐘，到了就中止並回報失敗', async () => {
+    const origin = join(root, 'origin.git')
+    git('init', '-q', '--bare', origin)
+    git('remote', 'add', 'origin', origin)
+    git('switch', '-q', 'dev')
+    script(join(repo, '.git/hooks/pre-push'), 'exec sleep 5')
+    push.cutTo = 500
+
+    const result = await pushInProject(JSON_TYPE, pushBody())
+
+    expect(push.limits).toEqual([300_000])
+    expect(result).toMatchObject({ ok: false, failure: { action: 'push', reason: 'It did not finish within 5 minutes.' } })
+    expect(git('--git-dir', origin, 'for-each-ref')).toBe('')
+  }, 20_000)
+
   it('fetch 遇到要求登入的遠端：直接失敗、不等輸入、另一個遠端照常拿到、看不到密碼', async () => {
     const requests: (string | undefined)[] = []
     const server = createServer((request, response) => {
@@ -337,7 +404,7 @@ describe('server/utils/git: 帶給 git 的環境', () => {
     git('-C', other, 'remote', 'add', 'origin', otherOrigin)
     listed.paths = [repo, other]
 
-    expect(await pushInProject(JSON_TYPE, pushBody({ path: other }))).toEqual({ ok: true })
+    expect(await pushInProject(JSON_TYPE, pushBody({ path: other, sha: git('-C', other, 'rev-parse', 'dev') }))).toEqual({ ok: true })
 
     expect(git('--git-dir', otherOrigin, 'log', '--format=%s', 'dev')).toBe('other')
     expect(git('--git-dir', origin, 'for-each-ref')).toBe('')

@@ -431,9 +431,9 @@ export const webGateway: OpenSpecGateway = {
     }
   },
 
-  async getGitState(projectPath, { compareAll = false, rememberedTarget } = {}): Promise<GitStateResult> {
+  async getGitState(projectPath, { compareAll = false, countAll = false, rememberedTarget } = {}): Promise<GitStateResult> {
     try {
-      const query = new URLSearchParams({ path: projectPath, ...(compareAll && { compare: 'all' }), ...(rememberedTarget && { target: rememberedTarget }) })
+      const query = new URLSearchParams({ path: projectPath, ...(compareAll && { compare: 'all' }), ...(countAll && { count: 'all' }), ...(rememberedTarget && { target: rememberedTarget }) })
       const res = await fetch(`/api/git?${query}`)
       const result = await res.json() as GitStateResult
       if (typeof result?.kind !== 'string')

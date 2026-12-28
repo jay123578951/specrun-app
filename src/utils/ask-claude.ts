@@ -58,12 +58,13 @@ export function askGitMergeText({ projectPath, branch, target, deleteBranch, con
   ].join('\n')
 }
 
-export function askGitDivergedText({ projectPath, branch, remote, remoteBranch }: { projectPath: string, branch: string, remote: string, remoteBranch: string }): string {
+export function askGitDivergedText({ projectPath, branch, remote, remoteBranch, current }: { projectPath: string, branch: string, remote: string, remoteBranch: string, current?: string }): string {
   const tracked = `${remote}/${remoteBranch}`
   return [
     `In the project at ${projectPath}, the branch ${branch} and ${tracked} each have commits the other does not.`,
     `Fetch ${remote} first, then merge ${tracked} into ${branch}.`,
     `${FOLLOW_RULES} If there are conflicts, show them to me first and do not decide on your own.`,
+    ...current ? [`I am on ${current} now. Switch back to it when you are done.`] : [],
     'Do not push yet.',
   ].join('\n')
 }

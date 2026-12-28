@@ -49,14 +49,18 @@ export function pushedUpstream(state: GitRepoState, name: string): GitUpstream |
   return trackedUpstream(state, name) ?? state.branches.find(branch => branch.name === name)?.sameNameRemote ?? null
 }
 
-export function pushDestination(state: GitRepoState): GitPushDestination | null {
-  if (!state.branch)
+export function pushDestination(state: GitRepoState, name: string | null = state.branch): GitPushDestination | null {
+  if (!name)
     return null
-  const upstream = pushedUpstream(state, state.branch)
+  const upstream = pushedUpstream(state, name)
   if (upstream)
-    return { remote: upstream.remote, branch: upstream.branch, setUpstream: !trackedUpstream(state, state.branch) }
+    return { remote: upstream.remote, branch: upstream.branch, setUpstream: !trackedUpstream(state, name) }
   const remote = preferredRemotes(state)[0]
-  return remote ? { remote, branch: state.branch, setUpstream: true } : null
+  return remote ? { remote, branch: name, setUpstream: true } : null
+}
+
+export function pushableCount(state: GitRepoState, name: string): number {
+  return pushedUpstream(state, name)?.ahead ?? state.branches.find(branch => branch.name === name)?.unpushedCount ?? 0
 }
 
 export function isBlocked(state: GitRepoState): boolean {
@@ -105,7 +109,7 @@ function describeRepo(state: GitRepoState): GitPanelView {
     return inert(title, compact(['Not on a branch', uncommitted]))
 
   const upstream = pushedUpstream(state, state.branch)
-  const unpushed = upstream ? upstream.ahead : state.unpushedCount ?? 0
+  const unpushed = pushableCount(state, state.branch)
   const statusLines = compact([
     uncommitted,
     unpushed > 0 && `${unpushed} committed`,
@@ -115,7 +119,7 @@ function describeRepo(state: GitRepoState): GitPanelView {
   const clean = upstream
     ? 'Everything is committed and pushed'
     : state.remotes.length > 0 ? 'Nothing to commit' : 'Everything is committed'
-  const canPush = pushDestination(state) !== null && (!upstream || upstream.ahead > 0)
+  const canPush = pushDestination(state) !== null && unpushed > 0
 
   const available: Record<GitAction, boolean> = { merge: canMerge(state), push: canPush }
 
@@ -127,7 +131,7 @@ function describeRepo(state: GitRepoState): GitPanelView {
   }
 }
 
-function count(n: number, noun: string): string {
+export function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`
 }
 

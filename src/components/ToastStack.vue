@@ -8,6 +8,12 @@ import { useViewStore } from '../stores/view'
 import { askClaudeText } from '../utils/ask-claude'
 import ErrorDetails from './ErrorDetails.vue'
 
+const TONE_ICONS: Record<Toast['tone'], string> = {
+  error: 'i-lucide-triangle-alert text-error',
+  info: 'i-lucide-info text-text-3',
+  success: 'i-lucide-circle-check text-done',
+}
+
 const store = useChangesStore()
 const settings = useSettingsStore()
 const view = useViewStore()
@@ -89,13 +95,13 @@ watch(() => store.toasts.map(toast => toast.id), (ids, previous) => {
           v-for="toast in store.toasts"
           :key="toast.id"
           class="sr-motion pointer-events-auto min-h-[42px] max-w-[560px] min-w-0 flex items-center gap-[10px] rounded-toast bg-toast py-[9px] pl-[17px] pr-[9px] text-ui-count leading-[1.45] shadow-[var(--sr-shadow-toast)]"
-          :role="toast.tone === 'info' ? 'status' : 'alert'"
+          :role="toast.tone === 'error' ? 'alert' : 'status'"
           :data-toast-id="toast.id"
         >
           <!-- 告知型不掛警示圖示：驚嘆號用在沒出錯的事情上，久了整個 stack 都不再被當真 -->
           <span
             class="h-[15px] w-[15px] shrink-0"
-            :class="toast.tone === 'info' ? 'i-lucide-info text-text-3' : 'i-lucide-triangle-alert text-error'"
+            :class="TONE_ICONS[toast.tone]"
             aria-hidden="true"
           />
           <span class="min-w-0 text-text font-medium [overflow-wrap:anywhere]">{{ toast.message }}</span>

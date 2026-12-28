@@ -66,14 +66,41 @@ describe('toastStack', () => {
     expect(document.body.querySelector('pre')!.textContent).toBe('why')
   })
 
-  it('失敗是 alert，告知是 status，出現時不搶焦點', async () => {
+  it('失敗是 alert，告知與成功是 status，出現時焦點留在原本的元素上', async () => {
     const { store, toasts } = open()
-    store.notify('Could not open this link.')
+    const checkbox = document.body.appendChild(document.createElement('input'))
+    checkbox.type = 'checkbox'
+    checkbox.focus()
+
+    store.notify('Could not open this link.', 'why')
+    await nextTick()
+    expect(document.activeElement).toBe(checkbox)
+
     store.notifyInfo('Already in the list.')
+    store.notifySuccess('Pushed to origin/main', 'push')
     await nextTick()
 
-    expect(toasts().map(el => el.getAttribute('role'))).toEqual(['alert', 'status'])
-    expect(document.activeElement).toBe(document.body)
+    expect(toasts().map(el => [el.getAttribute('role'), el.getAttribute('aria-live')])).toEqual([['alert', null], ['status', null], ['status', null]])
+    expect(document.activeElement).toBe(checkbox)
+    checkbox.remove()
+  })
+
+  it('成功是綠色打勾、role 為 status，滑鼠停著時換掉文字也不消失', async () => {
+    const { store, toasts } = open()
+    store.notifySuccess('Pushed to origin/main', 'push')
+    await nextTick()
+    const [toast] = toasts()
+
+    expect(toast!.getAttribute('role')).toBe('status')
+    expect(toast!.children[0]!.classList).toContain('i-lucide-circle-check')
+    expect(toast!.children[0]!.classList).toContain('text-done')
+
+    fire(toast!, 'pointerover')
+    store.notifySuccess('add-report pushed', 'push')
+    await nextTick()
+    vi.advanceTimersByTime(10_000)
+    expect(toasts()).toEqual([toast])
+    expect(toast!.textContent).toContain('add-report pushed')
   })
 
   it('滑鼠與焦點任一個在就暫停，兩者都離開才重新計時', async () => {

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { GitAction, GitMergeRequest } from '../api/git/types'
+import type { GitAction, GitMergeRequest, GitPushRequest } from '../api/git/types'
 import type { GitStoreFailure } from '../stores/git'
 import type ErrorDetailsComponent from './ErrorDetails.vue'
 import { computed, onUnmounted, ref, shallowRef, useId, useTemplateRef } from 'vue'
-import { canMerge, describeGitPanel, pushDestination } from '../api/git/rules'
-import { FAILURE_TITLES, useGitStore } from '../stores/git'
+import { describeGitPanel } from '../api/git/rules'
+import { failedOtherBranch, failureTitle, useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useViewStore } from '../stores/view'
 import { askClaudeText, askGitBlockedText, askGitDivergedText, askGitFailureText } from '../utils/ask-claude'
@@ -12,6 +12,7 @@ import { useCopied } from '../utils/copied'
 import { useFocusFallback } from '../utils/focus-fallback'
 import ErrorDetails from './ErrorDetails.vue'
 import GitMergeDialog from './GitMergeDialog.vue'
+import GitPushDialog from './GitPushDialog.vue'
 
 const props = defineProps<{ path: string }>()
 
@@ -39,13 +40,9 @@ const repo = computed(() => result.value?.kind === 'ready' ? result.value.state 
 const branch = computed(() => repo.value?.branch ?? repo.value?.operationBranch ?? null)
 const actions = computed(() => git.runningActionsOf(props.path) ?? view.value?.actions ?? [])
 const blocked = computed(() => !running.value && !!view.value?.blocked)
-const destination = computed(() => {
-  const to = repo.value && pushDestination(repo.value)
-  return to ? `Push to ${to.remote}/${to.branch}` : undefined
-})
 
 const { copiedText, copy } = useCopied()
-const reading = ref(false)
+const opening = ref<GitAction | null>(null)
 
 const blockedText = computed(() => {
   const state = repo.value
@@ -57,7 +54,7 @@ const blockedText = computed(() => {
 function failureText(failed: GitStoreFailure): string {
   const { cause, destination: to } = failed
   return cause === 'remote-ahead' && to
-    ? askGitDivergedText({ projectPath: props.path, branch: failed.branch, remote: to.remote, remoteBranch: to.branch })
+    ? askGitDivergedText({ projectPath: props.path, branch: failed.branch, remote: to.remote, remoteBranch: to.branch, current: failedOtherBranch(failed, result.value) ? branch.value ?? undefined : undefined })
     : askGitFailureText({ projectPath: props.path, branch: failed.branch, failure: failed })
 }
 
@@ -65,13 +62,12 @@ const shownFailureText = computed(() => shownFailure.value && failureText(shownF
 
 const buttons = computed(() => actions.value.map((action) => {
   const acting = running.value === action
-  const busy = acting || (action === 'merge' && reading.value)
+  const busy = acting || opening.value === action
   return {
     action,
     busy,
     label: acting ? RUNNING_LABELS[action] : ACTIONS[action].label,
     icon: busy ? SPINNER : ACTIONS[action].icon,
-    title: action === 'push' ? destination.value : undefined,
   }
 }))
 
@@ -86,47 +82,60 @@ function focused(event: Event): HTMLElement {
 
 function press(event: Event, action: GitAction): void {
   opener = focused(event)
-  if (action === 'push')
-    void git.push(props.path)
-  else
-    void openMerge()
+  void openDialog(action)
 }
 
 const merging = ref<string | null>(null)
+const pushing = ref(false)
 let gone = false
 
-async function openMerge(): Promise<void> {
-  if (reading.value || running.value)
+async function openDialog(action: GitAction): Promise<void> {
+  if (opening.value === action || running.value)
     return
-  reading.value = true
-  await git.compareAll(props.path)
-  reading.value = false
-  if (gone)
+  opening.value = action
+  await git.readForDialog(props.path, action)
+  if (gone || opening.value !== action)
     return
-  const state = repo.value
-  if (state && canMerge(state) && !running.value)
-    merging.value = state.branch
+  opening.value = null
+  if (running.value || !view.value?.actions.includes(action))
+    git.closeDialog(props.path)
+  else if (action === 'merge')
+    merging.value = repo.value!.branch
   else
-    git.stopComparing(props.path)
+    pushing.value = true
 }
 
-function closeMerge(): void {
+function closeDialog(): void {
   merging.value = null
-  git.stopComparing(props.path)
-  opener?.focus()
+  pushing.value = false
+  git.closeDialog(props.path)
+  restoreFocus(opener)
+}
+
+function restoreFocus(element: HTMLElement | null): void {
+  if (element?.isConnected)
+    element.focus()
+  else
+    root.value?.focus({ preventScroll: true })
 }
 
 function merge(request: GitMergeRequest): void {
   void git.merge(props.path, request)
 }
 
+function push(request: GitPushRequest): void {
+  void git.push(props.path, request)
+}
+
 const details = shallowRef<InstanceType<typeof ErrorDetailsComponent>['$props']>()
+
+let detailsOpener: HTMLElement | null = null
 
 function showFailure(event: Event): void {
   const failed = failure.value!
-  focused(event)
+  detailsOpener = focused(event)
   details.value = {
-    title: FAILURE_TITLES[failed.action],
+    title: failureTitle(failed, result.value),
     reason: failed.reason,
     detail: failed.output,
     project: projects.currentProject?.name,
@@ -137,13 +146,18 @@ function showFailure(event: Event): void {
 
 function showReadFailure(event: Event, output: string): void {
   const message = 'Could not read git.'
-  focused(event)
+  detailsOpener = focused(event)
   details.value = {
     title: message,
     detail: output,
     project: projects.currentProject?.name,
     copyText: askClaudeText({ message, detail: output, projectPath: props.path }),
   }
+}
+
+function closeDetails(): void {
+  details.value = undefined
+  restoreFocus(detailsOpener)
 }
 
 const hasCommits = computed(() => !!repo.value && (repo.value.head !== null || repo.value.branches.length > 0))
@@ -158,7 +172,7 @@ useFocusFallback(root, [() => actions.value.join(), blocked, () => shownFailure.
 
 onUnmounted(() => {
   gone = true
-  git.stopComparing(props.path)
+  git.closeDialog(props.path)
 })
 </script>
 
@@ -231,7 +245,7 @@ onUnmounted(() => {
         <div class="min-w-0 flex-1">
           <div role="alert">
             <p class="font-semibold">
-              {{ FAILURE_TITLES[shownFailure.action] }}
+              {{ failureTitle(shownFailure, result) }}
             </p>
             <p class="mt-[2px] text-ui-note text-text-2 leading-[1.5] [overflow-wrap:anywhere]">
               {{ shownFailure.reason }}
@@ -276,7 +290,6 @@ onUnmounted(() => {
           type="button"
           class="btn shrink-0 !h-[30px] !pl-[10px] !pr-[12px] max-[1180px]:!px-[11px]"
           :class="running ? '!cursor-not-allowed opacity-55 active:!scale-100' : ''"
-          :title="button.title"
           :aria-disabled="running ? true : undefined"
           :aria-busy="button.busy ? true : undefined"
           :data-test="button.action"
@@ -301,8 +314,9 @@ onUnmounted(() => {
     </template>
 
     <Teleport to="body">
-      <GitMergeDialog v-if="merging" :path="path" :branch="merging" @merge="merge" @close="closeMerge" />
-      <ErrorDetails v-if="details" v-bind="details" @close="details = undefined" />
+      <GitMergeDialog v-if="merging" :path="path" :branch="merging" @merge="merge" @close="closeDialog" />
+      <GitPushDialog v-if="pushing" :path="path" @push="push" @close="closeDialog" />
+      <ErrorDetails v-if="details" v-bind="details" @close="closeDetails" />
     </Teleport>
   </section>
 </template>
