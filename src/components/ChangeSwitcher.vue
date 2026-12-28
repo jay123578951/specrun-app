@@ -44,7 +44,7 @@ const unlisted = computed(() => {
     return null
   const result = git.stateOf(projects.currentPath)
   const open = result?.kind === 'ready' ? result.state.openArchives : null
-  return { item, stage: open?.find(each => each.dir === item.dir)?.stage ?? null }
+  return { item, stage: open?.find(each => each.dir === item.dir)?.stage ?? item.stage }
 })
 const archivedCount = computed(() => changes.archived.length + (unlisted.value ? 1 : 0))
 
@@ -67,7 +67,6 @@ const groups = computed(() => [
   { title: 'Active', rows: changes.visibleChanges.map(toRow) },
   { title: 'Archived, not committed', rows: archivedRows('uncommitted') },
   { title: 'Archived, not pushed', rows: archivedRows('unpushed') },
-  { title: 'Archived', rows: archivedRows(null) },
   { title: 'Parked', rows: changes.visibleParked.map(toRow) },
 ].filter(group => group.rows.length > 0))
 
@@ -88,7 +87,7 @@ function toRow(change: ChangeSummary | ParkedSummary) {
   }
 }
 
-function archivedRows(stage: GitOpenArchive['stage'] | null) {
+function archivedRows(stage: GitOpenArchive['stage']) {
   const listed = changes.archived.filter(item => item.stage === stage)
   const rows = unlisted.value?.stage === stage ? [unlisted.value.item, ...listed] : listed
   return rows.map(toArchivedRow)

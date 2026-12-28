@@ -95,6 +95,14 @@ export const useDetailStore = defineStore('detail', () => {
     if (item)
       archivedSnapshot.value = item
   }, { flush: 'sync' })
+  watch(() => repo()?.openArchives?.find(item => item.dir === archiveDir.value), (read) => {
+    if (!read)
+      return
+    for (const kept of [archivedSnapshot, unlistedArchive]) {
+      if (kept.value?.dir === read.dir)
+        kept.value = { ...kept.value, stage: read.stage }
+    }
+  })
   const currentArchived = computed<OpenArchiveSummary | null>(() => {
     if (source.value !== 'archived')
       return null
@@ -210,6 +218,7 @@ export const useDetailStore = defineStore('detail', () => {
   let lookingBack: object | null = null
   let knownArchives: Set<string> | null = null
   let parkedAlready = false
+  let leaving: { dir: string } | null = null
 
   function repo(): GitRepoState | null {
     const result = useGitStore().stateOf(useProjectsStore().currentPath)
@@ -239,6 +248,7 @@ export const useDetailStore = defineStore('detail', () => {
     useChangesStore().vanishingName = null
     stopResuming()
     lookingBack = null
+    leaving = null
   }
 
   function begin(name: string, from: typeof source.value): void {
@@ -508,6 +518,8 @@ export const useDetailStore = defineStore('detail', () => {
     }
     archiveDir.value = dir
     void loadSilently()
+    if (isPushed(dir))
+      void leavePushed(dir)
   }
 
   function becomeActive(): void {
@@ -532,6 +544,8 @@ export const useDetailStore = defineStore('detail', () => {
     const dirs = repo()?.archiveDirs
     if (!dirs || dirs.includes(dir)) {
       lookingBack = null
+      if (isPushed(dir))
+        void leavePushed(dir)
       return
     }
     const isActive = () => changes.changes.some(change => change.name === name)
@@ -619,13 +633,43 @@ export const useDetailStore = defineStore('detail', () => {
     return !!state?.openArchives && !!state.archiveDirs?.includes(dir) && !state.openArchives.some(item => item.dir === dir)
   }
 
+  function chosenElsewhere(): boolean {
+    const view = useViewStore()
+    return view.currentView !== 'changes' || resuming.value || view.pendingOpen?.view === 'changes'
+  }
+
+  function atMostArchivedWait(reading: Promise<void>): Promise<unknown> {
+    return Promise.race([reading, new Promise(resolve => setTimeout(resolve, ARCHIVED_WAIT_MS))])
+  }
+
+  async function leavePushed(dir: string): Promise<void> {
+    if (chosenElsewhere() || leaving?.dir === dir)
+      return
+
+    const mine = { dir }
+    leaving = mine
+    const reading = useChangesStore().loadArchived(useGitStore().stateOf(useProjectsStore().currentPath))
+    // Vue 在同一輪 flush 裡接著重繪元件，沒有清單要讀時也 await 的話，畫面會先出現 Archived
+    if (repo()!.openArchives!.length)
+      await atMostArchivedWait(reading)
+    if (leaving !== mine)
+      return
+    leaving = null
+    if (archiveDir.value !== dir || chosenElsewhere() || !isPushed(dir))
+      return
+
+    const message = `${changeName.value} ${repo()!.remotes.length ? 'pushed' : 'committed'}`
+    openLatest({ dir })
+    useChangesStore().notifyInfo(message)
+  }
+
   async function resume(): Promise<void> {
     stopResuming()
     const dir = archiveDir.value
     if (dir && useViewStore().pendingOpen?.view !== 'changes' && repo()) {
       const mine = resumeSeq
       resuming.value = true
-      await Promise.race([readForResume(dir), new Promise(resolve => setTimeout(resolve, ARCHIVED_WAIT_MS))])
+      await atMostArchivedWait(readForResume(dir))
       if (mine !== resumeSeq)
         return
       resuming.value = false

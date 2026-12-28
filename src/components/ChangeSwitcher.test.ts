@@ -23,6 +23,7 @@ const gateway = vi.hoisted(() => ({
   parkChange: vi.fn(),
   unparkChange: vi.fn(),
   getGitState: vi.fn(),
+  listArchived: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -864,22 +865,36 @@ describe('還沒推的封存：選單', () => {
     expect([useDetailStore().openCount, gateway.getArchivedDetail.mock.calls.length]).toEqual([opened, reads])
   })
 
-  it('正在看的已經推上去：列在 Archived，換走後不再出現', async () => {
-    const { open, groups, row, trigger } = await mountSealed([active('a')], [], [sealed('x')], 'x')
-    useChangesStore().archived = []
+  it('正在看的已經推上去、還沒換走：仍列在原本那一組也算進筆數，換走後不再出現', async () => {
+    const { open, groups, row, trigger } = await mountSealed([], [], [sealed('x'), sealed('y'), sealed('z')], 'x')
+    useChangesStore().archived = [sealed('y'), sealed('z')]
     await nextTick()
-    expect(text(trigger())).toBe('xArchived1 active')
+    expect(text(trigger())).toBe('xArchived3 archived')
     await open()
-    expect(groups()).toEqual([['Active', 'a'], ['Archived', 'x']])
+    expect(groups()).toEqual([['Archived, not pushed', 'x', 'y', 'z']])
     expect(row('x').get('button').attributes('aria-current')).toBe('true')
 
-    await row('a').get('button').trigger('click')
+    await row('y').get('button').trigger('click')
     await flushPromises()
-    expect(useDetailStore().changeName).toBe('a')
-    expect(trigger).toThrow()
+    expect(text(trigger())).toBe('yArchived2 archived')
+    await open()
+    expect(groups()).toEqual([['Archived, not pushed', 'y', 'z']])
   })
 
-  it('剛封存、清單還沒讀回來：照 git 的狀態分組，不列在 Archived', async () => {
+  it.each([
+    { stage: 'unpushed' as const, title: 'Archived, not pushed' },
+    { stage: 'uncommitted' as const, title: 'Archived, not committed' },
+  ])('之後讀不到 git，仍列在原本那一組：$title', async ({ stage, title }) => {
+    useProjectsStore().currentPath = '/p'
+    const { open, groups } = await mountSealed([active('a')], [], [sealed('x', stage)], 'x')
+    useGitStore().entries['/p'] = { state: { kind: 'read-failed', output: 'x' }, running: null, failure: null }
+    useChangesStore().archived = []
+    await nextTick()
+    await open()
+    expect(groups()).toEqual([['Active', 'a'], [title, 'x']])
+  })
+
+  it('剛封存、清單還沒讀回來：照 git 的狀態分組', async () => {
     useProjectsStore().currentPath = '/p'
     const { open, groups } = await mountSealed([active('a')], [], [sealed('x', 'uncommitted')], 'x')
     useGitStore().entries['/p'] = { state: ready({ openArchives: [{ dir: '2026-06-22-x', stage: 'uncommitted' }], archiveDirs: ['2026-06-22-x'] }), running: null, failure: null }
@@ -887,5 +902,36 @@ describe('還沒推的封存：選單', () => {
     await nextTick()
     await open()
     expect(groups()).toEqual([['Active', 'a'], ['Archived, not committed', 'x']])
+  })
+})
+
+describe('還沒推的封存：選單的每一筆', () => {
+  it('做完的 n/m 為綠色，沒做完的為灰色', async () => {
+    const { open, row } = await mountSealed([active('a')], [], [sealed('x'), sealed('y', 'unpushed', 7, 8)], 'a')
+    await open()
+    const number = (name: string) => row(name).findAll('span').find(span => /^\d+\/\d+$/.test(span.text()))!.classes()
+    expect(number('x')).toContain('text-done')
+    expect(number('y')).toContain('text-text-3')
+    expect(number('y')).not.toContain('text-done')
+  })
+
+  it('讀不到修改時間：寫 time unknown，排在同一組的最後', async () => {
+    const items = [{ ...sealed('unknown'), lastModified: null }, { ...sealed('old'), lastModified: NOW - 5 * DAY }, sealed('new')]
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items })
+    await useChangesStore().loadArchived(ready({ openArchives: items.map(({ dir }) => ({ dir, stage: 'unpushed' as const })) }))
+    const { open, row, menu } = await mountWith([active('a')], [], 'a')
+    await open()
+    expect(menu().findAll('[aria-labelledby]')[1]!.findAll('[title]:not(button)').map(name => name.attributes('title'))).toEqual(['new', 'old', 'unknown'])
+    expect(row('unknown').get('time').text()).toBe('time unknown')
+  })
+
+  it('清單還沒讀回來、git 已改列為 commit 過：照 git 目前的狀態分組', async () => {
+    useProjectsStore().currentPath = '/p'
+    const { open, groups } = await mountSealed([active('a')], [], [sealed('x', 'uncommitted')], 'x')
+    useChangesStore().archived = []
+    useGitStore().entries['/p'] = { state: ready({ openArchives: [{ dir: '2026-06-22-x', stage: 'unpushed' }], archiveDirs: ['2026-06-22-x'] }), running: null, failure: null }
+    await nextTick()
+    await open()
+    expect(groups()).toEqual([['Active', 'a'], ['Archived, not pushed', 'x']])
   })
 })

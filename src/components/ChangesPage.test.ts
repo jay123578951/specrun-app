@@ -548,6 +548,88 @@ describe('no active changes', () => {
     expect(wrapper.find('aside').exists()).toBe(false)
   })
 
+  async function pushViewedArchive(changes: ChangeSummary[]) {
+    const dir = '2026-12-26-add-report'
+    const before = onDev(2, 0, { openArchives: [{ dir, stage: 'unpushed' }], archiveDirs: [dir] })
+    gateway.getGitState.mockResolvedValue(before)
+    useGitStore().entries['/p'] = { state: before, running: null, failure: null }
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [{ dir, name: 'add-report', archivedAt: '2026-12-26', completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: 9 }] })
+    gateway.getArchivedDetail.mockResolvedValue({ ok: true, detail: { name: dir, artifacts: answer().detail.artifacts } })
+    gateway.pushBranch.mockImplementation(async () => {
+      gateway.getGitState.mockResolvedValue(onDev(0, 0, { openArchives: [], archiveDirs: [dir] }))
+      return { ok: true }
+    })
+    const wrapper = await page(changes)
+    await useChangesStore().loadArchived(before)
+    await useDetailStore().showArchived(useChangesStore().archived[0]!)
+    await settle()
+    const card = wrapper.get('aside [data-test="git-card"]').element
+    const push = wrapper.get('aside [data-test="primary"]')
+    expect(push.text()).toBe('Push')
+
+    await push.trigger('click')
+    await settle()
+
+    expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('aside [data-test="git-card"]').element).toBe(card)
+    return { wrapper, card }
+  }
+
+  it('推送唯一一筆封存的：換成 No active changes，Git 區還在，焦點留在 Git 區', async () => {
+    const { wrapper, card } = await pushViewedArchive([])
+    expect(text(wrapper)).toContain('No active changes')
+    expect(wrapper.find('header').exists()).toBe(false)
+    expect(document.activeElement).toBe(card)
+  })
+
+  it('推送正在看的封存、另有一筆進行中：換到它，Git 區不重新載入', async () => {
+    const { wrapper, card } = await pushViewedArchive([active('next')])
+    expect([useDetailStore().changeName, useDetailStore().source]).toEqual(['next', 'active'])
+    expect(card.textContent).not.toContain('Loading…')
+    expect(document.activeElement).toBe(card)
+    expect(text(wrapper)).not.toContain('No active changes')
+  })
+
+  it('只推了開發分支：換到最近修改的、從最上面開始，Git 區仍是那條分支且 Merge 能按，選單不再列出它', async () => {
+    const dir = '2026-12-26-add-report'
+    const onFeature = (ahead: number, openArchives: { dir: string, stage: 'unpushed' }[]) => ready({
+      branch: 'feat/add-report',
+      branches: [branch('dev', { upstream: upstream('dev'), comparison: { onlyBranch: 0, onlyHead: 1 } }), branch('feat/add-report', { upstream: upstream('feat/add-report', ahead) })],
+      mergeTarget: 'dev',
+      openArchives,
+      archiveDirs: [dir],
+    })
+    const before = onFeature(1, [{ dir, stage: 'unpushed' }])
+    gateway.getGitState.mockResolvedValue(before)
+    useGitStore().entries['/p'] = { state: before, running: null, failure: null }
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [{ dir, name: 'add-report', archivedAt: '2026-12-26', completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: 9 }] })
+    gateway.getArchivedDetail.mockResolvedValue({ ok: true, detail: { name: dir, artifacts: answer().detail.artifacts } })
+    const wrapper = await page([active('fix-login'), active('other')])
+    await useChangesStore().loadArchived(before)
+    await useDetailStore().showArchived(useChangesStore().archived[0]!)
+    await settle()
+    const scroller = () => wrapper.get('.md-body').element.closest<HTMLElement>('.overflow-y-auto')!
+    scroller().scrollTop = 200
+
+    gateway.getGitState.mockResolvedValue(onFeature(0, []))
+    await useGitStore().refresh('/p')
+    await settle()
+
+    expect([useDetailStore().changeName, useDetailStore().source]).toEqual(['fix-login', 'active'])
+    expect(scroller().scrollTop).toBe(0)
+    expect(wrapper.get('aside [data-test="branch"]').text()).toBe('feat/add-report')
+    await wrapper.get('aside [aria-label="More"]').trigger('click')
+    const merge = wrapper.get('[data-test="menu-merge"]')
+    expect(merge.text()).toBe('Merge')
+    expect(merge.attributes('disabled')).toBeUndefined()
+    expect(merge.attributes('aria-disabled')).toBeUndefined()
+
+    await wrapper.get('header [aria-expanded]').trigger('click')
+    const menu = wrapper.get('[aria-label="Switch change"]')
+    expect(menu.findAll('[title]:not(button)').map(name => name.attributes('title'))).toEqual(['fix-login', 'other'])
+    expect(menu.findAll('h2').map(title => title.text())).toEqual(['Active'])
+  })
+
   it.each(['not-a-repo', 'not-installed'] as const)('git 是 %s：沒有右欄', async (kind) => {
     useGitStore().entries['/p'] = { state: { kind }, running: null, failure: null }
     const wrapper = await page([])
