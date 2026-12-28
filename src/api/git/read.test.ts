@@ -1,6 +1,6 @@
 import type { GitOpenArchive, GitRepoState, GitRunner, GitRunOutcome } from './types'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -518,6 +518,75 @@ describe('counting every branch', () => {
 
     expect(branches.filter(each => each.unpushedCount !== undefined).map(each => each.name)).toEqual(['current'])
     expect(branches.find(each => each.name === 'same-name')!.sameNameRemote).toBeUndefined()
+  })
+})
+
+describe('uncommitted files', () => {
+  const files = async () => {
+    const { uncommittedCount, uncommittedFiles } = await state()
+    expect(uncommittedCount).toBe(uncommittedFiles.length)
+    return uncommittedFiles
+  }
+
+  function base(...paths: string[]) {
+    for (const path of paths)
+      write(path)
+    commit('base')
+  }
+
+  it('lists every kind of change by path', async () => {
+    base('a.ts', 'b.ts', 'd.ts', 'link', 'src/中 文.md')
+    write('a.ts', 'changed')
+    rmSync(join(repo, 'b.ts'))
+    write('c.ts')
+    git('mv', 'd.ts', 'e.ts')
+    rmSync(join(repo, 'link'))
+    symlinkSync('a.ts', join(repo, 'link'))
+    write('src/中 文.md', 'changed')
+    write('src/new folder/檔 案.ts')
+
+    expect(await files()).toEqual([
+      { path: 'a.ts', status: 'M' },
+      { path: 'b.ts', status: 'D' },
+      { path: 'c.ts', status: 'A' },
+      { path: 'e.ts', status: 'R', from: 'd.ts' },
+      { path: 'link', status: 'T' },
+      { path: 'src/new folder/檔 案.ts', status: 'A' },
+      { path: 'src/中 文.md', status: 'M' },
+    ])
+  })
+
+  it('shows staged files that are gone from the folder as deleted', async () => {
+    base('old.ts')
+    write('added.ts')
+    git('add', 'added.ts')
+    rmSync(join(repo, 'added.ts'))
+    git('mv', 'old.ts', 'renamed.ts')
+    rmSync(join(repo, 'renamed.ts'))
+    expect(git('status', '--porcelain')).toBe('AD added.ts\nRD old.ts -> renamed.ts')
+
+    expect(await files()).toEqual([
+      { path: 'added.ts', status: 'D' },
+      { path: 'renamed.ts', status: 'D' },
+    ])
+  })
+
+  it('lists a file taken out of git but kept in the folder twice', async () => {
+    base('a.ts')
+    git('rm', '-q', '--cached', 'a.ts')
+
+    expect(await files()).toEqual([{ path: 'a.ts', status: 'D' }, { path: 'a.ts', status: 'A' }])
+  })
+
+  it('cuts the list at 300 and still counts everything', async () => {
+    base('a.ts')
+    for (let n = 0; n < 312; n++)
+      write(`many/${String(n).padStart(3, '0')}`)
+    const { uncommittedCount, uncommittedFiles } = await state()
+
+    expect(uncommittedCount).toBe(312)
+    expect(uncommittedFiles).toHaveLength(300)
+    expect(uncommittedFiles.at(-1)).toEqual({ path: 'many/299', status: 'A' })
   })
 })
 

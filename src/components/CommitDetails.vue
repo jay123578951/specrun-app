@@ -1,17 +1,15 @@
 <script setup lang="ts">
-import type { GitCommitResult, GitFileStatus } from '../api/git/types'
+import type { GitCommitResult } from '../api/git/types'
 import { computed, shallowRef, watch } from 'vue'
 import { useGitStore } from '../stores/git'
 import { shortAuthor } from '../utils/branch-tree'
 import { useCopied } from '../utils/copied'
 import { formatDateTimeFull } from '../utils/time'
+import GitFileList from './GitFileList.vue'
 
 const props = defineProps<{ path: string, sha: string }>()
 const emit = defineEmits<{ close: [], go: [sha: string] }>()
 
-const LISTED_FILES = 300
-const STATUS_COLORS: Record<GitFileStatus, string> = { A: 'text-diff-add', M: 'text-diff-mod', D: 'text-diff-del', T: 'text-diff-mod' }
-const STATUS_LABELS: Record<GitFileStatus, string> = { A: 'Added', M: 'Modified', D: 'Deleted', T: 'Type changed' }
 const NOTE = 'px-[10px] text-ui-note text-text-3'
 
 const git = useGitStore()
@@ -19,10 +17,6 @@ const { copiedText, copy } = useCopied()
 
 const result = shallowRef<GitCommitResult | null>(null)
 const commit = computed(() => result.value?.kind === 'ready' ? result.value.commit : null)
-const files = computed(() => (commit.value?.files ?? []).slice(0, LISTED_FILES).map((file) => {
-  const slash = file.path.lastIndexOf('/')
-  return { ...file, name: file.path.slice(slash + 1), folder: file.path.slice(0, Math.max(slash, 0)) }
-}))
 const totals = computed(() => (commit.value?.files ?? []).reduce(
   (sum, file) => ({ added: sum.added + (file.added ?? 0), deleted: sum.deleted + (file.deleted ?? 0) }),
   { added: 0, deleted: 0 },
@@ -118,22 +112,7 @@ watch(() => props.sha, async (sha) => {
           <span class="text-diff-del">−{{ totals.deleted }}</span>
         </span>
       </h3>
-      <ul>
-        <li v-for="file in files" :key="file.path" class="flex items-baseline gap-[9px] px-[10px] py-[5px] text-ui-note" :title="file.path" data-test="file">
-          <span class="w-[11px] shrink-0 text-ui-tag font-medium font-mono" :class="STATUS_COLORS[file.status]" role="img" :aria-label="STATUS_LABELS[file.status]" :title="STATUS_LABELS[file.status]">{{ file.status }}</span>
-          <span class="min-w-0 flex-1">
-            <span class="block leading-[1.45] [overflow-wrap:anywhere]">{{ file.name }}</span>
-            <span class="block truncate text-ui-menu text-text-3">{{ file.folder }}</span>
-          </span>
-          <span v-if="file.added !== null" class="flex gap-[7px] text-ui-menu tabular-nums">
-            <span class="text-diff-add">+{{ file.added }}</span>
-            <span class="text-diff-del">−{{ file.deleted }}</span>
-          </span>
-        </li>
-        <li v-if="commit.files.length > LISTED_FILES" :class="NOTE" data-test="more-files">
-          and {{ commit.files.length - LISTED_FILES }} more
-        </li>
-      </ul>
+      <GitFileList :files="commit.files" :total="commit.files.length" />
     </template>
   </aside>
 </template>

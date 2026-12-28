@@ -4,7 +4,7 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGitStore } from '../stores/git'
-import { branch, ready, upstream } from './git-fixture'
+import { branch, ready, uncommitted, upstream } from './git-fixture'
 import GitSection from './GitSection.vue'
 
 const gateway = vi.hoisted(() => ({
@@ -73,7 +73,8 @@ describe('合併的彈窗', () => {
   it('有檔案沒 commit 時寫明不包含，仍然可以合併', async () => {
     await open(ready({ uncommittedCount: 3 }))
 
-    expect(dialog().get('[data-test="note"]').text()).toContain('Your 3 uncommitted files will not be included.')
+    expect(dialog().get('[data-test="note"]').text()).toBe('No conflicts. dev just moves forward.')
+    expect(dialog().get('[data-test="excluded"]').text()).toBe('Your 3 uncommitted files will not be included.')
     expect(dialog().find('[data-test="confirm"]').exists()).toBe(true)
   })
 
@@ -154,7 +155,7 @@ describe('合併的彈窗', () => {
     await useGitStore().refresh('/p')
     await flushPromises()
 
-    expect(dialog().get('[data-test="note"]').text()).toContain('Your 1 uncommitted file will not be included.')
+    expect(dialog().get('[data-test="excluded"]').text()).toBe('Your 1 uncommitted file will not be included.')
   })
 
   it('關閉後不再比較所有分支', async () => {
@@ -319,7 +320,7 @@ describe('合併的彈窗：選目標', () => {
     await useGitStore().refresh('/p')
     await flushPromises()
 
-    expect(dialog().get('[data-test="note"]').text()).toContain('Your 1 uncommitted file')
+    expect(dialog().get('[data-test="excluded"]').text()).toContain('Your 1 uncommitted file')
     expect(select().element.value).toBe('develop')
   })
 
@@ -464,5 +465,93 @@ describe('合併的彈窗：目標有這條分支沒有的 commit', () => {
     expect(confirm().element.disabled).toBe(true)
     await answer(0, { kind: 'conflicts', files: ['x'] })
     expect(files()).toEqual(['x'])
+  })
+})
+
+describe('在合併的彈窗裡展開檔案', () => {
+  const sentence = () => dialog().find<HTMLButtonElement>('[data-test="excluded"]')
+  const files = () => dialog().findAll('[data-test="excluded-files"] [data-test="file"]').map(row => row.attributes('title'))
+  const ahead = { comparison: { onlyBranch: 0, onlyHead: 2 } }
+  const behind = { comparison: { onlyBranch: 1, onlyHead: 2 } }
+
+  async function reread(result: GitStateResult) {
+    gateway.getGitState.mockResolvedValue(result)
+    await useGitStore().refresh('/p')
+    await flushPromises()
+  }
+
+  it('合併前確認：選了目標後按那句話，原本的說明與勾選框不變', async () => {
+    await open(ready({ ...uncommitted('a', 'b', 'c'), branches: [branch('feat/x'), branch('dev', ahead), branch('main', ahead)] }))
+    await dialog().get('select').setValue('main')
+    const before = [dialog().get('[data-test="note"]').text(), dialog().get<HTMLInputElement>('input[type="checkbox"]').element.checked]
+
+    await sentence().trigger('click')
+
+    expect(sentence().attributes('aria-expanded')).toBe('true')
+    expect(files()).toEqual(['a', 'b', 'c'])
+    expect([dialog().get('[data-test="note"]').text(), dialog().get<HTMLInputElement>('input[type="checkbox"]').element.checked]).toEqual(before)
+    expect(dialog().get<HTMLButtonElement>('[data-test="confirm"]').element.disabled).toBe(false)
+    expect(gateway.mergeBranch).not.toHaveBeenCalled()
+  })
+
+  it('合併有衝突：兩份清單分開列出，Copy 仍然可以按', async () => {
+    gateway.previewMerge.mockResolvedValue({ kind: 'conflicts', files: ['src/a.ts'] })
+    await open(ready({ ...uncommitted('x', 'y', 'z'), branches: [branch('feat/x'), branch('dev', behind)] }))
+
+    await sentence().trigger('click')
+
+    expect(dialog().findAll('[data-test="conflicts"] li').map(item => item.text())).toEqual(['src/a.ts'])
+    expect(files()).toEqual(['x', 'y', 'z'])
+    expect(dialog().get<HTMLButtonElement>('[data-test="copy"]').element.disabled).toBe(false)
+    expect(dialog().find('textarea').exists()).toBe(true)
+  })
+
+  it('清單不在 role="status" 裡；展開期間重新讀取仍然展開，檢查結果換了也是', async () => {
+    gateway.previewMerge.mockResolvedValue({ kind: 'conflicts', files: ['src/a.ts'] })
+    await open(ready({ ...uncommitted('a'), branches: [branch('feat/x'), branch('dev', ahead)] }))
+    await sentence().trigger('click')
+    expect(sentence().element.closest('[role="status"]')).not.toBeNull()
+    expect(dialog().get('[data-test="excluded-files"]').element.closest('[role="status"]')).toBeNull()
+
+    await reread(ready({ ...uncommitted('a', 'b'), branches: [branch('feat/x'), branch('dev', behind)] }))
+
+    expect(dialog().find('[data-test="conflicts"]').exists()).toBe(true)
+    expect(sentence().attributes('aria-expanded')).toBe('true')
+    expect(files()).toEqual(['a', 'b'])
+  })
+
+  it('再打開一次是收起的', async () => {
+    const wrapper = await open(ready(uncommitted('a')))
+    await sentence().trigger('click')
+    await dialog().get('[data-test="cancel"]').trigger('click')
+
+    await wrapper.get('[data-test="merge"]').trigger('click')
+    await flushPromises()
+
+    expect(sentence().attributes('aria-expanded')).toBe('false')
+    expect(files()).toEqual([])
+  })
+
+  it('還沒選目標時不寫那句話', async () => {
+    await open(ready({ ...uncommitted('a'), mergeTarget: null, remotes: [] }))
+
+    expect(sentence().exists()).toBe(false)
+  })
+
+  it.each([
+    ['那句話的按鈕', '[data-test="excluded"]'],
+    ['展開的清單', '[data-test="excluded-files"]'],
+  ])('焦點在%s上時檔案全部 commit 完：焦點留在彈窗裡', async (_, selector) => {
+    await open(ready(uncommitted('a')))
+    await sentence().trigger('click')
+    const focused = dialog().get<HTMLElement>(selector).element
+    focused.focus()
+    expect(document.activeElement).toBe(focused)
+
+    await reread(ready())
+
+    expect(sentence().exists()).toBe(false)
+    expect(document.activeElement).not.toBe(document.body)
+    expect(dialog().element.contains(document.activeElement)).toBe(true)
   })
 })

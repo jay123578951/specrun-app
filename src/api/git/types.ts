@@ -46,6 +46,12 @@ export interface GitOpenArchive {
   stage: 'uncommitted' | 'unpushed'
 }
 
+export interface GitUncommittedFile {
+  path: string
+  status: GitFileStatus
+  from?: string
+}
+
 export interface GitRepoState {
   branch: string | null
   head: string | null
@@ -54,6 +60,7 @@ export interface GitRepoState {
   remoteDefaultBranches: string[]
   mergeTarget: string | null
   uncommittedCount: number
+  uncommittedFiles: GitUncommittedFile[]
   conflicts: string[]
   operation: GitOperation | null
   operationBranch: string | null
@@ -152,7 +159,7 @@ export type GitHistoryResult
   = { kind: 'ready', graph: GitGraph, fetchedAt: number | null }
     | { kind: 'read-failed', output: string }
 
-export type GitFileStatus = 'A' | 'M' | 'D' | 'T'
+export type GitFileStatus = 'A' | 'M' | 'D' | 'T' | 'R'
 
 export interface GitCommitFile {
   path: string

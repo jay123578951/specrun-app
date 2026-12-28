@@ -3,9 +3,9 @@ import type { GitPushRequest } from '../api/git/types'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { count, isBlocked, pushableCount, pushDestination, pushedUpstream } from '../api/git/rules'
 import { useGitStore } from '../stores/git'
-import { uncommittedNote } from '../utils/uncommitted-note'
 import GitBranchSelect from './GitBranchSelect.vue'
 import GitDialog from './GitDialog.vue'
+import GitExcludedFiles from './GitExcludedFiles.vue'
 
 const props = defineProps<{ path: string }>()
 const emit = defineEmits<{ push: [request: GitPushRequest], close: [] }>()
@@ -40,7 +40,7 @@ watch(target, (found) => {
 })
 
 const createsBranch = computed(() => !!repo.value && !!target.value && pushedUpstream(repo.value, target.value.name) === null)
-const excluded = computed(() => target.value && target.value.name === repo.value?.branch ? uncommittedNote(repo.value.uncommittedCount) : '')
+const pushesCurrent = computed(() => !!target.value && target.value.name === repo.value?.branch)
 
 function close(): void {
   shell.value?.close()
@@ -68,18 +68,18 @@ function confirm(): void {
       </option>
     </GitBranchSelect>
 
-    <!-- 螢幕報讀只唸 `role="status"` 裡後來變動的內容，所以這個容器要一直在 -->
-    <div role="status">
-      <div v-if="target" class="p-[2px] text-ui-side text-text-3 leading-[1.55] [overflow-wrap:anywhere]" data-test="note">
-        <p>Pushes to {{ target.destination.remote }}/{{ target.destination.branch }}.</p>
-        <p>{{ count(target.count, 'commit') }} will be pushed.</p>
-        <p v-if="createsBranch">
-          This creates a new branch on {{ target.destination.remote }}.
-        </p>
-        <p v-if="excluded">
-          {{ excluded }}
-        </p>
+    <div class="text-ui-side text-text-3 leading-[1.55] [overflow-wrap:anywhere]" :class="target ? 'p-[2px]' : ''" data-test="note">
+      <!-- 螢幕報讀只唸 `role="status"` 裡後來變動的內容，所以這個容器要一直在 -->
+      <div role="status">
+        <template v-if="target">
+          <p>Pushes to {{ target.destination.remote }}/{{ target.destination.branch }}.</p>
+          <p>{{ count(target.count, 'commit') }} will be pushed.</p>
+          <p v-if="createsBranch">
+            This creates a new branch on {{ target.destination.remote }}.
+          </p>
+        </template>
       </div>
+      <GitExcludedFiles :count="pushesCurrent ? repo!.uncommittedCount : 0" :files="repo?.uncommittedFiles ?? []" />
     </div>
 
     <template #footer>

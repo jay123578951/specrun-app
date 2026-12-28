@@ -29,6 +29,7 @@ function ready(overrides: Partial<GitRepoState> = {}, ahead = 1): GitStateResult
       remoteDefaultBranches: [],
       mergeTarget: null,
       uncommittedCount: 0,
+      uncommittedFiles: [],
       conflicts: [],
       operation: null,
       operationBranch: null,

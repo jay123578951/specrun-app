@@ -13,6 +13,7 @@ import { useFocusFallback } from '../utils/focus-fallback'
 import ErrorDetails from './ErrorDetails.vue'
 import GitMergeDialog from './GitMergeDialog.vue'
 import GitPushDialog from './GitPushDialog.vue'
+import GitUncommittedDialog from './GitUncommittedDialog.vue'
 
 const props = defineProps<{ path: string }>()
 
@@ -42,7 +43,7 @@ const actions = computed(() => git.runningActionsOf(props.path) ?? view.value?.a
 const blocked = computed(() => !running.value && !!view.value?.blocked)
 
 const { copiedText, copy } = useCopied()
-const opening = ref<GitAction | null>(null)
+const opening = ref<GitAction | 'uncommitted' | null>(null)
 
 const blockedText = computed(() => {
   const state = repo.value
@@ -85,18 +86,30 @@ function press(event: Event, action: GitAction): void {
   void openDialog(action)
 }
 
+function pressUncommitted(event: Event): void {
+  opener = focused(event)
+  void openUncommitted()
+}
+
 const merging = ref<string | null>(null)
 const pushing = ref(false)
+const listing = ref(false)
 let gone = false
+
+async function openAfter(target: NonNullable<typeof opening.value>, read: () => Promise<void>): Promise<boolean> {
+  opening.value = target
+  await read()
+  if (gone || opening.value !== target)
+    return false
+  opening.value = null
+  return true
+}
 
 async function openDialog(action: GitAction): Promise<void> {
   if (opening.value === action || running.value)
     return
-  opening.value = action
-  await git.readForDialog(props.path, action)
-  if (gone || opening.value !== action)
+  if (!await openAfter(action, () => git.readForDialog(props.path, action)))
     return
-  opening.value = null
   if (running.value || !view.value?.actions.includes(action))
     git.closeDialog(props.path)
   else if (action === 'merge')
@@ -105,9 +118,18 @@ async function openDialog(action: GitAction): Promise<void> {
     pushing.value = true
 }
 
+async function openUncommitted(): Promise<void> {
+  if (opening.value === 'uncommitted')
+    return
+  git.closeDialog(props.path)
+  if (await openAfter('uncommitted', () => git.refresh(props.path)))
+    listing.value = view.value?.uncommittedLine != null
+}
+
 function closeDialog(): void {
   merging.value = null
   pushing.value = false
+  listing.value = false
   git.closeDialog(props.path)
   restoreFocus(opener)
 }
@@ -168,7 +190,7 @@ function toggleHistory(event: Event): void {
   viewStore.historyPath = historyOpen.value ? null : props.path
 }
 
-useFocusFallback(root, [() => actions.value.join(), blocked, () => shownFailure.value === null, hasCommits])
+useFocusFallback(root, [() => actions.value.join(), () => view.value?.uncommittedLine, blocked, () => shownFailure.value === null, hasCommits])
 
 onUnmounted(() => {
   gone = true
@@ -225,8 +247,20 @@ onUnmounted(() => {
       </div>
 
       <div :class="view.title ? 'mt-[4px] text-ui-note text-text-3 leading-[1.5]' : ''" role="status" data-test="status">
-        <p v-for="line in view.statusLines" :key="line">
-          {{ line }}
+        <p v-for="(line, index) in view.statusLines" :key="index === view.uncommittedLine ? 'uncommitted' : line">
+          <button
+            v-if="index === view.uncommittedLine"
+            type="button"
+            class="relative rounded text-left underline decoration-line underline-offset-[3px] kbd-focus before:absolute before:content-[''] before:-inset-x-[6px] before:-inset-y-[4px] hover:text-text active:decoration-current"
+            :aria-busy="opening === 'uncommitted' ? true : undefined"
+            data-test="uncommitted"
+            @click="pressUncommitted($event)"
+          >
+            {{ line }}
+          </button>
+          <template v-else>
+            {{ line }}
+          </template>
         </p>
       </div>
 
@@ -316,6 +350,7 @@ onUnmounted(() => {
     <Teleport to="body">
       <GitMergeDialog v-if="merging" :path="path" :branch="merging" @merge="merge" @close="closeDialog" />
       <GitPushDialog v-if="pushing" :path="path" @push="push" @close="closeDialog" />
+      <GitUncommittedDialog v-if="listing" :path="path" @close="closeDialog" />
       <ErrorDetails v-if="details" v-bind="details" @close="closeDetails" />
     </Teleport>
   </section>

@@ -450,4 +450,56 @@ describe('git 區接上真的 git', () => {
     expect(readFileSync(join(repo, 'base'), 'utf8')).toBe('mine\n')
     expect(view.failure().text()).toContain('Your uncommitted changes overlap with files from dev. Commit them first, then try again.')
   })
+  it('打開 Uncommitted files：列出檔案、repo 不變，在別處 commit 完後自動關閉', async () => {
+    writeFileSync(join(repo, 'one'), 'edited\n')
+    rmSync(join(repo, 'base'))
+    writeFileSync(join(repo, '中 文'), 'x')
+    const before = [git('for-each-ref'), git('status', '--porcelain')]
+    const view = await open()
+
+    await view.wrapper.get('[data-test="uncommitted"]').trigger('click')
+    await flushPromises()
+
+    expect(body().findAll('dialog [data-test="file"]').map(row => `${row.get('[role="img"]').text()} ${row.attributes('title')}`)).toEqual(['D base', 'M one', 'A 中 文'])
+    expect([git('for-each-ref'), git('status', '--porcelain')]).toEqual(before)
+
+    git('add', '-A')
+    git('commit', '-q', '-m', 'rest')
+    await useGitStore().refresh(repo)
+    await flushPromises()
+
+    expect(body().find('dialog').exists()).toBe(false)
+    expect(view.status()).toEqual(['2 committed'])
+  })
+
+  it('每一種記號：改名寫原本與現在的路徑，移出 git 但留著的檔案列兩個', async () => {
+    git('switch', '-q', 'dev')
+    mkdirSync(join(repo, 'src'))
+    for (const file of ['a.ts', 'b.ts', 'src/old.ts', 'z.ts'])
+      writeFileSync(join(repo, file), `${file}\n`)
+    git('add', '-A')
+    git('commit', '-q', '-m', 'files')
+    writeFileSync(join(repo, 'a.ts'), 'edited\n')
+    rmSync(join(repo, 'b.ts'))
+    writeFileSync(join(repo, 'c.ts'), 'new\n')
+    git('mv', 'src/old.ts', 'src/new.ts')
+    git('rm', '-q', '--cached', 'z.ts')
+    const view = await open()
+    expect(view.status()[0]).toBe('6 uncommitted')
+
+    await view.wrapper.get('[data-test="uncommitted"]').trigger('click')
+    await flushPromises()
+
+    const rows = body().findAll('dialog [data-test="file"]')
+    expect(rows.map(row => `${row.get('[role="img"]').text()} ${row.attributes('title')}`)).toEqual([
+      'M a.ts',
+      'D b.ts',
+      'A c.ts',
+      'R src/old.ts → src/new.ts',
+      'D z.ts',
+      'A z.ts',
+    ])
+    expect(rows[3]!.text()).toContain('new.ts')
+    expect(rows[3]!.text()).not.toContain('old.ts')
+  })
 })

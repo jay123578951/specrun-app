@@ -165,7 +165,7 @@ describe('read commands against real git', () => {
     writeFileSync(join(repo, 'dir/一'), '1')
     writeFileSync(join(repo, 'dir/two words'), '2')
 
-    expect(parseStatus(read(STATUS_ARGS))).toEqual({ uncommittedCount: 3, conflicts: [] })
+    expect(parseStatus(read(STATUS_ARGS))).toMatchObject({ uncommittedCount: 3, conflicts: [] })
   })
 
   it.each([

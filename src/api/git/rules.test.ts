@@ -19,6 +19,7 @@ function repo(over: Partial<GitRepoState> = {}): GitRepoState {
     remoteDefaultBranches: [],
     mergeTarget: 'dev',
     uncommittedCount: 0,
+    uncommittedFiles: [],
     conflicts: [],
     operation: null,
     operationBranch: null,
@@ -202,6 +203,21 @@ describe('one status per line', () => {
   })
 })
 
+describe('which line counts the uncommitted files', () => {
+  it.each([
+    ['on a branch', repo({ uncommittedCount: 3, branches: [fresh(2)] }), '3 uncommitted'],
+    ['off a branch', repo({ branch: null, uncommittedCount: 1 }), '1 uncommitted'],
+    ['with everything committed', repo(), undefined],
+    ['off a branch with everything committed', repo({ branch: null }), undefined],
+    ['in the middle of a merge', repo({ operation: 'merge', uncommittedCount: 3 }), undefined],
+    ['before the first commit', repo({ head: null, branches: [], uncommittedCount: 3 }), undefined],
+  ])('%s', (_, state, line) => {
+    const { statusLines, uncommittedLine } = view(state)
+
+    expect(uncommittedLine === null ? undefined : statusLines[uncommittedLine]).toBe(line)
+  })
+})
+
 describe('push destination', () => {
   it('treats a branch mapped to another local branch\'s remote as never pushed', () => {
     const state = repo({
@@ -252,6 +268,7 @@ describe('blocked states and states without a branch', () => {
     expect(view(repo({ operation, conflicts: ['a', 'b'], uncommittedCount: 2 }))).toEqual({
       title: 'feat/x',
       statusLines: [`${label} in progress`, '2 files with conflicts'],
+      uncommittedLine: null,
       actions: [],
       blocked: true,
     })
@@ -271,6 +288,7 @@ describe('blocked states and states without a branch', () => {
     expect(view(repo({ branch: null, uncommittedCount: 1 }))).toEqual({
       title: '1234567',
       statusLines: ['Not on a branch', '1 uncommitted'],
+      uncommittedLine: 1,
       actions: [],
       blocked: false,
     })
@@ -281,7 +299,7 @@ describe('blocked states and states without a branch', () => {
     ['not-a-repo', 'Not a git repository.'],
     ['not-installed', 'Git is not installed.'],
   ] as const)('explains %s', (kind, line) => {
-    expect(describeGitPanel({ kind })).toEqual({ title: null, statusLines: [line], actions: [], blocked: false })
+    expect(describeGitPanel({ kind })).toEqual({ title: null, statusLines: [line], uncommittedLine: null, actions: [], blocked: false })
   })
 
   it('explains a failed read', () => {

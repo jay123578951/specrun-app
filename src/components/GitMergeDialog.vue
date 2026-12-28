@@ -5,9 +5,9 @@ import { canMerge, dialogTarget, pushedUpstream } from '../api/git/rules'
 import { useGitStore } from '../stores/git'
 import { askGitMergeText } from '../utils/ask-claude'
 import { useCopied } from '../utils/copied'
-import { uncommittedNote } from '../utils/uncommitted-note'
 import GitBranchSelect from './GitBranchSelect.vue'
 import GitDialog from './GitDialog.vue'
+import GitExcludedFiles from './GitExcludedFiles.vue'
 
 const props = defineProps<{ path: string, branch: string }>()
 const emit = defineEmits<{ merge: [request: GitMergeRequest], close: [] }>()
@@ -63,7 +63,7 @@ const conflicts = computed(() => outcome.value?.kind === 'conflicts' ? outcome.v
 const needsHelp = computed(() => outcome.value?.kind === 'conflicts' || outcome.value?.kind === 'unknown')
 const mergeable = computed(() => outcome.value?.kind === 'forward' || outcome.value?.kind === 'clean')
 
-const excluded = computed(() => uncommittedNote(repo.value?.uncommittedCount ?? 0))
+const excludedCount = computed(() => outcome.value ? repo.value?.uncommittedCount ?? 0 : 0)
 
 const request = computed(() => target.value
   ? askGitMergeText({ projectPath: props.path, branch: props.branch, target: target.value.name, deleteBranch: deleteBranch.value, conflicts: conflicts.value })
@@ -108,16 +108,16 @@ function copyRequest(): void {
     <!-- 螢幕報讀只唸 `role="status"` 裡後來變動的內容，所以這個容器要一直在 -->
     <div role="status">
       <p v-if="outcome?.kind === 'forward'" class="p-[2px] text-ui-side text-text-3 leading-[1.55]" data-test="note">
-        No conflicts. {{ target!.name }} just moves forward. {{ excluded }}
+        No conflicts. {{ target!.name }} just moves forward.
       </p>
       <p v-else-if="outcome?.kind === 'clean'" class="p-[2px] text-ui-side text-text-3 leading-[1.55]" data-test="note">
-        No conflicts. This adds a merge commit to {{ target!.name }}. {{ excluded }}
+        No conflicts. This adds a merge commit to {{ target!.name }}.
       </p>
       <p v-else-if="outcome?.kind === 'nothing'" class="p-[2px] text-ui-side text-text-3 leading-[1.55]" data-test="note">
-        {{ target!.name }} already has everything on this branch. {{ excluded }}
+        {{ target!.name }} already has everything on this branch.
       </p>
       <p v-else-if="outcome?.kind === 'checking'" class="p-[2px] text-ui-side text-text-3 leading-[1.55]" data-test="note">
-        Checking for conflicts… {{ excluded }}
+        Checking for conflicts…
       </p>
       <p v-else-if="needsHelp" class="px-[2px] pt-[7px] text-ui-sm text-warning leading-[1.5]" data-test="note">
         <template v-if="conflicts.length > 0">
@@ -128,28 +128,25 @@ function copyRequest(): void {
         </template>
       </p>
     </div>
-    <template v-if="needsHelp">
-      <ul
-        v-if="conflicts.length > 0"
-        class="mt-[6px] max-h-[132px] overflow-y-auto px-[2px] text-ui-side text-text-2 leading-[1.6] [overflow-wrap:anywhere] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin] kbd-focus"
-        aria-label="Files with conflicts"
-        tabindex="0"
-        data-test="conflicts"
-      >
-        <li v-for="file in conflicts" :key="file">
-          {{ file }}
-        </li>
-      </ul>
-      <p v-if="excluded" class="p-[2px] text-ui-side text-text-3 leading-[1.55]">
-        {{ excluded }}
-      </p>
-      <textarea
-        class="mt-[8px] block max-h-[42vh] min-h-[210px] w-full resize-y border-0 rounded bg-bg px-[15px] py-[13px] text-ui-side text-text-2 leading-[1.65] kbd-focus [field-sizing:content]"
-        aria-label="Merge request text"
-        readonly
-        :value="request"
-      />
-    </template>
+    <ul
+      v-if="conflicts.length > 0"
+      class="mt-[6px] max-h-[132px] overflow-y-auto overscroll-contain px-[2px] text-ui-side text-text-2 leading-[1.6] [overflow-wrap:anywhere] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin] kbd-focus"
+      aria-label="Files with conflicts"
+      tabindex="0"
+      data-test="conflicts"
+    >
+      <li v-for="file in conflicts" :key="file">
+        {{ file }}
+      </li>
+    </ul>
+    <GitExcludedFiles class="px-[2px] text-ui-side text-text-3 leading-[1.55]" :count="excludedCount" :files="repo?.uncommittedFiles ?? []" />
+    <textarea
+      v-if="needsHelp"
+      class="mt-[8px] block max-h-[42vh] min-h-[210px] w-full resize-y border-0 rounded bg-bg px-[15px] py-[13px] text-ui-side text-text-2 leading-[1.65] kbd-focus [field-sizing:content]"
+      aria-label="Merge request text"
+      readonly
+      :value="request"
+    />
 
     <template #footer>
       <button type="button" class="btn btn-ghost !h-[34px] !px-[16px]" data-test="cancel" @click="close">

@@ -4,7 +4,7 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useGitStore } from '../stores/git'
-import { branch, ready, upstream } from './git-fixture'
+import { branch, ready, uncommitted, upstream } from './git-fixture'
 import GitSection from './GitSection.vue'
 
 const gateway = vi.hoisted(() => ({
@@ -228,5 +228,118 @@ describe('推送的彈窗', () => {
     await useGitStore().refresh('/p')
 
     expect(gateway.getGitState).toHaveBeenLastCalledWith('/p', { compareAll: false, rememberedTarget: null })
+  })
+})
+
+describe('在推送的彈窗裡展開檔案', () => {
+  const paths = Array.from({ length: 8 }, (_, n) => `src/f${n}.ts`)
+  const sentence = () => dialog().find<HTMLButtonElement>('[data-test="excluded"]')
+  const files = () => dialog().findAll('[data-test="excluded-files"] [data-test="file"]').map(row => row.attributes('title'))
+  const onTwo = (...changed: string[]) => ready({ ...uncommitted(...changed), branch: 'main', branches: [
+    branch('main', { upstream: upstream('main', 2) }),
+    branch('fix/y', { unpushedCount: 1 }),
+  ] })
+
+  it('推送前確認：按那句話在下面列出檔案，再按收起，沒有推送，Push 仍然可以按', async () => {
+    await open(onMain(uncommitted(...paths)))
+    expect(sentence().text()).toBe('Your 8 uncommitted files will not be included.')
+    expect(sentence().attributes('aria-expanded')).toBe('false')
+    expect(sentence().find('.i-lucide-chevron-right').classes()).not.toContain('rotate-90')
+    expect(files()).toEqual([])
+
+    await sentence().trigger('click')
+
+    expect(sentence().attributes('aria-expanded')).toBe('true')
+    expect(sentence().find('.i-lucide-chevron-right').classes()).toContain('rotate-90')
+    expect(files()).toEqual(paths)
+    expect(confirm().element.disabled).toBe(false)
+    expect(gateway.pushBranch).not.toHaveBeenCalled()
+
+    await sentence().trigger('click')
+    expect(files()).toEqual([])
+  })
+
+  it('超過 300 個：那句話寫全部的數量，清單最後寫還有幾個，按鈕在清單外面', async () => {
+    const shown = Array.from({ length: 300 }, (_, n) => `f${n}`)
+    await open(onMain({ uncommittedCount: 312, uncommittedFiles: uncommitted(...shown).uncommittedFiles }))
+    expect(sentence().text()).toBe('Your 312 uncommitted files will not be included.')
+
+    await sentence().trigger('click')
+
+    const list = dialog().get('[data-test="excluded-files"]')
+    expect(files()).toEqual(shown)
+    expect(list.get('[data-test="more-files"]').text()).toBe('and 12 more')
+    expect(list.element.contains(confirm().element)).toBe(false)
+    expect(confirm().element.closest('footer')).not.toBeNull()
+  })
+
+  it('清單不在 role="status" 裡，那句話在裡面', async () => {
+    await open(onMain(uncommitted(...paths)))
+
+    await sentence().trigger('click')
+
+    expect(sentence().element.closest('[role="status"]')).not.toBeNull()
+    expect(dialog().get('[data-test="excluded-files"]').element.closest('[role="status"]')).toBeNull()
+  })
+
+  it('展開期間重新讀取：維持展開並更新內容', async () => {
+    await open(onMain(uncommitted(...paths)))
+    await sentence().trigger('click')
+
+    await reread(onMain(uncommitted('a', 'b')))
+
+    expect(sentence().text()).toBe('Your 2 uncommitted files will not be included.')
+    expect(files()).toEqual(['a', 'b'])
+  })
+
+  it('再打開一次是收起的', async () => {
+    const wrapper = await open(onMain(uncommitted('a')))
+    await sentence().trigger('click')
+    await dialog().get('[data-test="cancel"]').trigger('click')
+
+    await wrapper.get('[data-test="push"]').trigger('click')
+    await flushPromises()
+
+    expect(sentence().attributes('aria-expanded')).toBe('false')
+    expect(files()).toEqual([])
+  })
+
+  it('選別條分支：那句話與檔案都不出現', async () => {
+    await open(onTwo('a'))
+    await sentence().trigger('click')
+
+    await select().setValue('fix/y')
+
+    expect(sentence().exists()).toBe(false)
+    expect(files()).toEqual([])
+    expect(dialog().text()).not.toContain('uncommitted')
+  })
+
+  it.each([
+    ['那句話的按鈕', '[data-test="excluded"]'],
+    ['展開的清單', '[data-test="excluded-files"]'],
+  ])('焦點在%s上時檔案全部 commit 完：焦點留在彈窗裡', async (_, selector) => {
+    await open(onMain(uncommitted(...paths)))
+    await sentence().trigger('click')
+    const focused = dialog().get<HTMLElement>(selector).element
+    focused.focus()
+    expect(document.activeElement).toBe(focused)
+
+    await reread(onMain())
+
+    expect(sentence().exists()).toBe(false)
+    expect(document.activeElement).not.toBe(document.body)
+    expect(dialog().element.contains(document.activeElement)).toBe(true)
+  })
+
+  it('焦點在分支選單上時換到別條分支讓那句話消失：焦點留在選單', async () => {
+    await open(onTwo('a'))
+    select().element.focus()
+
+    await select().setValue('fix/y')
+    await flushPromises()
+
+    expect(sentence().exists()).toBe(false)
+    expect(document.activeElement).toBe(select().element)
   })
 })

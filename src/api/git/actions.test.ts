@@ -752,7 +752,7 @@ describe('spec scenarios on a real repository', () => {
 
     expect(await mergeBranch(runner(), await mergeRequest('trunk'))).toEqual({ ok: true })
 
-    expect(describeGitPanel({ kind: 'ready', state: await state('trunk') })).toEqual({ title: 'trunk', statusLines: ['Everything is committed'], actions: [], blocked: false })
+    expect(describeGitPanel({ kind: 'ready', state: await state('trunk') })).toMatchObject({ title: 'trunk', statusLines: ['Everything is committed'], actions: [], blocked: false })
   })
 
   it.each([

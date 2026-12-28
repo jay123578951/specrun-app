@@ -1,6 +1,7 @@
-import type { GitBranch, GitCommitDetail, GitCommitFile, GitComparison, GitFileStatus, GitGraphBranch, GitGraphCommit, GitGraphTag, GitMergePreview, GitRunOutcome, GitUpstream } from './types'
+import type { GitBranch, GitCommitDetail, GitCommitFile, GitComparison, GitFileStatus, GitGraphBranch, GitGraphCommit, GitGraphTag, GitMergePreview, GitRepoState, GitRunOutcome, GitUncommittedFile, GitUpstream } from './types'
 
 import { ARCHIVE_ROOT } from './args'
+import { LISTED_FILES } from './rules'
 
 const HEADS = 'refs/heads/'
 const REMOTES = 'refs/remotes/'
@@ -58,9 +59,15 @@ export function parseRemoteDefaultBranches(stdout: string): string[] {
     .map(([ref, symref]) => symref!.slice(ref!.length - 'HEAD'.length))
 }
 
-function statusEntries(stdout: string): { code: string, path: string, from?: string }[] {
+interface StatusEntry {
+  code: string
+  path: string
+  from?: string
+}
+
+function statusEntries(stdout: string): StatusEntry[] {
   const fields = stdout.split('\0')
-  const entries: { code: string, path: string, from?: string }[] = []
+  const entries: StatusEntry[] = []
   for (let index = 0; index < fields.length; index++) {
     const field = fields[index]!
     if (!field)
@@ -73,10 +80,31 @@ function statusEntries(stdout: string): { code: string, path: string, from?: str
   return entries
 }
 
-export function parseStatus(stdout: string): { uncommittedCount: number, conflicts: string[] } {
+// 先看 `D`：git 會回報 `RD`、`AD`，這時檔案已經不在了
+function fileStatusOf(code: string): GitFileStatus {
+  if (code.includes('D'))
+    return 'D'
+  if (code.includes('R'))
+    return 'R'
+  if (/[?AC]/.test(code))
+    return 'A'
+  return code.includes('T') ? 'T' : 'M'
+}
+
+function uncommittedFileOf({ code, path, from }: StatusEntry): GitUncommittedFile {
+  const status = fileStatusOf(code)
+  return status === 'R' ? { path, status, from } : { path, status }
+}
+
+function byPath(a: StatusEntry, b: StatusEntry): number {
+  return Number(a.path > b.path) - Number(a.path < b.path)
+}
+
+export function parseStatus(stdout: string): Pick<GitRepoState, 'uncommittedCount' | 'uncommittedFiles' | 'conflicts'> {
   const entries = statusEntries(stdout)
   return {
     uncommittedCount: entries.length,
+    uncommittedFiles: [...entries].sort(byPath).slice(0, LISTED_FILES).map(uncommittedFileOf),
     conflicts: entries.filter(entry => CONFLICT_CODES.has(entry.code)).map(entry => entry.path),
   }
 }

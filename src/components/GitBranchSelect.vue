@@ -5,6 +5,7 @@ const emit = defineEmits<{ choose: [branch: string] }>()
 
 <template>
   <label class="flex items-center gap-[8px] pb-[12px] text-ui-count text-text-3">
+    <span class="i-lucide-git-branch h-[14px] w-[14px] shrink-0" aria-hidden="true" />
     {{ label }}
     <span class="relative min-w-0 flex-1">
       <select

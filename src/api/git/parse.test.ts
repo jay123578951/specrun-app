@@ -45,17 +45,60 @@ describe('parseStatus', () => {
   it('counts each file once, including renames and names with spaces and Chinese', () => {
     const stdout = 'R  ré 名 name\0a\0?? 中 文\0MM both.ts\0 R new\0old\0'
 
-    expect(parseStatus(stdout)).toEqual({ uncommittedCount: 4, conflicts: [] })
+    expect(parseStatus(stdout)).toEqual({
+      uncommittedCount: 4,
+      uncommittedFiles: [
+        { path: 'both.ts', status: 'M' },
+        { path: 'new', status: 'R', from: 'old' },
+        { path: 'ré 名 name', status: 'R', from: 'a' },
+        { path: '中 文', status: 'A' },
+      ],
+      conflicts: [],
+    })
   })
 
   it('lists conflicted files', () => {
     const stdout = 'UU src/a b.ts\0AA 中文.md\0DU gone\0M  ok\0'
 
-    expect(parseStatus(stdout)).toEqual({ uncommittedCount: 4, conflicts: ['src/a b.ts', '中文.md', 'gone'] })
+    expect(parseStatus(stdout)).toMatchObject({ uncommittedCount: 4, conflicts: ['src/a b.ts', '中文.md', 'gone'] })
+  })
+
+  it.each([
+    ['??', 'A'],
+    ['A ', 'A'],
+    ['AM', 'A'],
+    [' A', 'A'],
+    ['M ', 'M'],
+    [' M', 'M'],
+    ['MT', 'T'],
+    ['T ', 'T'],
+    [' D', 'D'],
+    ['D ', 'D'],
+    ['AD', 'D'],
+    ['MD', 'D'],
+  ])('reads %j as %s', (code, status) => {
+    expect(parseStatus(`${code} f\0`).uncommittedFiles).toEqual([{ path: 'f', status }])
+  })
+
+  it.each([
+    ['R ', { status: 'R', from: 'old' }],
+    ['RM', { status: 'R', from: 'old' }],
+    ['RD', { status: 'D' }],
+    ['C ', { status: 'A' }],
+  ])('reads %j, which also carries the old path', (code, file) => {
+    expect(parseStatus(`${code} new\0old\0`).uncommittedFiles).toEqual([{ path: 'new', ...file }])
+  })
+
+  it('sorts before it cuts the list at 300, and still counts everything', () => {
+    const names = Array.from({ length: 312 }, (_, n) => `f${String(n).padStart(3, '0')}`)
+    const { uncommittedCount, uncommittedFiles } = parseStatus([...names].reverse().map(name => `?? ${name}\0`).join(''))
+
+    expect(uncommittedCount).toBe(312)
+    expect(uncommittedFiles.map(file => file.path)).toEqual(names.slice(0, 300))
   })
 
   it('reads a clean tree', () => {
-    expect(parseStatus('')).toEqual({ uncommittedCount: 0, conflicts: [] })
+    expect(parseStatus('')).toEqual({ uncommittedCount: 0, uncommittedFiles: [], conflicts: [] })
   })
 })
 

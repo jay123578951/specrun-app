@@ -9,9 +9,12 @@ const OPERATION_LABELS: Record<GitOperation, string> = {
 
 export const GIT_ACTIONS: readonly GitAction[] = ['merge', 'push']
 
+export const LISTED_FILES = 300
+
 export interface GitPanelView {
   title: string | null
   statusLines: string[]
+  uncommittedLine: number | null
   actions: GitAction[]
   blocked: boolean
 }
@@ -89,7 +92,7 @@ export function describeGitPanel(result: GitStateResult): GitPanelView {
 }
 
 function inert(title: string | null, statusLines: string[]): GitPanelView {
-  return { title, statusLines, actions: [], blocked: false }
+  return { title, statusLines, uncommittedLine: null, actions: [], blocked: false }
 }
 
 function describeRepo(state: GitRepoState): GitPanelView {
@@ -100,13 +103,13 @@ function describeRepo(state: GitRepoState): GitPanelView {
       state.operation && `${OPERATION_LABELS[state.operation]} in progress`,
       state.conflicts.length > 0 ? `${count(state.conflicts.length, 'file')} with conflicts` : 'No conflicts left',
     ])
-    return { title, statusLines, actions: [], blocked: true }
+    return { title, statusLines, uncommittedLine: null, actions: [], blocked: true }
   }
   if (!state.head)
     return inert(title, ['No commits yet'])
   const uncommitted = state.uncommittedCount > 0 && `${state.uncommittedCount} uncommitted`
   if (!state.branch)
-    return inert(title, compact(['Not on a branch', uncommitted]))
+    return { ...inert(title, compact(['Not on a branch', uncommitted])), uncommittedLine: uncommitted ? 1 : null }
 
   const upstream = pushedUpstream(state, state.branch)
   const unpushed = pushableCount(state, state.branch)
@@ -126,6 +129,7 @@ function describeRepo(state: GitRepoState): GitPanelView {
   return {
     title,
     statusLines: statusLines.length > 0 ? statusLines : [clean],
+    uncommittedLine: uncommitted ? 0 : null,
     actions: GIT_ACTIONS.filter(action => available[action]),
     blocked: false,
   }

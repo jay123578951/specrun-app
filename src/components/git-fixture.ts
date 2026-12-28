@@ -1,4 +1,4 @@
-import type { GitBranch, GitRepoState, GitStateResult } from '../api/git/types'
+import type { GitBranch, GitFileStatus, GitRepoState, GitStateResult } from '../api/git/types'
 
 export function branch(name: string, extra: Partial<GitBranch> = {}): GitBranch {
   return { name, sha: `${name}-sha`, upstream: null, worktreePath: null, ...extra }
@@ -6,6 +6,10 @@ export function branch(name: string, extra: Partial<GitBranch> = {}): GitBranch 
 
 export function upstream(name: string, ahead = 0, behind = 0) {
   return { remote: 'origin', branch: name, ahead, behind, gone: false }
+}
+
+export function uncommitted(...paths: string[]) {
+  return { uncommittedCount: paths.length, uncommittedFiles: paths.map(path => ({ path, status: 'M' as GitFileStatus })) }
 }
 
 export function ready(state: Partial<GitRepoState> = {}): GitStateResult {
@@ -22,6 +26,7 @@ export function ready(state: Partial<GitRepoState> = {}): GitStateResult {
       remoteDefaultBranches: [],
       mergeTarget: 'dev',
       uncommittedCount: 0,
+      uncommittedFiles: [],
       conflicts: [],
       operation: null,
       operationBranch: null,

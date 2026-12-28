@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { useChangesStore } from '../stores/changes'
 import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
-import { branch, onDev, ready, upstream } from './git-fixture'
+import { branch, onDev, ready, uncommitted, upstream } from './git-fixture'
 import GitSection from './GitSection.vue'
 
 const gateway = vi.hoisted(() => ({
@@ -31,6 +31,7 @@ beforeAll(() => {
 const writeText = vi.fn()
 
 beforeEach(() => {
+  localStorage.clear()
   setActivePinia(createPinia())
   vi.resetAllMocks()
   writeText.mockResolvedValue(undefined)
@@ -987,5 +988,247 @@ describe('推送別條分支失敗', () => {
 
     expect(gateway.pushBranch).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-test="failure"]').exists()).toBe(false)
+  })
+})
+
+const line = (wrapper: Wrapper) => wrapper.find<HTMLButtonElement>('[data-test="uncommitted"]')
+const dialogTitles = () => [...document.querySelectorAll('dialog h2')].map(each => each.textContent!.trim())
+const fileCount = () => body().get('dialog [data-test="file-count"]').text()
+const listed = () => body().findAll('dialog [data-test="file"]').map(row => row.attributes('title'))
+const changed = (...paths: string[]) => ready(uncommitted(...paths))
+
+async function readAs(result: GitStateResult) {
+  gateway.getGitState.mockResolvedValue(result)
+  await useGitStore().refresh('/p')
+  await flushPromises()
+}
+
+describe('從 Git 區查看未 commit 的檔案', () => {
+  it('那一行可以按、有底線，打開後寫數量並列出檔案，沒有會改動 git 的東西', async () => {
+    const wrapper = await open(changed('a', 'b', 'c'))
+    expect(line(wrapper).text()).toBe('3 uncommitted')
+    expect(line(wrapper).classes()).toContain('underline')
+
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(dialogTitles()).toEqual(['Uncommitted files'])
+    expect(fileCount()).toBe('3 files')
+    expect(listed()).toEqual(['a', 'b', 'c'])
+    expect(body().find('dialog footer').exists()).toBe(false)
+    expect(body().findAll('dialog button').map(button => button.attributes('aria-label'))).toEqual(['Close'])
+    expect(gateway.getGitState.mock.calls.at(-1)![1]).toMatchObject({ compareAll: false })
+    expect(gateway.getGitState.mock.calls.at(-1)![1].countAll).toBeUndefined()
+    expect(gateway.mergeBranch).not.toHaveBeenCalled()
+    expect(gateway.pushBranch).not.toHaveBeenCalled()
+  })
+
+  it('讀取期間那一行是 aria-busy、沒有轉動的圖示，再按不重讀', async () => {
+    const wrapper = await open(changed('a'))
+    const reads = gateway.getGitState.mock.calls.length
+    const done = pendingRead()
+
+    await press(wrapper, '[data-test="uncommitted"]')
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(line(wrapper).attributes('aria-busy')).toBe('true')
+    expect(wrapper.find('.animate-spin').exists()).toBe(false)
+    expect(dialogTitles()).toEqual([])
+    expect(gateway.getGitState).toHaveBeenCalledTimes(reads + 1)
+
+    done(changed('a'))
+    await flushPromises()
+    expect(line(wrapper).attributes('aria-busy')).toBeUndefined()
+    expect(dialogTitles()).toEqual(['Uncommitted files'])
+  })
+
+  it('畫面上的數字是舊的：列出重新讀到的檔案', async () => {
+    const wrapper = await open(changed('a', 'b', 'c'))
+    gateway.getGitState.mockResolvedValue(changed('a', 'b', 'c', 'd', 'e'))
+
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(listed()).toHaveLength(5)
+    expect(status(wrapper)[0]).toBe('5 uncommitted')
+  })
+
+  it('已經都 commit 了：不打開，顯示最新的狀態，焦點留在 Git 區', async () => {
+    const wrapper = await open(changed('a', 'b', 'c'))
+    gateway.getGitState.mockResolvedValue(ready())
+
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(dialogTitles()).toEqual([])
+    expect(line(wrapper).exists()).toBe(false)
+    expect(status(wrapper)).toEqual(['1 committed'])
+    expect(document.activeElement).toBe(wrapper.element)
+  })
+
+  it('沒有東西可以推：沒有按鈕，那一行仍能打開', async () => {
+    const wrapper = await open(ready({ branch: 'main', branches: [branch('main', { upstream: upstream('main') })], ...uncommitted('a', 'b') }))
+    expect(wrapper.find('[data-test="actions"]').exists()).toBe(false)
+
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(listed()).toEqual(['a', 'b'])
+  })
+
+  it('不在分支上', async () => {
+    const wrapper = await open(ready({ branch: null, ...uncommitted('a') }))
+
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(fileCount()).toBe('1 file')
+  })
+
+  it('推送進行中：馬上打開最近一次讀到的檔案，推送繼續', async () => {
+    gateway.pushBranch.mockReturnValue(new Promise(() => {}))
+    const wrapper = await open(changed('a', 'b', 'c'))
+    await confirmPush(wrapper)
+    const reads = gateway.getGitState.mock.calls.length
+
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(dialogTitles()).toEqual(['Uncommitted files'])
+    expect(listed()).toEqual(['a', 'b', 'c'])
+    expect(gateway.getGitState).toHaveBeenCalledTimes(reads)
+    expect(pushButton(wrapper).text()).toBe('Pushing…')
+  })
+
+  it('合併進行中也能打開，列出最近一次讀到的檔案', async () => {
+    gateway.mergeBranch.mockReturnValue(new Promise(() => {}))
+    const wrapper = await open(ready(uncommitted('a', 'b')))
+    void useGitStore().merge('/p', request)
+    await flushPromises()
+    const reads = gateway.getGitState.mock.calls.length
+
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(listed()).toEqual(['a', 'b'])
+    expect(gateway.getGitState).toHaveBeenCalledTimes(reads)
+    expect(mergeButton(wrapper).text()).toBe('Merging…')
+  })
+
+  it('超過 300 個：數量寫全部，列 300 個，最後寫還有幾個', async () => {
+    const paths = Array.from({ length: 300 }, (_, n) => `f${String(n).padStart(3, '0')}`)
+    const wrapper = await open(ready({ uncommittedCount: 312, uncommittedFiles: uncommitted(...paths).uncommittedFiles }))
+    expect(status(wrapper)[0]).toBe('312 uncommitted')
+
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(fileCount()).toBe('312 files')
+    expect(listed()).toEqual(paths)
+    expect(body().get('dialog [data-test="more-files"]').text()).toBe('and 12 more')
+  })
+
+  it.each([
+    ['uncommitted push', 'Push', { compareAll: false, countAll: true }],
+    ['uncommitted merge', 'Merge', { compareAll: true }],
+    ['merge uncommitted', 'Uncommitted files', { compareAll: false }],
+    ['push uncommitted', 'Uncommitted files', { compareAll: false }],
+  ])('讀取期間依序按 %s：只打開後按的', async (order, title, options) => {
+    const wrapper = await open(changed('a'))
+    const done = pendingRead()
+    for (const each of order.split(' '))
+      await press(wrapper, `[data-test="${each}"]`)
+
+    expect(wrapper.findAll('[aria-busy="true"]').map(button => button.attributes('data-test'))).toEqual([order.split(' ')[1]])
+    gateway.getGitState.mockResolvedValue(changed('a'))
+    done(changed('a'))
+    await flushPromises()
+
+    expect(dialogTitles()).toEqual([title])
+    const { countAll, compareAll } = gateway.getGitState.mock.calls.at(-1)![1]
+    expect({ compareAll, ...(countAll && { countAll }) }).toEqual(options)
+  })
+
+  it('讀取期間切換專案：不打開', async () => {
+    const wrapper = await open(changed('a'))
+    const done = pendingRead()
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    wrapper.unmount()
+    done(changed('a'))
+    await flushPromises()
+
+    expect(document.querySelector('dialog')).toBeNull()
+  })
+
+  it('讀不到 git：不打開，Git 區寫出來', async () => {
+    const wrapper = await open(changed('a', 'b', 'c'))
+    gateway.getGitState.mockResolvedValue({ kind: 'read-failed', output: 'boom' })
+
+    await press(wrapper, '[data-test="uncommitted"]')
+
+    expect(dialogTitles()).toEqual([])
+    expect(status(wrapper)).toEqual(['Could not read git.'])
+    expect(document.activeElement).toBe(wrapper.element)
+  })
+})
+
+describe('未 commit 檔案的彈窗開著時', () => {
+  async function openList(...paths: string[]) {
+    const wrapper = await open(changed(...paths))
+    await press(wrapper, '[data-test="uncommitted"]')
+    body().get<HTMLButtonElement>('dialog [aria-label="Close"]').element.focus()
+    return wrapper
+  }
+
+  it('commit 了一部分：清單與數量跟著更新', async () => {
+    await openList('a', 'b', 'c', 'd', 'e')
+
+    await readAs(changed('a', 'c', 'e'))
+
+    expect(fileCount()).toBe('3 files')
+    expect(listed()).toEqual(['a', 'c', 'e'])
+  })
+
+  it('全部 commit 完：自動關閉，焦點留在 Git 區', async () => {
+    const wrapper = await openList('a')
+
+    await readAs(ready())
+
+    expect(dialogTitles()).toEqual([])
+    expect(document.activeElement).toBe(wrapper.element)
+  })
+
+  it('出現衝突：自動關閉，Git 區寫出合併做到一半', async () => {
+    const wrapper = await openList('a')
+
+    await readAs(ready({ operation: 'merge', conflicts: ['a'], ...uncommitted('a') }))
+
+    expect(dialogTitles()).toEqual([])
+    expect(status(wrapper)).toEqual(['Merge in progress', '1 file with conflicts'])
+    expect(document.activeElement).toBe(wrapper.element)
+  })
+
+  it.each([
+    ['Esc', 'dialog', 'close'],
+    ['關閉鈕', '[aria-label="Close"]', 'click'],
+    ['點彈窗以外', 'dialog', 'pointerdown'],
+  ])('%s：關閉，數字變過焦點仍回到那一行', async (_, selector, event) => {
+    const wrapper = await openList('a', 'b', 'c')
+    const opener = line(wrapper).element
+    await readAs(changed('a'))
+
+    // jsdom 不會因為 Esc 關掉 `<dialog>`，這裡直接呼叫瀏覽器會做的 `close()`
+    if (event === 'close')
+      (body().get('dialog').element as HTMLDialogElement).close()
+    else
+      await body().get(selector).trigger(event)
+    await flushPromises()
+
+    expect(dialogTitles()).toEqual([])
+    expect(line(wrapper).element).toBe(opener)
+    expect(opener.textContent!.trim()).toBe('1 uncommitted')
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('焦點在那一行上而它消失：焦點留在 Git 區', async () => {
+    const wrapper = await open(changed('a'))
+    line(wrapper).element.focus()
+
+    await readAs(ready())
+
+    expect(document.activeElement).toBe(wrapper.element)
   })
 })

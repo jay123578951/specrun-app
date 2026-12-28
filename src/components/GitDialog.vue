@@ -25,7 +25,7 @@ defineExpose({ close })
     @pointerdown.self.prevent="close"
     @close="emit('close')"
   >
-    <div class="min-h-0 min-w-0 flex flex-1 flex-col px-[20px] pt-[18px] outline-none" tabindex="-1">
+    <div class="min-h-0 min-w-0 flex flex-1 flex-col px-[20px] pt-[18px] outline-none" :class="$slots.footer ? '' : 'pb-[18px]'" tabindex="-1">
       <header class="mb-[12px] flex shrink-0 items-center justify-between">
         <h2 :id="titleId" class="text-ui-dialog font-semibold">
           {{ title }}
@@ -39,7 +39,7 @@ defineExpose({ close })
         <slot />
       </div>
 
-      <footer class="mt-[12px] flex shrink-0 justify-end gap-[8px] pb-[18px] pt-[14px]">
+      <footer v-if="$slots.footer" class="mt-[12px] flex shrink-0 justify-end gap-[8px] pb-[18px] pt-[14px]">
         <slot name="footer" />
       </footer>
     </div>
