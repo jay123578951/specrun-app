@@ -114,7 +114,7 @@ function copyRequest(): void {
         </button>
       </header>
 
-      <div class="min-h-0 overflow-y-auto">
+      <div class="min-h-0 overflow-y-auto -m-[4px] p-[4px] scroll-py-[4px]">
         <label class="flex items-center gap-[8px] pb-[12px] text-ui-count text-text-3">
           Into
           <span class="relative min-w-0 flex-1">

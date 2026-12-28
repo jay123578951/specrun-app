@@ -1,6 +1,7 @@
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import App from './App.vue'
+import { trackInputModality } from './utils/input-modality'
 
 import 'virtual:uno.css'
 
@@ -22,6 +23,8 @@ import '@ibm/plex-sans-tc/fonts/split/woff2/hinted/IBMPlexSansTC-SemiBold.css'
 import './styles/tokens.css'
 import './styles/interactions.css'
 import './styles/markdown.css'
+
+trackInputModality()
 
 createApp(App)
   .use(createPinia())

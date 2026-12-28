@@ -35,6 +35,12 @@
   transition: scale 175ms var(--sr-ease-out);
 }
 
+/* WebKit 用程式移動焦點時（.focus()、autofocus、showModal()），即使前一個動作是滑鼠也判定 :focus-visible 成立。
+   data-pointer 由 utils/input-modality.ts 設定 */
+:root[data-pointer] :focus-visible:not(textarea):not(input:not([type='checkbox']):not([type='radio'])) {
+  outline-style: none;
+}
+
 /* display 只在 [open] 時給：寫在 <dialog> 本身會蓋掉瀏覽器讓它關閉時隱藏的預設樣式 */
 .app-dialog[open] {
   display: flex;
