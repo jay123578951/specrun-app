@@ -22,6 +22,7 @@ const gateway = vi.hoisted(() => ({
   toggleTask: vi.fn(),
   getGitState: vi.fn(),
   pushBranch: vi.fn(),
+  commitFiles: vi.fn(),
   listArchived: vi.fn(),
   getArchivedDetail: vi.fn(),
   listProjects: vi.fn(),
@@ -1364,6 +1365,21 @@ describe('detail store：還沒推的封存', () => {
 
     push()
     await notify()
+
+    expect([shown(), toasts()]).toEqual([['fix-login', 'active'], ['add-report committed']])
+  })
+
+  it('沒有遠端：在 App 裡 commit 而換走，只有 committed 那一則', async () => {
+    gateway.getGitState.mockImplementation(async () => ({ kind: 'ready', state: { ...gitNow().state, remotes: [] } }))
+    await reading()
+    archive('add-report')
+    await notify()
+    gateway.commitFiles.mockImplementation(async () => {
+      push()
+      return { ok: true }
+    })
+    await useGitStore().commit('/p', { branch: 'main', message: 'm', paths: ['a.ts'] })
+    await flush()
 
     expect([shown(), toasts()]).toEqual([['fix-login', 'active'], ['add-report committed']])
   })

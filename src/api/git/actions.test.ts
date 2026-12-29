@@ -1305,7 +1305,7 @@ describe('status lines, buttons and push failure on a real repository', () => {
 
     expect(await view()).toMatchObject({
       statusLines: ['3 uncommitted', '2 committed', '4 new commits on origin/dev'],
-      actions: ['merge', 'push'],
+      actions: ['commit', 'merge', 'push'],
     })
 
     const before = { local: snapshot(), remote: remoteTip(origin, 'dev') }

@@ -96,6 +96,16 @@ function uncommittedFileOf({ code, path, from }: StatusEntry): GitUncommittedFil
   return status === 'R' ? { path, status, from } : { path, status }
 }
 
+/** `git rm --cached` 之後檔案還在時，`status` 會對同一個路徑印出 `D` 與 `??` 兩筆 */
+export function parseUncommittedFiles(stdout: string): GitUncommittedFile[] {
+  const files = new Map<string, GitUncommittedFile>()
+  for (const { code, path, from } of statusEntries(stdout).sort(byPath)) {
+    if (!files.has(path))
+      files.set(path, { path, status: fileStatusOf(code), ...(code.includes('R') && { from }) })
+  }
+  return [...files.values()]
+}
+
 function byPath(a: StatusEntry, b: StatusEntry): number {
   return Number(a.path > b.path) - Number(a.path < b.path)
 }

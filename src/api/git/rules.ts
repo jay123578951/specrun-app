@@ -7,7 +7,7 @@ const OPERATION_LABELS: Record<GitOperation, string> = {
   'revert': 'Revert',
 }
 
-export const GIT_ACTIONS: readonly GitAction[] = ['merge', 'push']
+export const GIT_ACTIONS: readonly GitAction[] = ['commit', 'merge', 'push']
 
 export const LISTED_FILES = 300
 
@@ -124,7 +124,7 @@ function describeRepo(state: GitRepoState): GitPanelView {
     : state.remotes.length > 0 ? 'Nothing to commit' : 'Everything is committed'
   const canPush = pushDestination(state) !== null && unpushed > 0
 
-  const available: Record<GitAction, boolean> = { merge: canMerge(state), push: canPush }
+  const available: Record<GitAction, boolean> = { commit: state.uncommittedCount > 0, merge: canMerge(state), push: canPush }
 
   return {
     title,

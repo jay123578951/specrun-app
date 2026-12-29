@@ -101,6 +101,13 @@ describe('桌面版的 AI 工具', () => {
     })
   })
 
+  it('讀取選過的工具時不執行任何指令', async () => {
+    saved.aiTool = 'codex'
+    const { getSelectedAiTool } = await import('./ai-tools')
+    expect(await getSelectedAiTool()).toBe('codex')
+    expect(shell.spawnBin).not.toHaveBeenCalled()
+  })
+
   it('macOS 透過登入 shell 執行，時間上限為檢查 15 秒、登入 10 分鐘，結束後只再讀 0.5 秒輸出', async () => {
     shell.isMacOS.mockResolvedValue(true)
     shell.spawnBin.mockResolvedValue({ ok: true, result: { status: 1, stdout: '', stderr: '', timedOut: false, cancelled: false, truncated: false } })

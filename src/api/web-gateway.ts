@@ -1,5 +1,6 @@
 import type { AiToolId, AiToolLoginResult } from './ai-tools'
-import type { GitActionResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitStateResult } from './git/types'
+import type { CommitDraftResult } from './commit/types'
+import type { GitActionResult, GitChangesResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitStateResult } from './git/types'
 import type {
   AiToolsCheckResult,
   AiToolSelectResult,
@@ -36,6 +37,7 @@ import type {
   WorkflowFilesListResult,
   WorkflowFilesUpdateResult,
 } from './types'
+import { isAiToolId } from './ai-tools'
 import { normalizeChangeDetail, normalizeChangeList, normalizeSpecContent, normalizeSpecList } from './normalize'
 import { normalizeArchivedDetail, normalizeArchivedList } from './normalize-archived'
 import { normalizeParkedDetail, normalizeParkedList } from './normalize-parked'
@@ -473,6 +475,32 @@ export const webGateway: OpenSpecGateway = {
     return gitRequest('push', { path: projectPath, ...request })
   },
 
+  getUncommittedChanges(projectPath): Promise<GitChangesResult> {
+    return gitQuery('changes', { path: projectPath })
+  },
+
+  commitFiles(projectPath, request): Promise<GitActionResult> {
+    return gitRequest('commit', { path: projectPath, ...request })
+  },
+
+  async draftCommitMessage(projectPath, request, signal): Promise<CommitDraftResult> {
+    try {
+      const res = await fetch('/api/git/draft-message', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: projectPath, ...request }),
+        signal,
+      })
+      const result = await res.json() as CommitDraftResult
+      if (typeof result?.kind !== 'string')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return signal.aborted ? { kind: 'cancelled' } : { kind: 'failed', reason: `Could not reach the Specrun server: ${describe(error)}` }
+    }
+  },
+
   getGitHistory(projectPath): Promise<GitHistoryResult> {
     return gitQuery('history', { path: projectPath })
   },
@@ -508,6 +536,17 @@ export const webGateway: OpenSpecGateway = {
     }
     catch (error) {
       return { ok: false, message: `Could not check the AI tools: ${describe(error)}` }
+    }
+  },
+
+  async getSelectedAiTool(): Promise<AiToolId | null> {
+    try {
+      const res = await fetch('/api/ai-tools/selected')
+      const { selected } = await res.json() as { selected?: unknown }
+      return isAiToolId(selected) ? selected : null
+    }
+    catch {
+      return null
     }
   },
 
@@ -617,7 +656,7 @@ async function parkRequest(url: string, failureMessage: string): Promise<ParkAct
   }
 }
 
-async function gitQuery<T extends GitHistoryResult | GitCommitResult>(query: 'history' | 'commit', params: Record<string, string>): Promise<T | { kind: 'read-failed', output: string }> {
+async function gitQuery<T extends GitHistoryResult | GitCommitResult | GitChangesResult>(query: 'history' | 'commit' | 'changes', params: Record<string, string>): Promise<T | { kind: 'read-failed', output: string }> {
   try {
     const res = await fetch(`/api/git/${query}?${new URLSearchParams(params)}`)
     const result = await res.json() as T
@@ -630,7 +669,7 @@ async function gitQuery<T extends GitHistoryResult | GitCommitResult>(query: 'hi
   }
 }
 
-async function gitRequest(action: 'merge' | 'push', body: object): Promise<GitActionResult> {
+async function gitRequest(action: 'merge' | 'push' | 'commit', body: object): Promise<GitActionResult> {
   try {
     const res = await fetch(`/api/git/${action}`, {
       method: 'POST',

@@ -39,9 +39,10 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     const watch = { subscribeToChanges: vi.fn() }
     const folderPicker = { pickFolder: vi.fn() }
     const opener = { revealPath: vi.fn(), openUrl: vi.fn() }
-    const git = { getGitState: vi.fn(), previewMerge: vi.fn(), mergeBranch: vi.fn(), pushBranch: vi.fn(), getGitHistory: vi.fn(), getGitCommit: vi.fn(), fetchRemotes: vi.fn() }
+    const git = { getGitState: vi.fn(), previewMerge: vi.fn(), mergeBranch: vi.fn(), pushBranch: vi.fn(), getGitHistory: vi.fn(), getGitCommit: vi.fn(), fetchRemotes: vi.fn(), getUncommittedChanges: vi.fn(), commitFiles: vi.fn() }
+    const commitDraft = { draftCommitMessage: vi.fn() }
     const workflowFiles = { listWorkflowFiles: vi.fn(), updateWorkflowFiles: vi.fn() }
-    const aiTools = { checkAiTools: vi.fn(), selectAiTool: vi.fn(), loginAiTool: vi.fn(), cancelAiToolLogin: vi.fn() }
+    const aiTools = { checkAiTools: vi.fn(), getSelectedAiTool: vi.fn(), selectAiTool: vi.fn(), loginAiTool: vi.fn(), cancelAiToolLogin: vi.fn() }
     const appUpdate = { checkAppUpdate: vi.fn(), installAppUpdate: vi.fn(), restartApp: vi.fn() }
 
     // web 形態的每一個方法都給獨立的假函式，逐一比對時才能斷言「不是這一個」；
@@ -86,7 +87,11 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       getGitHistory: vi.fn(),
       getGitCommit: vi.fn(),
       fetchRemotes: vi.fn(),
+      getUncommittedChanges: vi.fn(),
+      commitFiles: vi.fn(),
+      draftCommitMessage: vi.fn(),
       checkAiTools: vi.fn(),
+      getSelectedAiTool: vi.fn(),
       selectAiTool: vi.fn(),
       loginAiTool: vi.fn(),
       cancelAiToolLogin: vi.fn(),
@@ -107,6 +112,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     vi.doMock('./desktop/folder-picker', () => folderPicker)
     vi.doMock('./desktop/opener', () => opener)
     vi.doMock('./desktop/git', () => git)
+    vi.doMock('./desktop/commit-draft', () => commitDraft)
     vi.doMock('./desktop/workflow-files', () => workflowFiles)
     vi.doMock('./desktop/ai-tools', () => aiTools)
     vi.doMock('./desktop/app-update', () => appUpdate)
@@ -152,7 +158,11 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       getGitHistory: git.getGitHistory,
       getGitCommit: git.getGitCommit,
       fetchRemotes: git.fetchRemotes,
+      getUncommittedChanges: git.getUncommittedChanges,
+      commitFiles: git.commitFiles,
+      draftCommitMessage: commitDraft.draftCommitMessage,
       checkAiTools: aiTools.checkAiTools,
+      getSelectedAiTool: aiTools.getSelectedAiTool,
       selectAiTool: aiTools.selectAiTool,
       loginAiTool: aiTools.loginAiTool,
       cancelAiToolLogin: aiTools.cancelAiToolLogin,

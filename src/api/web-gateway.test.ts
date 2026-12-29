@@ -414,6 +414,62 @@ describe('webGateway.getGitState／mergeBranch／pushBranch: 請求與回應', (
   })
 })
 
+describe('webGateway.getUncommittedChanges／commitFiles: 請求與回應', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const request = { branch: 'main', message: 'feat: 新增', paths: ['新 檔.ts'] }
+
+  it('讀取放在 query；commit 以 JSON POST，400 的失敗 body 原樣回傳', async () => {
+    const files = { kind: 'ready', files: [{ path: 'a.ts', status: 'M', id: 'x', otherRepo: false }] }
+    const failure = { ok: false, failure: { action: 'commit', reason: 'x', output: '' } }
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => url.includes('changes')
+      ? new Response(JSON.stringify(files))
+      : new Response(JSON.stringify(failure), { status: 400 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await webGateway.getUncommittedChanges('/a b')).toEqual(files)
+    expect(await webGateway.commitFiles('/a', request)).toEqual(failure)
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/git/changes?path=%2Fa+b', '/api/git/commit'])
+    const init = fetchMock.mock.calls[1]![1]!
+    expect(init).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/json' } })
+    expect(JSON.parse(String(init.body))).toEqual({ path: '/a', ...request })
+  })
+
+  it('連不到 server：不外洩例外', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))
+
+    expect(await webGateway.getUncommittedChanges('/a')).toEqual({ kind: 'read-failed', output: 'fetch failed' })
+    expect(await webGateway.commitFiles('/a', request)).toEqual({ ok: false, failure: { action: 'commit', reason: 'Could not reach the Specrun server.', output: 'fetch failed' } })
+  })
+})
+
+describe('webGateway.draftCommitMessage: 請求與回應', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const request = { tool: 'codex', change: { kind: 'active', name: '新增-報表' } } as const
+
+  it('以 JSON POST，帶著取消用的 signal；失敗的 body 原樣回傳', async () => {
+    const failure = { kind: 'failed', reason: 'x' }
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(failure), { status: 400 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { signal } = new AbortController()
+
+    expect(await webGateway.draftCommitMessage('/a', request, signal)).toEqual(failure)
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('/api/git/draft-message')
+    expect(init).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/json' } })
+    expect(init!.signal).toBe(signal)
+    expect(JSON.parse(String(init!.body))).toEqual({ path: '/a', ...request })
+  })
+
+  it('連不到 server 算失敗，按了取消算取消', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))
+    expect(await webGateway.draftCommitMessage('/a', request, new AbortController().signal)).toEqual({ kind: 'failed', reason: 'Could not reach the Specrun server: fetch failed' })
+    expect(await webGateway.draftCommitMessage('/a', request, AbortSignal.abort())).toEqual({ kind: 'cancelled' })
+  })
+})
+
 describe('webGateway: 連不到 server 時的訊息寫 Specrun', () => {
   afterEach(() => vi.unstubAllGlobals())
 
@@ -491,6 +547,17 @@ describe('webGateway 的 AI 工具：請求與回應', () => {
     expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
       ['/api/ai-tools/login', 'POST', '{"id":"claude"}'],
     ])
+  })
+
+  it('讀取選過的工具：不認得的代號與讀不到時都當作沒選過', async () => {
+    const fetchMock = respond('{"selected":"codex"}')
+    expect(await webGateway.getSelectedAiTool()).toBe('codex')
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/ai-tools/selected')
+
+    respond('{"selected":"other"}')
+    expect(await webGateway.getSelectedAiTool()).toBeNull()
+    respond('oops', 500)
+    expect(await webGateway.getSelectedAiTool()).toBeNull()
   })
 
   it('登入的回應開頭有等待期間送出的空白時照常解析', async () => {

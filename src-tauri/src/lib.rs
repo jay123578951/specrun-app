@@ -6,7 +6,7 @@ use std::time::Duration;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 
 #[derive(serde::Serialize)]
@@ -59,6 +59,14 @@ impl RunningCommands {
   fn cancel(&self, id: &str) {
     if let Some(command) = self.by_id.lock().unwrap().get(id) {
       command.cancel.notify_one();
+    }
+  }
+
+  fn cancel_prefixed(&self, prefix: &str) {
+    for (id, command) in self.by_id.lock().unwrap().iter() {
+      if id.starts_with(prefix) {
+        command.cancel.notify_one();
+      }
     }
   }
 
@@ -134,8 +142,8 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
 /// tauri 把 async command 丟到 async runtime，等待期間不佔住主執行緒。逾時的
 /// 行程在 Unix 上先收到 SIGTERM：git 收到時會刪掉自己建的 `index.lock`，SIGKILL
 /// 則讓鎖檔留下來。過了寬限時間還沒結束，函式照樣返回，Child 隨之 drop，tokio 的
-/// kill_on_drop 在該 drop 時強制終止行程。stdin 接 null 沿用 std 的 output()
-/// 行為，互動式 shell 才不會停在讀 stdin。
+/// kill_on_drop 在該 drop 時強制終止行程。沒有 `input` 時 stdin 接 null 沿用 std 的
+/// output() 行為，互動式 shell 才不會停在讀 stdin。
 ///
 /// stdout 與 stderr 必須同時讀：只讀完一邊，另一邊的 pipe 滿了行程就會停在
 /// write 上，變成等到逾時才結束。
@@ -154,13 +162,14 @@ async fn spawn_bin(
   cwd: String,
   timeout_ms: u64,
   max_output_bytes: usize,
-  env: Option<HashMap<String, String>>,
+  env: Option<HashMap<String, Option<String>>>,
   cancel_id: Option<String>,
   output_grace_ms: Option<u64>,
+  input: Option<String>,
 ) -> Result<SpawnResult, String> {
   let output_grace = output_grace_ms.map(Duration::from_millis);
   let registration = cancel_id.map(|id| RUNNING.register(id)).transpose()?;
-  run_bin(program, args, cwd, timeout_ms, max_output_bytes, env, registration, TERM_GRACE, output_grace).await
+  run_bin(program, args, cwd, timeout_ms, max_output_bytes, env, registration, TERM_GRACE, output_grace, input).await
 }
 
 // tokio 把被喚醒的 task 排進目前 worker 的 LIFO slot，其他 worker 拿不走：在 worker
@@ -186,21 +195,27 @@ async fn run_bin(
   cwd: String,
   timeout_ms: u64,
   max_output_bytes: usize,
-  env: Option<HashMap<String, String>>,
+  env: Option<HashMap<String, Option<String>>>,
   registration: Option<Registration<'_>>,
   term_grace: Duration,
   output_grace: Option<Duration>,
+  input: Option<String>,
 ) -> Result<SpawnResult, String> {
   let mut command = tokio::process::Command::new(&program);
   command
     .args(&args)
     .current_dir(&cwd)
-    .stdin(Stdio::null())
+    .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
     .kill_on_drop(true);
   if let Some(vars) = &env {
-    command.envs(vars);
+    for (name, value) in vars {
+      match value {
+        Some(value) => command.env(name, value),
+        None => command.env_remove(name),
+      };
+    }
   }
   let mut child = command
     .spawn()
@@ -209,6 +224,8 @@ async fn run_bin(
   let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
     return Err(format!("failed to capture the output of `{program}`"));
   };
+
+  let stdin = child.stdin.take();
 
   let pid = child.id();
   if let Some(registration) = &registration {
@@ -219,7 +236,12 @@ async fn run_bin(
   let mut stderr_bytes = Vec::new();
 
   let (status, timed_out, cancelled, truncated) = {
-    let run = async {
+    let write = async {
+      if let (Some(mut stdin), Some(input)) = (stdin, input) {
+        let _ = stdin.write_all(input.as_bytes()).await;
+      }
+    };
+    let finish = async {
       let read = async {
         let (stdout_capped, stderr_capped) = tokio::join!(
           read_capped(stdout, max_output_bytes, &mut stdout_bytes),
@@ -244,6 +266,13 @@ async fn run_bin(
       }
       let status = child.wait().await?;
       Ok::<_, std::io::Error>((status.code(), truncated))
+    };
+    let run = async {
+      tokio::pin!(finish);
+      tokio::select! {
+        result = &mut finish => result,
+        () = write => finish.await,
+      }
     };
     tokio::pin!(run);
 
@@ -509,6 +538,25 @@ async fn open_in_file_manager(path: String) -> Result<(), String> {
   }
 }
 
+#[tauri::command]
+async fn read_personal_rules(tool: String) -> Result<Option<String>, String> {
+  let home = std::env::home_dir().ok_or("could not find the home folder")?;
+  read_rules_in(&home, &tool)
+}
+
+fn read_rules_in(home: &std::path::Path, tool: &str) -> Result<Option<String>, String> {
+  let path = match tool {
+    "claude" => home.join(".claude/CLAUDE.md"),
+    "codex" => home.join(".codex/AGENTS.md"),
+    _ => return Err(format!("unknown AI tool: `{tool}`")),
+  };
+  match std::fs::read(&path) {
+    Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+    Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),
+    Err(error) => Err(format!("could not read `{}`: {error}", path.display())),
+  }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -516,6 +564,12 @@ pub fn run() {
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_updater::Builder::new().build())
+    .on_page_load(|_, payload| {
+      if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+        RUNNING.cancel_prefixed("commit-draft:");
+        RUNNING.cancel_prefixed("git-commit:");
+      }
+    })
     .invoke_handler(tauri::generate_handler![
       spawn_bin,
       cancel_bin,
@@ -525,6 +579,7 @@ pub fn run() {
       canonical_path,
       pick_folder,
       open_in_file_manager,
+      read_personal_rules,
       restart_app
     ])
     .setup(|app| {
@@ -572,6 +627,7 @@ mod tests {
       None,
       None,
       None,
+      None,
     ))
     .unwrap();
     assert_eq!(result.status, Some(0));
@@ -588,6 +644,7 @@ mod tests {
       "/".into(),
       1_000,
       MAX,
+      None,
       None,
       None,
       None,
@@ -609,6 +666,7 @@ mod tests {
       None,
       None,
       None,
+      None,
     ))
     .unwrap();
 
@@ -626,6 +684,7 @@ mod tests {
       "/".into(),
       1_000,
       MAX,
+      None,
       None,
       None,
       None,
@@ -654,6 +713,7 @@ mod tests {
       None,
       None,
       None,
+      None,
     ));
 
     std::fs::remove_file(&file).ok();
@@ -675,6 +735,7 @@ mod tests {
       "/".into(),
       200,
       MAX,
+      None,
       None,
       None,
       None,
@@ -708,6 +769,7 @@ mod tests {
       None,
       None,
       None,
+      None,
     ))
     .unwrap();
 
@@ -735,6 +797,7 @@ mod tests {
       None,
       Duration::from_millis(300),
       None,
+      None,
     ))
     .unwrap();
 
@@ -761,6 +824,7 @@ mod tests {
       None,
       Some(registration),
       Duration::from_millis(300),
+      None,
       None,
     )
   }
@@ -878,6 +942,7 @@ mod tests {
       Some(commands.register("a".into()).unwrap()),
       TERM_GRACE,
       None,
+      None,
     ))
     .unwrap();
 
@@ -904,6 +969,27 @@ mod tests {
     assert!(cancelled.cancelled);
     assert!(!kept.cancelled);
     assert_eq!(kept.status, Some(0));
+    assert_eq!(kept.stdout, "done\n");
+  }
+
+  #[test]
+  fn cancelling_by_prefix_stops_only_the_matching_commands() {
+    let commands = RunningCommands::default();
+
+    let (cancelled, kept) = block_on(async {
+      let (cancelled, kept, ()) = tokio::join!(
+        run_sh(&commands, "commit-draft:/a", "exec sleep 5".into()),
+        run_sh(&commands, "ai-tool-login", "sleep 1; echo done".into()),
+        async {
+          tokio::time::sleep(Duration::from_millis(300)).await;
+          commands.cancel_prefixed("commit-draft:");
+        }
+      );
+      (cancelled.unwrap(), kept.unwrap())
+    });
+
+    assert!(cancelled.cancelled);
+    assert!(!kept.cancelled);
     assert_eq!(kept.stdout, "done\n");
   }
 
@@ -936,6 +1022,7 @@ mod tests {
             None,
             Some(commands.register(id.into()).unwrap()),
             TERM_GRACE,
+            None,
             None,
           ))
         });
@@ -1065,6 +1152,7 @@ mod tests {
       registration,
       TERM_GRACE,
       Some(Duration::from_millis(500)),
+      None,
     )
   }
 
@@ -1109,7 +1197,7 @@ mod tests {
   #[test]
   fn spawn_bin_adds_the_given_env_vars_on_top_of_the_inherited_environment() {
     let mut env = HashMap::new();
-    env.insert("SPECRUN_TEST_VAR".to_string(), "hello".to_string());
+    env.insert("SPECRUN_TEST_VAR".to_string(), Some("hello".to_string()));
 
     let result = block_on(spawn_bin(
       "/bin/sh".into(),
@@ -1120,10 +1208,182 @@ mod tests {
       Some(env),
       None,
       None,
+      None,
     ))
     .unwrap();
 
     assert_eq!(result.stdout, "hello");
+  }
+
+  #[test]
+  fn an_env_var_set_to_null_is_removed_from_the_inherited_environment() {
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let (_app, window) = command_window();
+    let script = "printf %s \"${CARGO_MANIFEST_DIR-removed} $SPECRUN_TEST_VAR\"";
+    let env = serde_json::json!({ "env": { "CARGO_MANIFEST_DIR": null, "SPECRUN_TEST_VAR": "kept" } });
+
+    let result = ipc(&window, "spawn_bin", spawn_body(script, env));
+
+    assert_eq!(result["stdout"], "removed kept");
+  }
+
+  fn long_input() -> String {
+    "中文內容\n".repeat(160_000)
+  }
+
+  #[test]
+  fn a_long_input_reaches_the_command_unchanged() {
+    let (_app, window) = command_window();
+    let input = long_input();
+    let extra = serde_json::json!({ "input": input, "maxOutputBytes": 4 * MAX });
+
+    let result = ipc(&window, "spawn_bin", spawn_body("cat", extra));
+
+    assert_eq!(result["status"], 0);
+    assert_eq!(result["truncated"], false);
+    assert!(result["stdout"] == input.as_str(), "the output differs from the input");
+  }
+
+  #[test]
+  fn an_input_is_sent_in_full_to_a_command_that_closed_its_output() {
+    let (_app, window) = command_window();
+    let dir = temp_dir_named("input_closed_output");
+    let received = dir.join("received");
+    let input = long_input();
+    let script = format!("exec >&- 2>&-; sleep 0.3; cat > '{}'", received.display());
+
+    let result = ipc(&window, "spawn_bin", spawn_body(&script, serde_json::json!({ "input": input })));
+
+    let written = std::fs::read_to_string(&received).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(result["status"], 0);
+    assert!(written == input, "received {} of {} bytes", written.len(), input.len());
+  }
+
+  #[test]
+  fn a_command_that_exits_without_reading_its_input_keeps_its_own_status() {
+    let (_app, window) = command_window();
+
+    for status in [0, 3] {
+      let script = format!("echo done; exit {status}");
+      let result = ipc(&window, "spawn_bin", spawn_body(&script, serde_json::json!({ "input": long_input() })));
+
+      assert_eq!(result["status"], status);
+      assert_eq!(result["stdout"], "done\n");
+      assert_eq!(result["timedOut"], false);
+    }
+  }
+
+  #[test]
+  fn an_unread_input_held_by_a_background_process_does_not_delay_the_result() {
+    let (_app, window) = command_window();
+    let script = "exec 3<&0; sleep 8 <&3 >/dev/null 2>&1 & echo $!";
+    let started = std::time::Instant::now();
+
+    let result = ipc(&window, "spawn_bin", spawn_body(script, serde_json::json!({ "input": long_input() })));
+
+    let waited = started.elapsed();
+    let background = result["stdout"].as_str().unwrap().trim().to_string();
+    let still_running = is_alive(&background);
+    kill(&background);
+    assert!(still_running, "the background process should still hold the input");
+    assert_eq!(result["status"], 0);
+    assert!(waited < Duration::from_secs(2), "took {waited:?}");
+  }
+
+  #[test]
+  fn a_command_that_never_reads_its_input_is_ended_at_the_timeout() {
+    let (_app, window) = command_window();
+    let started = std::time::Instant::now();
+    let extra = serde_json::json!({ "input": long_input(), "timeoutMs": 500 });
+
+    let result = ipc(&window, "spawn_bin", spawn_body("echo $$; exec sleep 8", extra));
+
+    assert_eq!(result["timedOut"], true);
+    assert_eq!(result["status"], serde_json::Value::Null);
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(!is_alive(result["stdout"].as_str().unwrap().trim()));
+  }
+
+  #[test]
+  fn cancelling_while_the_input_is_being_sent_ends_the_process() {
+    let commands = RunningCommands::default();
+    let started = std::time::Instant::now();
+
+    let result = block_on(async {
+      let run = run_bin(
+        "/bin/sh".into(),
+        vec!["-c".into(), "echo $$; exec sleep 8".into()],
+        "/".into(),
+        10_000,
+        MAX,
+        None,
+        Some(commands.register("a".into()).unwrap()),
+        TERM_GRACE,
+        None,
+        Some(long_input()),
+      );
+      let (result, ()) = tokio::join!(run, async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        commands.cancel("a");
+      });
+      result.unwrap()
+    });
+
+    assert!(result.cancelled);
+    assert!(!result.timed_out);
+    assert_eq!(result.status, None);
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(!is_alive(result.stdout.trim()));
+  }
+
+  #[test]
+  fn the_output_cap_still_applies_while_the_input_is_being_sent() {
+    let (_app, window) = command_window();
+    let started = std::time::Instant::now();
+    let extra = serde_json::json!({ "input": long_input(), "maxOutputBytes": 10_000 });
+
+    for script in ["cat", "exec yes hello"] {
+      let result = ipc(&window, "spawn_bin", spawn_body(script, extra.clone()));
+
+      assert_eq!(result["truncated"], true, "{script}");
+      assert_eq!(result["timedOut"], false, "{script}");
+    }
+    assert!(started.elapsed() < Duration::from_secs(3));
+  }
+
+  #[test]
+  fn without_an_input_the_stdin_is_still_the_null_device() {
+    let (_app, window) = command_window();
+
+    for extra in [serde_json::json!({}), serde_json::json!({ "input": null })] {
+      let result = ipc(&window, "spawn_bin", spawn_body("test -c /dev/stdin && cat && echo null", extra));
+
+      assert_eq!(result["status"], 0);
+      assert_eq!(result["stdout"], "null\n");
+    }
+  }
+
+  #[test]
+  fn an_empty_input_is_still_sent_and_closed() {
+    let (_app, window) = command_window();
+    let extra = serde_json::json!({ "input": "" });
+
+    let result = ipc(&window, "spawn_bin", spawn_body("test -p /dev/stdin && cat && echo closed", extra));
+
+    assert_eq!(result["status"], 0);
+    assert_eq!(result["stdout"], "closed\n");
+  }
+
+  #[test]
+  fn a_command_that_reads_only_part_of_its_input_keeps_its_own_status() {
+    let (_app, window) = command_window();
+    let extra = serde_json::json!({ "input": long_input() });
+
+    let result = ipc(&window, "spawn_bin", spawn_body("head -c 6; exit 3", extra));
+
+    assert_eq!(result["status"], 3);
+    assert_eq!(result["stdout"], "中文");
   }
 
   #[test]
@@ -1141,6 +1401,7 @@ mod tests {
       None,
       None,
       None,
+      None,
     ))
     .unwrap();
 
@@ -1151,7 +1412,7 @@ mod tests {
   #[test]
   fn spawn_bin_does_not_block_other_work_while_waiting_for_timeout() {
     block_on(async {
-      let slow = spawn_bin("/bin/sleep".into(), vec!["5".into()], "/".into(), 300, MAX, None, None, None);
+      let slow = spawn_bin("/bin/sleep".into(), vec!["5".into()], "/".into(), 300, MAX, None, None, None, None);
       let fast = async {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         42
@@ -1175,6 +1436,7 @@ mod tests {
       "/".into(),
       3_000,
       10_000,
+      None,
       None,
       None,
       None,
@@ -1408,6 +1670,45 @@ mod tests {
       error.contains(&*missing.to_string_lossy()),
       "the error must name the path that could not be resolved: {error}"
     );
+  }
+
+  #[test]
+  fn personal_rules_are_read_for_each_tool_and_missing_ones_are_not_an_error() {
+    let home = temp_dir_named("personal_rules");
+    assert_eq!(read_rules_in(&home, "claude"), Ok(None));
+
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(home.join(".claude/CLAUDE.md"), "# 規則\n").unwrap();
+    std::fs::create_dir_all(home.join(".codex")).unwrap();
+    assert_eq!(read_rules_in(&home, "claude"), Ok(Some("# 規則\n".into())));
+    assert_eq!(read_rules_in(&home, "codex"), Ok(None));
+
+    std::fs::write(home.join(".codex/AGENTS.md"), "a").unwrap();
+    assert_eq!(read_rules_in(&home, "codex"), Ok(Some("a".into())));
+    std::fs::remove_dir_all(&home).ok();
+  }
+
+  #[test]
+  fn personal_rules_refuse_anything_but_a_known_tool() {
+    let home = temp_dir_named("personal_rules_refused");
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(home.join(".claude/settings.json"), "TOKEN").unwrap();
+    let absolute = home.join(".claude/settings.json").to_string_lossy().into_owned();
+
+    for tool in ["settings.json", ".claude/settings.json", "~/.claude/settings.json", "claude/../settings.json", "Claude", "", &absolute] {
+      let error = read_rules_in(&home, tool).unwrap_err();
+      assert!(error.contains("unknown AI tool"), "{tool}: {error}");
+    }
+    std::fs::remove_dir_all(&home).ok();
+  }
+
+  #[test]
+  fn personal_rules_that_cannot_be_read_are_reported() {
+    let home = temp_dir_named("personal_rules_unreadable");
+    std::fs::create_dir_all(home.join(".codex/AGENTS.md")).unwrap();
+    let error = read_rules_in(&home, "codex").unwrap_err();
+    assert!(error.contains("AGENTS.md"), "{error}");
+    std::fs::remove_dir_all(&home).ok();
   }
 
   #[test]

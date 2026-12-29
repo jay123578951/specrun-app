@@ -11,6 +11,7 @@ const gateway = vi.hoisted(() => ({
   getGitState: vi.fn(),
   mergeBranch: vi.fn(),
   pushBranch: vi.fn(),
+  commitFiles: vi.fn(),
   getGitHistory: vi.fn(),
   getGitCommit: vi.fn(),
   fetchRemotes: vi.fn(),
@@ -40,6 +41,7 @@ function ready(overrides: Partial<GitRepoState> = {}, ahead = 1): GitStateResult
   }
 }
 
+const COMMIT = { branch: 'dev', message: 'feat: x', paths: ['a.ts'] }
 const PUSH = { branch: 'dev', sha: 'a1', destination: { remote: 'origin', branch: 'dev', setUpstream: false } }
 
 function deferred<T>() {
@@ -834,6 +836,40 @@ describe('失敗的提示', () => {
     gateway.pushBranch.mockResolvedValue(failed())
     await git.push('/a', PUSH)
     expect(shown().map(([message]) => message)).toEqual(['Refresh failed.', 'Merge failed', 'Push failed'])
+  })
+
+  it('commit 失敗：提示與 Git 區的標題都是 Commit failed，commit 改變後訊息消失', async () => {
+    const git = useGitStore()
+    await git.refresh('/a')
+    gateway.commitFiles.mockResolvedValueOnce(failed('commit'))
+    expect(await git.commit('/a', COMMIT)).toEqual(failed('commit'))
+    expect(shown()).toEqual([['Commit failed', 'error']])
+    expect(git.failureOf('/a')).toMatchObject({ action: 'commit', branch: 'dev' })
+
+    gateway.getGitState.mockResolvedValue(ready({ head: 'b2' }))
+    await git.refresh('/a')
+    expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('commit 完成但暫存的紀錄沒有更新：沒有成功的提示，下一次 commit 成功後訊息消失', async () => {
+    const git = useGitStore()
+    gateway.commitFiles.mockResolvedValueOnce(failed('refresh-index'))
+    await git.commit('/a', COMMIT)
+    expect(shown()).toEqual([['Some files look changed', 'error']])
+    expect(git.failureOf('/a')?.action).toBe('refresh-index')
+
+    gateway.commitFiles.mockResolvedValueOnce({ ok: true })
+    await git.commit('/a', COMMIT)
+    expect(shown()).toEqual([['Committed to dev', 'success']])
+    expect(git.failureOf('/a')).toBeNull()
+  })
+
+  it('推送成功不清掉 commit 的失敗', async () => {
+    const git = useGitStore()
+    gateway.commitFiles.mockResolvedValueOnce(failed('commit'))
+    await git.commit('/a', COMMIT)
+    await git.push('/a', PUSH)
+    expect(git.failureOf('/a')?.action).toBe('commit')
   })
 
   it('切到別的專案：沒有提示', async () => {

@@ -338,6 +338,14 @@ describe('git 區的內容', () => {
     expect(mergeButton(wrapper).get('span').classes()).toContain(hidden)
   })
 
+  it('有三顆時依序為 Commit、Merge、Push，外觀相同，窄視窗都只有文字', async () => {
+    const wrapper = await open(ready(uncommitted('a')))
+    const shown = wrapper.findAll('[data-test="actions"] button')
+    expect(shown.map(button => button.text())).toEqual(['Commit', 'Merge', 'Push'])
+    expect(new Set(shown.map(button => button.classes().join(' '))).size).toBe(1)
+    expect(shown.every(button => button.get('span').classes().includes('max-[1180px]:!hidden'))).toBe(true)
+  })
+
   it('複製分支名稱', async () => {
     const wrapper = await open(ready())
 
@@ -1063,9 +1071,9 @@ describe('從 Git 區查看未 commit 的檔案', () => {
     expect(document.activeElement).toBe(wrapper.element)
   })
 
-  it('沒有東西可以推：沒有按鈕，那一行仍能打開', async () => {
+  it('沒有東西可以推：只有 Commit，那一行仍能打開', async () => {
     const wrapper = await open(ready({ branch: 'main', branches: [branch('main', { upstream: upstream('main') })], ...uncommitted('a', 'b') }))
-    expect(wrapper.find('[data-test="actions"]').exists()).toBe(false)
+    expect(buttons(wrapper)).toEqual(['Commit'])
 
     await press(wrapper, '[data-test="uncommitted"]')
 

@@ -1,12 +1,13 @@
+import type { GitRunner } from '../../src/api/git/types'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchInProject, mergeInProject, previewInProject, projectGitCommit, projectGitHistory, projectGitState, pushInProject } from './git'
+import { commitInProject, fetchInProject, mergeInProject, previewInProject, projectGitCommit, projectGitHistory, projectGitState, projectUncommittedChanges, pushInProject } from './git'
 
 const listed = vi.hoisted(() => ({ paths: [] as string[] }))
 const loginShell = vi.hoisted(() => ({ env: undefined as { PATH: string } | undefined }))
@@ -249,6 +250,60 @@ describe('server/utils/git', () => {
   })
 })
 
+describe('server/utils/git: 讀出檔案與 commit', () => {
+  const commitBody = (over: object = {}) => ({ path: repo, branch: 'feat/x', message: 'feat: 新增', paths: ['新 檔.ts'], ...over })
+
+  beforeEach(() => {
+    writeFileSync(join(repo, '新 檔.ts'), 'secret\n')
+    writeFileSync(join(repo, 'other.ts'), 'x\n')
+  })
+
+  it('讀出清單，不含修改內容；commit 勾選的檔案', async () => {
+    const read = await projectUncommittedChanges(repo)
+
+    expect(read).toMatchObject({ kind: 'ready', files: [{ path: 'other.ts', status: 'A', otherRepo: false }, { path: '新 檔.ts', status: 'A', id: expect.stringContaining('index ') }] })
+    expect(JSON.stringify(read)).not.toContain('secret')
+
+    expect(await commitInProject(JSON_TYPE, commitBody())).toEqual({ ok: true })
+
+    expect(git('-c', 'core.quotePath=false', 'show', '--format=%s', '--name-only', 'HEAD')).toBe('feat: 新增\n\n新 檔.ts')
+    expect(git('status', '--porcelain')).toBe('?? other.ts')
+    expect(readdirSync(join(repo, '.git')).filter(name => name.startsWith('specrun'))).toEqual([])
+  })
+
+  it.each<[string, () => object | null]>([
+    ['清單外的專案', () => commitBody({ path: root })],
+    ['沒有專案路徑', () => commitBody({ path: undefined })],
+    ['- 開頭的分支', () => commitBody({ branch: '--amend' })],
+    ['沒有分支', () => commitBody({ branch: undefined })],
+    ['訊息不是文字', () => commitBody({ message: ['x'] })],
+    ['檔案不是清單', () => commitBody({ paths: '新 檔.ts' })],
+    ['檔案不是文字', () => commitBody({ paths: [{ path: '新 檔.ts' }] })],
+    ['body 是空的', () => null],
+  ])('拒絕%s，repo 不變', async (_name, body) => {
+    const before = [refs(), git('status', '--porcelain')]
+
+    expect(await commitInProject(JSON_TYPE, body())).toMatchObject({ ok: false, failure: { action: 'commit' } })
+
+    expect([refs(), git('status', '--porcelain')]).toEqual(before)
+  })
+
+  it.each([undefined, 'text/plain', 'application/x-www-form-urlencoded', 'application/jsonp'])('只收 JSON：%s 被拒絕', async (type) => {
+    const before = refs()
+
+    expect(await commitInProject(type, commitBody())).toMatchObject({ ok: false, failure: { action: 'commit' } })
+
+    expect(refs()).toBe(before)
+  })
+
+  it('讀取：清單外拒絕；內容超過上限時改成一個一個讀', async () => {
+    expect(await projectUncommittedChanges(root)).toMatchObject({ kind: 'read-failed', output: expect.stringContaining('project list') })
+
+    writeFileSync(join(repo, 'huge.txt'), `${'x'.repeat(99)}\n`.repeat(170_000))
+    expect(await projectUncommittedChanges(repo)).toMatchObject({ kind: 'ready', files: [{ path: 'huge.txt', id: expect.stringContaining(git('hash-object', 'huge.txt')) }, { path: 'other.ts' }, { path: '新 檔.ts' }] })
+  }, 20_000)
+})
+
 function script(path: string, body: string) {
   writeFileSync(path, `#!/bin/sh\n${body}\n`)
   chmodSync(path, 0o755)
@@ -408,6 +463,75 @@ describe('server/utils/git: 帶給 git 的環境', () => {
 
     expect(git('--git-dir', otherOrigin, 'log', '--format=%s', 'dev')).toBe('other')
     expect(git('--git-dir', origin, 'for-each-ref')).toBe('')
+  })
+})
+
+describe('server/utils/git: 傳內容與環境變數給 git', () => {
+  let runner: GitRunner
+
+  async function loadRunner() {
+    vi.resetModules()
+    vi.doMock('../../src/api/git/read', async importOriginal => ({
+      ...await importOriginal<typeof import('../../src/api/git/read')>(),
+      readGitState: async (git: GitRunner) => {
+        runner = git
+        return { kind: 'not-a-repo' }
+      },
+    }))
+    const { projectGitState } = await import('./git')
+    await projectGitState(repo)
+  }
+
+  beforeEach(loadRunner)
+
+  afterEach(() => {
+    vi.doUnmock('../../src/api/git/read')
+    vi.resetModules()
+  })
+
+  it('傳中文：完整送到', async () => {
+    const text = `# 標題\n${'中文「內容」\n'.repeat(100_000)}`
+
+    const written = await runner.run(['hash-object', '-w', '--stdin'], { timeoutMs: 5000, input: text })
+    const id = written.kind === 'exited' ? written.stdout.trim() : ''
+    const read = await runner.run(['cat-file', 'blob', id], { timeoutMs: 5000 })
+
+    expect(read.kind === 'exited' && read.stdout === text).toBe(true)
+  })
+
+  it('傳空字串：stdin 照樣關閉，git 不會一直等', async () => {
+    expect(await runner.run(['hash-object', '--stdin'], { timeoutMs: 5000, input: '' }))
+      .toEqual({ kind: 'exited', status: 0, stdout: 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\n', stderr: '' })
+  })
+
+  it('git 沒讀完內容就結束：照 git 自己的結束代碼', async () => {
+    const input = '中文'.repeat(400_000)
+
+    expect(await runner.run(['rev-parse', '--is-inside-work-tree'], { timeoutMs: 5000, input })).toEqual({ kind: 'exited', status: 0, stdout: 'true\n', stderr: '' })
+    expect(await runner.run(['rev-parse', '-q', '--verify', 'nope'], { timeoutMs: 5000, input })).toMatchObject({ kind: 'exited', status: 1 })
+  })
+
+  it('檢查程式停住：逾時就回來，不等它啟動的子行程結束，也沒有 commit', async () => {
+    script(join(repo, '.git/hooks/pre-commit'), 'sleep 8')
+    const before = git('rev-parse', 'HEAD')
+    const started = Date.now()
+
+    const outcome = await runner.run(['commit', '--allow-empty', '-F', '-'], { timeoutMs: 700, input: 'x' })
+
+    expect(outcome.kind).toBe('timed-out')
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(git('rev-parse', 'HEAD')).toBe(before)
+  }, 20_000)
+
+  it('環境變數只用在那一次，null 會拿掉變數', async () => {
+    vi.stubEnv('LC_ALL', 'zh_TW.UTF-8')
+    vi.stubEnv('GIT_INDEX_FILE', join(root, 'inherited-index'))
+    await loadRunner()
+    const show = ['-c', `alias.show-env=!printf "%s|%s|%s" "$GIT_INDEX_FILE" "\${LC_ALL-removed}" "$GIT_TERMINAL_PROMPT"`, 'show-env']
+    const other = join(root, 'other-index')
+
+    expect(await runner.run(show, { timeoutMs: 5000, env: { GIT_INDEX_FILE: other, LC_ALL: null } })).toMatchObject({ status: 0, stdout: `${other}|removed|0` })
+    expect(await runner.run(show, { timeoutMs: 5000 })).toMatchObject({ status: 0, stdout: '|C|0' })
   })
 })
 

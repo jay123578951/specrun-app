@@ -661,7 +661,9 @@ export const useDetailStore = defineStore('detail', () => {
 
     const message = `${changeName.value} ${repo()!.remotes.length ? 'pushed' : 'committed'}`
     openLatest({ dir })
-    useChangesStore().notifySuccess(message, 'push')
+    const changes = useChangesStore()
+    const succeeded = (source: string) => changes.toasts.some(each => each.tone === 'success' && each.source === source)
+    changes.notifySuccess(message, !succeeded('push') && succeeded('commit') ? 'commit' : 'push')
   }
 
   async function resume(): Promise<void> {

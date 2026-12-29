@@ -1,3 +1,4 @@
+import type { AiToolId } from '../ai-tools'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { configDir, homeDir, join, normalize } from '@tauri-apps/api/path'
 import { expandHome } from '../app-config'
@@ -39,17 +40,14 @@ export type SpawnOutcome
   = { ok: true, result: SpawnResult }
     | { ok: false, message: string }
 
-/**
- * `env` 只用來疊加少數幾個變數（目前僅 `PATH`）在子行程既有環境之上，不是取代
- * 整份環境——呼叫端決定要帶哪些變數，這裡只管轉傳（cli.ts 的搜尋路徑即一例）。
- */
 export async function spawnBin(
   program: string,
   args: string[],
   cwd: string,
   limits: SpawnLimits,
-  env?: Record<string, string>,
+  env?: Record<string, string | null>,
   cancelId?: string,
+  input?: string,
 ): Promise<SpawnOutcome> {
   try {
     const result = await invoke<SpawnResult>('spawn_bin', {
@@ -61,6 +59,7 @@ export async function spawnBin(
       env: env ?? null,
       cancelId: cancelId ?? null,
       outputGraceMs: limits.outputGraceMs,
+      input: input ?? null,
     })
     return { ok: true, result }
   }
@@ -71,6 +70,10 @@ export async function spawnBin(
 
 export function cancelBin(cancelId: string): Promise<void> {
   return invoke('cancel_bin', { cancelId })
+}
+
+export function readPersonalRules(tool: AiToolId): Promise<string | null> {
+  return invoke<string | null>('read_personal_rules', { tool })
 }
 
 export function allowPath(path: string): Promise<void> {

@@ -4,11 +4,15 @@ export const GIT_READ_TIMEOUT_MS = 15_000
 export const GIT_MERGE_TIMEOUT_MS = 60_000
 export const GIT_PUSH_TIMEOUT_MS = 5 * 60_000
 export const GIT_FETCH_TIMEOUT_MS = 60_000
+export const GIT_COMMIT_TIMEOUT_MS = 5 * 60_000
 export const GIT_MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 export const GIT_GRAPH_LIMIT = 10_000
 
 // 只收完整的 commit 編號：其他字串放進 git 的參數會被當成選項或分支名稱
 export const COMMIT_ID = /^(?:[\da-f]{40}|[\da-f]{64})$/
+
+// 這些變數會讓 git 改去操作別的 repo，不看執行時的資料夾
+export const REPO_OVERRIDES = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE']
 
 // `GIT_TERMINAL_PROMPT`、`GCM_INTERACTIVE` 讓 git 與 Git Credential Manager 需要登入時直接失敗，不停下來等輸入。
 // `GIT_ASKPASS` 給空字串時，git 不會改用 `core.askPass` 或 `SSH_ASKPASS` 跳出輸入視窗。
@@ -151,6 +155,9 @@ export function graphLogArgs(hasHead: boolean): string[] {
   return read('log', '--date-order', '--no-show-signature', `--max-count=${GIT_GRAPH_LIMIT + 1}`, '--format=%H%x00%P%x00%ct%x00%an%x00%s', '--branches', '--remotes', ...(hasHead ? ['HEAD'] : []), '--')
 }
 
+// `i18n.logOutputEncoding` 會改變 `log` 輸出的編碼
+export const RECENT_MESSAGES_ARGS = read('log', '--max-count=10', '--no-show-signature', '--encoding=UTF-8', '-z', '--format=%B', 'HEAD', '--')
+
 export function commitMessageArgs(sha: string): string[] {
   return read('show', '-s', '--no-show-signature', '--format=%H%x00%P%x00%an%x00%ae%x00%ct%x00%s%x00%b', `${sha}^{commit}`, '--')
 }
@@ -184,4 +191,74 @@ export function fetchArgs(remote: string, configuredRefspecs: string[]): string[
     return ['fetch', ...options, '--', remote]
   // `--refmap=` 讓 `fetch` 不套用設定裡的 refspec 對應
   return ['fetch', ...options, '--refmap=', '--', remote, `+refs/heads/*:refs/remotes/${remote}/*`]
+}
+
+export const TOP_LEVEL_ARGS = read('rev-parse', '--show-toplevel')
+
+// `-m` 保留沒改過的檔案的時間與大小，之後 git 不用重新比對內容
+// 沒有 `-i` 時，暫存後又改過的檔案會讓 `read-tree -m` 以 `not uptodate` 失敗
+export function buildIndexArgs(head: string, output: string): string[] {
+  return ['read-tree', `--index-output=${output}`, '-i', '-m', head]
+}
+
+// `--index-info` 只看傳入的內容，不看資料夾裡的檔案，路徑相對於 repo 根目錄
+export const EDIT_INDEX_ARGS = ['update-index', '-z', '--index-info']
+export const REFRESH_INDEX_ARGS = ['update-index', '-q', '--refresh']
+
+// `diff-files` 把上層資料夾換成 symlink 的檔案也列為刪除，`update-index --stdin` 遇到這種路徑會失敗
+export const MISSING_FILES_ARGS = read('diff-files', '--name-only', '-z', '--diff-filter=D', '--ignore-submodules=dirty')
+
+// `update-index --stdin` 的路徑不當成萬用字元，也不包含底下的檔案，相對於執行時的資料夾
+export function stageFilesArgs(topLevel: string): string[] {
+  return ['-C', topLevel, 'update-index', '--add', '--remove', '--replace', '-z', '--stdin']
+}
+
+// `diff.noprefix`、`diff.mnemonicPrefix`、`diff.submodule`、`color.ui` 會改變輸出的格式
+export function worktreeDiffArgs(head: string, { paths = [], namesOnly = false }: { paths?: string[], namesOnly?: boolean } = {}): string[] {
+  return read(
+    '-c',
+    'core.quotePath=false',
+    // 超過 `core.bigFileThreshold` 的檔案，git 當成不是文字，只印內容的代碼
+    ...namesOnly ? ['-c', 'core.bigFileThreshold=1'] : [],
+    'diff',
+    '--no-color',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    '--submodule=short',
+    '--full-index',
+    '--no-renames',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-relative',
+    head,
+    '--',
+    ...paths.map(path => `:(top,literal)${path}`),
+  )
+}
+
+// `--quiet` 在有差異時以 1 結束
+export function hasStagedArgs(head: string): string[] {
+  return read('diff', '--cached', '--quiet', '--no-ext-diff', head, '--')
+}
+
+// 沒有設定名字與 email 時，git 預設會用電腦的帳號與主機名稱湊一個，`user.useConfigOnly` 讓它直接失敗
+export const COMMIT_ARGS = ['-c', 'user.useConfigOnly=true', 'commit', '-F', '-', '--cleanup=whitespace']
+
+export function commitsSinceArgs(head: string): string[] {
+  return read('rev-list', '--first-parent', '--parents', `${head}..HEAD`, '--')
+}
+
+export const WRITE_TREE_ARGS = ['write-tree']
+
+export function treesSinceArgs(head: string): string[] {
+  return read('log', '--first-parent', '--no-show-signature', '--format=%T', `${head}..HEAD`, '--')
+}
+
+export function commitParentsArgs(commit: string): string[] {
+  return read('rev-list', '--parents', '-1', commit, '--')
+}
+
+// `diff.ignoreSubmodules` 會讓 `diff-tree` 漏掉子模組
+export function committedEntriesArgs(from: string, to: string): string[] {
+  return read('diff-tree', '-r', '-z', '--no-renames', '--no-relative', '--ignore-submodules=none', from, to, '--')
 }

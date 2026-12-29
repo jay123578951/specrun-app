@@ -9,6 +9,7 @@ import { useChangesStore } from './changes'
 
 const gateway = vi.hoisted(() => ({
   checkAiTools: vi.fn(),
+  getSelectedAiTool: vi.fn(),
   selectAiTool: vi.fn(),
   loginAiTool: vi.fn(),
   cancelAiToolLogin: vi.fn(),
@@ -102,6 +103,35 @@ describe('ai-tools store', () => {
 
       expect(store.statuses).toEqual(both('logged-out', 'logged-in'))
       expect(store.selected).toBe('codex')
+    })
+  })
+
+  describe('要用哪一家', () => {
+    it('選過：直接用，不檢查；別的 App 改選過時用最新的', async () => {
+      gateway.getSelectedAiTool.mockResolvedValueOnce('claude').mockResolvedValueOnce('codex')
+      const store = useAiToolsStore()
+
+      expect(await store.resolveActive()).toBe('claude')
+      expect(await store.resolveActive()).toBe('codex')
+      expect(gateway.checkAiTools).not.toHaveBeenCalled()
+    })
+
+    it('沒選過：先檢查，只有一家登入就用那一家', async () => {
+      gateway.getSelectedAiTool.mockResolvedValue(null)
+      gateway.checkAiTools.mockResolvedValue(checked(both('logged-out', 'logged-in')))
+      expect(await useAiToolsStore().resolveActive()).toBe('codex')
+    })
+
+    it('沒選過而檢查已經在進行：等同一次檢查結束，不多檢查一次', async () => {
+      gateway.getSelectedAiTool.mockResolvedValue(null)
+      const store = useAiToolsStore()
+      const finish = hold<AiToolsCheckResult>(gateway.checkAiTools)
+      void store.check()
+      const active = store.resolveActive()
+      await finish(checked(both('logged-in', 'logged-out')))
+
+      expect(await active).toBe('claude')
+      expect(gateway.checkAiTools).toHaveBeenCalledTimes(1)
     })
   })
 

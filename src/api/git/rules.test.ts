@@ -95,11 +95,27 @@ describe('buttons in one row', () => {
     expect(view(repo({ branches: [fresh(1), branch('dev')] })).actions).toEqual(['merge', 'push'])
   })
 
-  it('offers only Merge on a new branch until its first commit', () => {
+  it('offers Commit and Merge on a new branch until its first commit', () => {
     const state = (unpushedCount: number) => repo({ branches: [fresh(unpushedCount), pushed('main')], uncommittedCount: 3 })
 
-    expect(view(state(0))).toMatchObject({ statusLines: ['3 uncommitted'], actions: ['merge'] })
-    expect(view(state(1)).actions).toEqual(['merge', 'push'])
+    expect(view(state(0))).toMatchObject({ statusLines: ['3 uncommitted'], actions: ['commit', 'merge'] })
+    expect(view(state(1)).actions).toEqual(['commit', 'merge', 'push'])
+    expect(view({ ...state(1), uncommittedCount: 0 }).actions).toEqual(['merge', 'push'])
+  })
+
+  it('offers only Commit on a pushed main branch with uncommitted files', () => {
+    const state = repo({ branch: 'main', branches: [pushed('main')], uncommittedCount: 2 })
+
+    expect(view(state).actions).toEqual(['commit'])
+  })
+
+  it('offers no Commit during an operation, with conflicts, off a branch or before the first commit', () => {
+    const files = { uncommittedCount: 2 }
+
+    expect(view(repo({ ...files, operation: 'merge' })).actions).toEqual([])
+    expect(view(repo({ ...files, conflicts: ['a'] })).actions).toEqual([])
+    expect(view(repo({ ...files, branch: null })).actions).toEqual([])
+    expect(view(repo({ ...files, head: null, branches: [] })).actions).toEqual([])
   })
 
   it('offers no Push when only another branch has commits to push', () => {

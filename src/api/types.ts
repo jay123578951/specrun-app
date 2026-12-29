@@ -1,5 +1,6 @@
 import type { AiToolId, AiToolLoginResult, AiToolStatuses } from './ai-tools'
-import type { GitActionResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateOptions, GitStateResult } from './git/types'
+import type { CommitDraftRequest, CommitDraftResult } from './commit/types'
+import type { GitActionResult, GitChangesResult, GitCommitRequest, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateOptions, GitStateResult } from './git/types'
 
 /** CLI `status` 的三值；進度語意由引擎（schema-aware）決定，App 不自行推導 */
 export type ChangeStatus = 'no-tasks' | 'in-progress' | 'complete'
@@ -359,8 +360,12 @@ export interface OpenSpecGateway {
   getGitHistory: (projectPath: string) => Promise<GitHistoryResult>
   getGitCommit: (projectPath: string, sha: string) => Promise<GitCommitResult>
   fetchRemotes: (projectPath: string) => Promise<GitFetchResult>
+  getUncommittedChanges: (projectPath: string) => Promise<GitChangesResult>
+  commitFiles: (projectPath: string, request: GitCommitRequest) => Promise<GitActionResult>
+  draftCommitMessage: (projectPath: string, request: CommitDraftRequest, signal: AbortSignal) => Promise<CommitDraftResult>
 
   checkAiTools: () => Promise<AiToolsCheckResult>
+  getSelectedAiTool: () => Promise<AiToolId | null>
   selectAiTool: (id: AiToolId) => Promise<AiToolSelectResult>
   loginAiTool: (id: AiToolId) => Promise<AiToolLoginResult>
   cancelAiToolLogin: () => Promise<void>

@@ -2,13 +2,25 @@ export type GitRunOutcome
   = { kind: 'exited', status: number, stdout: string, stderr: string }
     | { kind: 'timed-out', stdout: string, stderr: string }
     | { kind: 'not-installed' }
-    | { kind: 'failed', message: string }
+    | { kind: 'failed', message: string, tooLong?: true }
+
+export interface GitRunOptions {
+  timeoutMs: number
+  input?: string
+  env?: Record<string, string | null>
+  stopOnReload?: boolean
+}
 
 export interface GitRunner {
-  run: (args: string[], options: { timeoutMs: number }) => Promise<GitRunOutcome>
+  run: (args: string[], options: GitRunOptions) => Promise<GitRunOutcome>
   exists: (path: string) => Promise<boolean>
   readText: (path: string) => Promise<string>
   stat: (path: string) => Promise<GitFileStat | null>
+}
+
+export interface GitIndexRunner extends GitRunner {
+  remove: (path: string) => Promise<void>
+  list: (path: string) => Promise<string[]>
 }
 
 export interface GitFileStat {
@@ -80,9 +92,9 @@ export interface GitStateOptions {
   rememberedTarget?: string | null
 }
 
-export type GitAction = 'merge' | 'push'
+export type GitAction = 'commit' | 'merge' | 'push'
 
-export type GitFailedAction = GitAction | 'delete-branch' | 'update-files'
+export type GitFailedAction = GitAction | 'delete-branch' | 'update-files' | 'refresh-index'
 
 export interface GitPushDestination {
   remote: string
@@ -112,6 +124,21 @@ export interface GitPushRequest {
   branch: string
   sha: string
   destination: GitPushDestination
+}
+
+export interface GitUncommittedChange extends GitUncommittedFile {
+  id: string
+  otherRepo: boolean
+}
+
+export type GitChangesResult
+  = { kind: 'ready', files: GitUncommittedChange[] }
+    | { kind: 'read-failed', output: string }
+
+export interface GitCommitRequest {
+  branch: string
+  message: string
+  paths: string[]
 }
 
 export interface GitFailure {

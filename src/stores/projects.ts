@@ -4,6 +4,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { gateway } from '../api'
 import { useArchivedStore } from './archived'
 import { useChangesStore } from './changes'
+import { useCommitStore } from './commit'
 import { useDetailStore } from './detail'
 import { useGitStore } from './git'
 import { useRoadmapStore } from './roadmap'
@@ -125,7 +126,12 @@ export const useProjectsStore = defineStore('projects', () => {
     if (!result.ok)
       useChangesStore().notify(result.message)
     else if (!projects.value.some(each => each.path === path))
-      useGitStore().forget(path)
+      forget(path)
+  }
+
+  function forget(path: string): void {
+    useCommitStore().discard(path)
+    useGitStore().forget(path)
   }
 
   async function switchTo(path: string): Promise<void> {

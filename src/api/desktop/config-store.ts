@@ -17,7 +17,7 @@ let configPromise: Promise<AppConfig> | null = null
 let savedAiTool: AiToolId | null = null
 let unsavedAiTool: AiToolId | null = null
 
-async function configDirPath(): Promise<string> {
+export async function configDirPath(): Promise<string> {
   cachedDir ??= await joinPath(await configRoot(), APP_FOLDER)
   return cachedDir
 }

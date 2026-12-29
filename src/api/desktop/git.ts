@@ -1,6 +1,8 @@
-import type { GitActionResult, GitCommitResult, GitFetchResult, GitFileStat, GitHistoryResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunner, GitRunOutcome, GitStateOptions, GitStateResult } from '../git/types'
+import type { GitActionResult, GitChangesResult, GitCommitRequest, GitCommitResult, GitFetchResult, GitFileStat, GitHistoryResult, GitIndexRunner, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunOptions, GitRunOutcome, GitStateOptions, GitStateResult } from '../git/types'
+import { readUncommittedChanges } from '../commit/changes'
+import * as commit from '../commit/commit'
 import * as actions from '../git/actions'
-import { GIT_ENV, GIT_MAX_OUTPUT_BYTES } from '../git/args'
+import { GIT_ENV, GIT_MAX_OUTPUT_BYTES, REPO_OVERRIDES } from '../git/args'
 import { fetchGitRemotes, readGitCommit, readGitHistory } from '../git/history'
 import { readGitState } from '../git/read'
 import { cliSettings } from './cli'
@@ -8,9 +10,9 @@ import { config } from './config-store'
 import { isGitUsable } from './git-usable'
 import { parentDir } from './paths'
 import { currentProjectPath, ensureAccess } from './projects'
-import { canonicalPath, pathExists, readTextFile, spawnBin, statPath } from './shell'
+import { canonicalPath, pathExists, readDir, readTextFile, removePath, spawnBin, statPath } from './shell'
 
-type RunnerOutcome = { ok: true, git: GitRunner } | { ok: false, message: string }
+type RunnerOutcome = { ok: true, git: GitIndexRunner } | { ok: false, message: string }
 
 export async function getGitState(projectPath: string, options?: GitStateOptions): Promise<GitStateResult> {
   const runner = await runnerFor(projectPath)
@@ -47,7 +49,17 @@ export async function pushBranch(projectPath: string, request: GitPushRequest): 
   return runner.ok ? actions.pushBranch(runner.git, request) : actions.failedAction('push', runner.message)
 }
 
-async function runnerFor(projectPath: string): Promise<RunnerOutcome> {
+export async function getUncommittedChanges(projectPath: string): Promise<GitChangesResult> {
+  const runner = await runnerFor(projectPath)
+  return runner.ok ? readUncommittedChanges(runner.git) : { kind: 'read-failed', output: runner.message }
+}
+
+export async function commitFiles(projectPath: string, request: GitCommitRequest): Promise<GitActionResult> {
+  const runner = await runnerFor(projectPath)
+  return runner.ok ? commit.commitFiles(runner.git, request) : actions.failedAction('commit', runner.message)
+}
+
+export async function runnerFor(projectPath: string): Promise<RunnerOutcome> {
   try {
     if (!(await config()).projects.includes(projectPath) && projectPath !== await currentProjectPath())
       return { ok: false, message: 'This project is not in the project list.' }
@@ -57,14 +69,16 @@ async function runnerFor(projectPath: string): Promise<RunnerOutcome> {
     if (!(await statPath(cwd)).isDirectory)
       return { ok: false, message: `${projectPath} is not an existing folder.` }
 
-    const env = { ...GIT_ENV, ...await loginShellPath() }
+    const env = { ...Object.fromEntries(REPO_OVERRIDES.map(name => [name, null])), ...GIT_ENV, ...await loginShellPath() }
     return {
       ok: true,
       git: {
-        run: (args, { timeoutMs }) => runGit(args, cwd, timeoutMs, env),
+        run: (args, options) => runGit(args, cwd, options, env),
         exists: path => withAccess(path, pathExists),
         readText: path => withAccess(path, readTextFile),
         stat: path => withAccess(path, fileStat),
+        remove: path => withAccess(path, removeFile),
+        list: listFolder,
       },
     }
   }
@@ -95,11 +109,22 @@ async function fileStat(path: string): Promise<GitFileStat | null> {
   return mtime === null ? null : { mtimeMs: mtime, size }
 }
 
-async function runGit(args: string[], cwd: string, timeoutMs: number, env: Record<string, string>): Promise<GitRunOutcome> {
+async function listFolder(path: string): Promise<string[]> {
+  await ensureAccess(path)
+  return (await readDir(path)).map(entry => entry.name)
+}
+
+async function removeFile(path: string): Promise<void> {
+  if (await pathExists(path))
+    await removePath(path)
+}
+
+async function runGit(args: string[], cwd: string, { timeoutMs, input, env, stopOnReload }: GitRunOptions, baseEnv: Record<string, string | null>): Promise<GitRunOutcome> {
   if (!(await isGitUsable()))
     return { kind: 'not-installed' }
 
-  const outcome = await spawnBin('git', args, cwd, { timeoutMs, maxOutputBytes: GIT_MAX_OUTPUT_BYTES }, env)
+  const cancelId = stopOnReload ? `git-commit:${crypto.randomUUID()}` : undefined
+  const outcome = await spawnBin('git', args, cwd, { timeoutMs, maxOutputBytes: GIT_MAX_OUTPUT_BYTES }, { ...baseEnv, ...env }, cancelId, input)
   if (!outcome.ok) {
     // Rust 找不到執行檔時，Unix 回 `os error 2`，Windows 回 `program not found`
     return /os error 2\)|program not found/.test(outcome.message)
@@ -111,7 +136,7 @@ async function runGit(args: string[], cwd: string, timeoutMs: number, env: Recor
   if (timedOut)
     return { kind: 'timed-out', stdout, stderr }
   if (truncated)
-    return { kind: 'failed', message: `git printed more than ${GIT_MAX_OUTPUT_BYTES} bytes.` }
+    return { kind: 'failed', message: `git printed more than ${GIT_MAX_OUTPUT_BYTES} bytes.`, tooLong: true }
   if (status === null)
     return { kind: 'failed', message: [stderr.trim(), 'git was stopped before it finished.'].filter(Boolean).join('\n') }
   return { kind: 'exited', status, stdout, stderr }

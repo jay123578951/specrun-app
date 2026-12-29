@@ -62,6 +62,17 @@ Explain the cause and suggest a fix. Wait for my confirmation before changing an
     )
   })
 
+  it.each<['commit' | 'refresh-index', string]>([
+    ['commit', 'could not commit to the branch dev'],
+    ['refresh-index', 'committed to the branch dev, but git still shows some of the committed files as changed'],
+  ])('%s 失敗：路徑、分支、完整輸出與先說明再等確認', (action, step) => {
+    const text = askGitFailureText({ projectPath, branch: 'dev', failure: { action, reason: 'r', output: 'lint 1\nlint 2' } })
+
+    expect(text.split('\n')[0]).toBe(`In the project at ${projectPath}, Specrun ${step}.`)
+    expect(text).toContain('git output:\nlint 1\nlint 2\n')
+    expect(text).toContain('Wait for my confirmation before changing anything.')
+  })
+
   it('git 沒有輸出時寫明', () => {
     const failure = { action: 'merge' as const, reason: 'It did not finish.', output: '' }
 

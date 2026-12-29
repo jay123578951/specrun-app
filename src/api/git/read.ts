@@ -27,7 +27,7 @@ import { mergeTargetOf, preferredRemotes, pushedUpstream } from './rules'
 
 const CONCURRENCY = 8
 
-class GitReadError extends Error {
+export class GitReadError extends Error {
   constructor(readonly outcome: GitRunOutcome) {
     super('git read failed')
   }
@@ -173,7 +173,7 @@ async function missingOnRemotes(read: (args: string[]) => Promise<string>, dirs:
   return dirs.filter(dir => !touched.has(dir) || missing.has(dir))
 }
 
-async function inBatches<T>(items: T[], each: (item: T) => Promise<void>): Promise<void> {
+export async function inBatches<T>(items: T[], each: (item: T) => Promise<void>): Promise<void> {
   for (let start = 0; start < items.length; start += CONCURRENCY)
     await Promise.all(items.slice(start, start + CONCURRENCY).map(each))
 }

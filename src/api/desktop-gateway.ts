@@ -1,11 +1,12 @@
 import type { OpenSpecGateway } from './types'
-import { cancelAiToolLogin, checkAiTools, loginAiTool, selectAiTool } from './desktop/ai-tools'
+import { cancelAiToolLogin, checkAiTools, getSelectedAiTool, loginAiTool, selectAiTool } from './desktop/ai-tools'
 import { checkAppUpdate, installAppUpdate, restartApp } from './desktop/app-update'
 import { getArchivedDetail, listArchived } from './desktop/archived'
 import { applyOverride, checkCliUpdate, cliSettings, redetect } from './desktop/cli'
+import { draftCommitMessage } from './desktop/commit-draft'
 import { diagnostics } from './desktop/diagnostics'
 import { pickFolder } from './desktop/folder-picker'
-import { fetchRemotes, getGitCommit, getGitHistory, getGitState, mergeBranch, previewMerge, pushBranch } from './desktop/git'
+import { commitFiles, fetchRemotes, getGitCommit, getGitHistory, getGitState, getUncommittedChanges, mergeBranch, previewMerge, pushBranch } from './desktop/git'
 import { openUrl, revealPath } from './desktop/opener'
 import { parkChange, unparkChange } from './desktop/park'
 import { getParkedDetail, listParked } from './desktop/parked'
@@ -73,8 +74,12 @@ export const desktopGateway: OpenSpecGateway = {
   getGitHistory,
   getGitCommit,
   fetchRemotes,
+  getUncommittedChanges,
+  commitFiles,
+  draftCommitMessage,
 
   checkAiTools,
+  getSelectedAiTool,
   selectAiTool,
   loginAiTool,
   cancelAiToolLogin,

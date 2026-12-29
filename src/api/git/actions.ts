@@ -22,7 +22,7 @@ import { branchNameOf, parseMergeTree, parseStatusPaths } from './parse'
 import { readGitState } from './read'
 import { describeGitPanel, isBlocked, pushableCount, pushDestination } from './rules'
 
-const CHANGED = 'The branches changed. Check the latest status, then try again.'
+export const CHANGED = 'The branches changed. Check the latest status, then try again.'
 
 const UNCOMMITTED_OVERLAP = /^error: Your local changes to the following files would be overwritten by checkout:/m
 const UNTRACKED_OVERLAP = /^error: (?:The following untracked working tree files would be (?:overwritten|removed) by checkout|Updating the following directories would lose untracked files in them):/m
@@ -227,15 +227,15 @@ function pushReason(outcome: GitRunOutcome, remote: string): Pick<GitFailure, 'r
   return { reason: reasonOf(outcome, GIT_PUSH_TIMEOUT_MS) }
 }
 
-function reasonOf(outcome: GitRunOutcome, timeoutMs: number): string {
+export function reasonOf(outcome: GitRunOutcome, timeoutMs: number, fallback = 'git reported an error.'): string {
   if (outcome.kind === 'timed-out')
     return timeoutMs < 120_000 ? `It did not finish within ${timeoutMs / 1000} seconds.` : `It did not finish within ${timeoutMs / 60_000} minutes.`
   if (outcome.kind === 'not-installed')
     return 'Git is not installed.'
-  return /^(?:error|fatal): (.+)$/m.exec(outputOf(outcome))?.[1] ?? 'git reported an error.'
+  return /^(?:error|fatal): (.+)$/m.exec(outputOf(outcome))?.[1] ?? fallback
 }
 
-function notReady(action: GitFailedAction, read: GitStateResult): GitActionResult {
+export function notReady(action: GitFailedAction, read: GitStateResult): GitActionResult {
   const reason = describeGitPanel(read).statusLines.join('  ·  ')
   return { ok: false, failure: { action, reason, output: read.kind === 'read-failed' ? read.output : '' } }
 }

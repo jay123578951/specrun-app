@@ -1,18 +1,18 @@
-import type { GitActionResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunner, GitRunOutcome, GitStateOptions, GitStateResult } from '../../src/api/git/types'
+import type { GitActionResult, GitChangesResult, GitCommitRequest, GitCommitResult, GitFetchResult, GitHistoryResult, GitIndexRunner, GitMergePreview, GitMergeRequest, GitPushRequest, GitRunOptions, GitRunOutcome, GitStateOptions, GitStateResult } from '../../src/api/git/types'
 import { execFile } from 'node:child_process'
-import { readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import process from 'node:process'
+import { readUncommittedChanges } from '../../src/api/commit/changes'
+import { commitFiles } from '../../src/api/commit/commit'
 import { failedAction, mergeBranch, previewMerge, pushBranch } from '../../src/api/git/actions'
-import { GIT_ENV, GIT_MAX_OUTPUT_BYTES, GIT_READ_TIMEOUT_MS } from '../../src/api/git/args'
+import { GIT_ENV, GIT_MAX_OUTPUT_BYTES, GIT_READ_TIMEOUT_MS, REPO_OVERRIDES } from '../../src/api/git/args'
 import { fetchGitRemotes, readGitCommit, readGitHistory } from '../../src/api/git/history'
 import { readGitState } from '../../src/api/git/read'
 import { cliSettings } from './cli-resolver'
 import { projectEntries } from './project-state'
 
-const NOT_LISTED = 'This project is not in the project list.'
-const INVALID_REQUEST = 'The request is not valid.'
-// 這些變數會讓 git 改去操作別的 repo，不看執行時的資料夾
-const REPO_OVERRIDES = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE']
+export const NOT_LISTED = 'This project is not in the project list.'
+export const INVALID_REQUEST = 'The request is not valid.'
 
 export async function projectGitState(input: unknown, options?: GitStateOptions): Promise<GitStateResult> {
   const git = await runnerFor(input)
@@ -29,6 +29,11 @@ export async function projectGitCommit(input: unknown, sha: unknown): Promise<Gi
     return { kind: 'read-failed', output: INVALID_REQUEST }
   const git = await runnerFor(input)
   return git ? readGitCommit(git, sha) : { kind: 'read-failed', output: NOT_LISTED }
+}
+
+export async function projectUncommittedChanges(input: unknown): Promise<GitChangesResult> {
+  const git = await runnerFor(input)
+  return git ? readUncommittedChanges(git) : { kind: 'read-failed', output: NOT_LISTED }
 }
 
 export async function fetchInProject(contentType: string | undefined, body: unknown): Promise<GitFetchResult> {
@@ -62,8 +67,16 @@ export async function pushInProject(contentType: string | undefined, body: unkno
   return git ? pushBranch(git, request) : failedAction('push', NOT_LISTED)
 }
 
+export async function commitInProject(contentType: string | undefined, body: unknown): Promise<GitActionResult> {
+  const request = isJson(contentType) ? commitRequestOf(body) : null
+  if (!request)
+    return failedAction('commit', INVALID_REQUEST)
+  const git = await runnerFor((body as { path?: unknown }).path)
+  return git ? commitFiles(git, request) : failedAction('commit', NOT_LISTED)
+}
+
 // 瀏覽器不讓別的網站在沒有事先詢問的情況下送出 `application/json`，所以只收這一種
-function isJson(contentType: string | undefined): boolean {
+export function isJson(contentType: string | undefined): boolean {
   return contentType?.split(';')[0]!.trim().toLowerCase() === 'application/json'
 }
 
@@ -86,7 +99,14 @@ function pushRequestOf(body: unknown): GitPushRequest | null {
   return { branch, sha, destination: { remote, branch: remoteBranch, setUpstream } }
 }
 
-async function runnerFor(input: unknown): Promise<GitRunner | null> {
+function commitRequestOf(body: unknown): GitCommitRequest | null {
+  const { branch, message, paths } = (body ?? {}) as Record<string, unknown>
+  if (!isBranchName(branch) || typeof message !== 'string' || !Array.isArray(paths) || !paths.every(path => typeof path === 'string'))
+    return null
+  return { branch, message, paths }
+}
+
+export async function runnerFor(input: unknown): Promise<GitIndexRunner | null> {
   const project = (await projectEntries()).find(entry => entry.path === input)?.path
   if (!project)
     return null
@@ -95,13 +115,15 @@ async function runnerFor(input: unknown): Promise<GitRunner | null> {
   for (const name of REPO_OVERRIDES)
     delete env[name]
   return {
-    run: (args, { timeoutMs }) => runGit(args, project, timeoutMs, env),
+    run: (args, options) => runGit(args, project, options, env),
     exists: async path => (await statOrNull(path)) !== null,
     readText: path => readFile(path, 'utf8'),
     stat: async (path) => {
       const found = await statOrNull(path)
       return found && { mtimeMs: found.mtimeMs, size: found.size }
     },
+    remove: path => rm(path, { force: true }),
+    list: path => readdir(path),
   }
 }
 
@@ -129,12 +151,19 @@ function isGitUsable(): Promise<boolean> {
   return gitUsable
 }
 
-async function runGit(args: string[], cwd: string, timeoutMs: number, env: NodeJS.ProcessEnv): Promise<GitRunOutcome> {
+async function runGit(args: string[], cwd: string, { timeoutMs, input, env: extraEnv = {} }: GitRunOptions, baseEnv: NodeJS.ProcessEnv): Promise<GitRunOutcome> {
   if (!(await isGitUsable()))
     return { kind: 'not-installed' }
 
+  const env = { ...baseEnv }
+  for (const [name, value] of Object.entries(extraEnv)) {
+    if (value === null)
+      delete env[name]
+    else
+      env[name] = value
+  }
   const outcome = await new Promise<GitRunOutcome | 'missing'>((resolve) => {
-    execFile('git', args, { cwd, env, timeout: timeoutMs, maxBuffer: GIT_MAX_OUTPUT_BYTES, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => {
+    const child = execFile('git', args, { cwd, env, timeout: timeoutMs, maxBuffer: GIT_MAX_OUTPUT_BYTES, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => {
       if (!error)
         resolve({ kind: 'exited', status: 0, stdout, stderr })
       else if (error.killed)
@@ -143,9 +172,16 @@ async function runGit(args: string[], cwd: string, timeoutMs: number, env: NodeJ
         resolve({ kind: 'exited', status: error.code, stdout, stderr })
       else if (error.code === 'ENOENT')
         resolve('missing')
+      else if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+        resolve({ kind: 'failed', message: `git printed more than ${GIT_MAX_OUTPUT_BYTES} bytes.`, tooLong: true })
       else
         resolve({ kind: 'failed', message: [stderr.trim(), error.message].filter(Boolean).join('\n') })
     })
+    if (input !== undefined) {
+      // git 沒讀完就結束時，Node 在 stdin 上觸發 `EPIPE`，沒有人接就變成 uncaught exception
+      child.stdin?.on('error', () => {})
+      child.stdin?.end(input)
+    }
   })
   if (outcome !== 'missing')
     return outcome

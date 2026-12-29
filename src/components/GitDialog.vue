@@ -35,7 +35,7 @@ defineExpose({ close })
         </button>
       </header>
 
-      <div class="min-h-0 overflow-y-auto -m-[4px] p-[4px] scroll-py-[4px]">
+      <div class="min-h-0 overflow-y-auto -m-[4px] p-[4px] scroll-py-[4px] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]">
         <slot />
       </div>
 

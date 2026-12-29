@@ -1,9 +1,12 @@
-import type { AiToolCommand, AiToolHost, AiToolId, AiToolLoginResult, AiToolStatuses, LoginRun } from '../../src/api/ai-tools'
+import type { AiToolAnswer, AiToolCommand, AiToolHost, AiToolId, AiToolLoginResult, AiToolStatuses, LoginRun } from '../../src/api/ai-tools'
 import type { AiToolsCheckResult } from '../../src/api/types'
 import { spawn } from 'node:child_process'
+import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
+import path from 'node:path'
 import process from 'node:process'
-import { checkWith, loginWith } from '../../src/api/ai-tools'
+import { answerWith, checkWith, loginWith } from '../../src/api/ai-tools'
+import { configFilePath } from './app-config'
 import { canUseLoginShell } from './cli-resolver'
 import { selectAiTool, selectedAiTool } from './project-state'
 
@@ -58,12 +61,30 @@ export async function cancelAiToolLogin(): Promise<void> {
   await login?.done
 }
 
-function run({ program, args }: AiToolCommand, timeoutMs: number, signal?: AbortSignal): Promise<LoginRun> {
+export async function askAiTool(id: AiToolId, input: string, signal: AbortSignal): Promise<AiToolAnswer> {
+  const cwd = path.dirname(configFilePath())
+  return answerWith({
+    viaLoginShell: host.viaLoginShell,
+    async run(...command) {
+      await mkdir(cwd, { recursive: true })
+      return runIn(cwd, ...command)
+    },
+  }, id, input, signal)
+}
+
+function run(...command: Parameters<AiToolHost['run']>): Promise<LoginRun> {
+  return runIn(homedir(), ...command)
+}
+
+function runIn(cwd: string, { program, args }: AiToolCommand, timeoutMs: number, signal?: AbortSignal, input?: string): Promise<LoginRun> {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { cwd: homedir(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(program, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     child.once('error', reject)
     if (!child.pid)
       return
+    // 程式沒讀完就結束時，Node 在 stdin 上觸發 `EPIPE`，沒有人接就變成 uncaught exception
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
 
     const output = { stdout: '', stderr: '' }
     for (const name of ['stdout', 'stderr'] as const) {
@@ -84,6 +105,8 @@ function run({ program, args }: AiToolCommand, timeoutMs: number, signal?: Abort
       stop()
     }, timeoutMs)
     signal?.addEventListener('abort', stop, { once: true })
+    if (signal?.aborted)
+      stop()
     const releaseWatchdog = stopWhenServerEnds(child.pid)
 
     child.once('exit', () => {

@@ -20,8 +20,10 @@ export function askClaudeText({ message, detail, projectPath }: { message: strin
 const FAILED_STEPS: Record<GitFailedAction, (branch: string) => string> = {
   'merge': branch => `could not merge the branch ${branch}`,
   'push': branch => `could not push the branch ${branch}`,
+  'commit': branch => `could not commit to the branch ${branch}`,
   'delete-branch': branch => `could not delete the branch ${branch}`,
   'update-files': branch => `merged the branch ${branch}, but some files differ from the merged branch`,
+  'refresh-index': branch => `committed to the branch ${branch}, but git still shows some of the committed files as changed`,
 }
 
 export function askGitFailureText({ projectPath, branch, failure }: { projectPath: string, branch: string, failure: GitFailure }): string {

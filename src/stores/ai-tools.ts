@@ -12,14 +12,28 @@ export const useAiToolsStore = defineStore('ai-tools', () => {
   const login = ref<{ id: AiToolId, cancelling: boolean } | null>(null)
   const loginFailures = ref<Partial<Record<AiToolId, string>>>({})
 
-  const active = computed(() => statuses.value && activeAiTool(selected.value, statuses.value))
+  const completedLogins = ref(0)
+
+  const active = computed(() => selected.value ?? (statuses.value && activeAiTool(null, statuses.value)))
 
   let checkSeq = 0
   let selectSeq = 0
+  let checked: Promise<void> = Promise.resolve()
 
-  async function check(): Promise<void> {
+  function check(): Promise<void> {
     if (!checking.value)
-      await runCheck()
+      checked = runCheck()
+    return checked
+  }
+
+  async function resolveActive(): Promise<AiToolId | null> {
+    const selectedBefore = selectSeq
+    const saved = await gateway.getSelectedAiTool()
+    if (saved && selectedBefore === selectSeq)
+      selected.value = saved
+    if (!selected.value)
+      await check()
+    return active.value
   }
 
   async function runCheck(): Promise<void> {
@@ -75,11 +89,13 @@ export const useAiToolsStore = defineStore('ai-tools', () => {
       checking.value = false
       selected.value = id
       adopt(result.statuses)
+      completedLogins.value++
       return
     }
     if (result.kind === 'failed')
       loginFailures.value[id] = result.reason
-    await runCheck()
+    checked = runCheck()
+    await checked
   }
 
   async function cancelLogin(): Promise<void> {
@@ -98,5 +114,5 @@ export const useAiToolsStore = defineStore('ai-tools', () => {
     }
   }
 
-  return { statuses, selected, checking, login, loginFailures, active, check, select, logIn, cancelLogin }
+  return { statuses, selected, checking, login, loginFailures, completedLogins, active, check, resolveActive, select, logIn, cancelLogin }
 })

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-defineProps<{ label: string, selectLabel: string, value: string }>()
+withDefaults(defineProps<{ label: string, selectLabel: string, value: string, icon?: boolean }>(), { icon: true })
 const emit = defineEmits<{ choose: [branch: string] }>()
 </script>
 
 <template>
   <label class="flex items-center gap-[8px] pb-[12px] text-ui-count text-text-3">
-    <span class="i-lucide-git-branch h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+    <span v-if="icon" class="i-lucide-git-branch h-[14px] w-[14px] shrink-0" aria-hidden="true" />
     {{ label }}
     <span class="relative min-w-0 flex-1">
       <select

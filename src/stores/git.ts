@@ -1,4 +1,4 @@
-import type { GitAction, GitActionResult, GitCommitResult, GitFailedAction, GitFailure, GitFetchFailure, GitGraph, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateResult } from '../api/git/types'
+import type { GitAction, GitActionResult, GitCommitRequest, GitCommitResult, GitFailedAction, GitFailure, GitFetchFailure, GitGraph, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateResult } from '../api/git/types'
 import { defineStore } from 'pinia'
 import { markRaw, ref } from 'vue'
 import { gateway } from '../api'
@@ -6,7 +6,13 @@ import { describeGitPanel, GIT_ACTIONS, pushedUpstream } from '../api/git/rules'
 import { useChangesStore } from './changes'
 import { useProjectsStore } from './projects'
 
-export const FAILURE_TITLES: Record<GitFailedAction, string> = { 'merge': 'Merge failed', 'push': 'Push failed', 'delete-branch': 'Branch not deleted', 'update-files': 'Some files differ' }
+export const FAILURE_TITLES: Record<GitFailedAction, string> = { 'merge': 'Merge failed', 'push': 'Push failed', 'commit': 'Commit failed', 'delete-branch': 'Branch not deleted', 'update-files': 'Some files differ', 'refresh-index': 'Some files look changed' }
+
+const SETTLED_BY: Record<GitAction, GitFailedAction[]> = {
+  commit: ['commit', 'refresh-index'],
+  merge: ['merge', 'delete-branch', 'update-files'],
+  push: ['push'],
+}
 
 const MERGE_TARGET_KEY = 'specrun.merge-target.v1'
 const AUTO_FETCH_AFTER_MS = 10 * 60_000
@@ -217,10 +223,10 @@ export const useGitStore = defineStore('git', () => {
       control.dialog = null
   }
 
-  async function act(path: string, action: GitAction, branch: string, done: string, call: () => Promise<GitActionResult>): Promise<void> {
+  async function act(path: string, action: GitAction, branch: string, done: string, call: () => Promise<GitActionResult>): Promise<GitActionResult | null> {
     const { control, entry } = open(path)
     if (entry.running)
-      return
+      return null
 
     const shown = entry.state ? describeGitPanel(entry.state).actions : []
     entry.runningActions = GIT_ACTIONS.filter(each => each === action || shown.includes(each))
@@ -229,7 +235,7 @@ export const useGitStore = defineStore('git', () => {
     const result = await call()
     control.acting = false
     if (controls.get(path) !== control)
-      return
+      return result
 
     if (result.ok && useProjectsStore().currentPath === path)
       useChangesStore().notifySuccess(done, action)
@@ -245,23 +251,28 @@ export const useGitStore = defineStore('git', () => {
         changes.notify(failureTitle(entry.failure, entry.state), undefined, action)
       }
     }
-    else if (entry.failure?.action === action || (action === 'merge' && (entry.failure?.action === 'delete-branch' || entry.failure?.action === 'update-files'))) {
+    else if (entry.failure && SETTLED_BY[action].includes(entry.failure.action)) {
       entry.failure = null
     }
+    return result
   }
 
   function previewMerge(path: string, commits: GitMergeCommits): Promise<GitMergePreview> {
     return gateway.previewMerge(path, commits)
   }
 
-  function merge(path: string, request: GitMergeRequest): Promise<void> {
-    saveTarget(path, request.target)
-    return act(path, 'merge', request.branch, `Merged into ${request.target}`, () => gateway.mergeBranch(path, request))
+  function commit(path: string, request: GitCommitRequest): Promise<GitActionResult | null> {
+    return act(path, 'commit', request.branch, `Committed to ${request.branch}`, () => gateway.commitFiles(path, request))
   }
 
-  function push(path: string, request: GitPushRequest): Promise<void> {
+  async function merge(path: string, request: GitMergeRequest): Promise<void> {
+    saveTarget(path, request.target)
+    await act(path, 'merge', request.branch, `Merged into ${request.target}`, () => gateway.mergeBranch(path, request))
+  }
+
+  async function push(path: string, request: GitPushRequest): Promise<void> {
     const { remote, branch } = request.destination
-    return act(path, 'push', request.branch, `Pushed to ${remote}/${branch}`, () => gateway.pushBranch(path, request))
+    await act(path, 'push', request.branch, `Pushed to ${remote}/${branch}`, () => gateway.pushBranch(path, request))
   }
 
   function dismiss(path: string): void {
@@ -281,7 +292,7 @@ export const useGitStore = defineStore('git', () => {
     catch {}
   }
 
-  return { entries, stateOf, runningOf, runningActionsOf, failureOf, shownFailureOf, refresh, rememberTarget, readForDialog, closeDialog, previewMerge, merge, push, dismiss, forget, historyOf, fetchedAtOf, openHistory, closeHistory, fetchRemotes, readCommit }
+  return { entries, stateOf, runningOf, runningActionsOf, failureOf, shownFailureOf, refresh, rememberTarget, readForDialog, closeDialog, previewMerge, commit, merge, push, dismiss, forget, historyOf, fetchedAtOf, openHistory, closeHistory, fetchRemotes, readCommit }
 })
 
 export function failedOtherBranch(failed: GitStoreFailure, result: GitStateResult | null): boolean {

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { GitAction, GitMergeRequest, GitPushRequest } from '../api/git/types'
+import type { CommitPhase } from '../stores/commit'
 import type { GitStoreFailure } from '../stores/git'
 import type ErrorDetailsComponent from './ErrorDetails.vue'
 import { computed, onUnmounted, ref, shallowRef, useId, useTemplateRef } from 'vue'
 import { describeGitPanel } from '../api/git/rules'
+import { useCommitStore } from '../stores/commit'
 import { failedOtherBranch, failureTitle, useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useViewStore } from '../stores/view'
@@ -11,20 +13,24 @@ import { askClaudeText, askGitBlockedText, askGitDivergedText, askGitFailureText
 import { useCopied } from '../utils/copied'
 import { useFocusFallback } from '../utils/focus-fallback'
 import ErrorDetails from './ErrorDetails.vue'
+import GitCommitDialog from './GitCommitDialog.vue'
 import GitMergeDialog from './GitMergeDialog.vue'
 import GitPushDialog from './GitPushDialog.vue'
 import GitUncommittedDialog from './GitUncommittedDialog.vue'
 
 const props = defineProps<{ path: string }>()
 
-const RUNNING_LABELS: Record<GitAction, string> = { merge: 'Merging…', push: 'Pushing…' }
+const RUNNING_LABELS: Record<GitAction, string> = { commit: 'Committing…', merge: 'Merging…', push: 'Pushing…' }
+const COMMIT_LABELS: Record<CommitPhase, string> = { idle: 'Commit', writing: 'Writing…', review: 'Review' }
 const ACTIONS = {
+  commit: { label: 'Commit', icon: 'i-lucide-git-commit-horizontal' },
   merge: { label: 'Merge', icon: 'i-lucide-git-merge' },
   push: { label: 'Push', icon: 'i-lucide-arrow-up' },
 } satisfies Record<GitAction, object>
 const SPINNER = 'i-lucide-loader-circle animate-spin motion-reduce:animate-none'
 
 const git = useGitStore()
+const commit = useCommitStore()
 const projects = useProjectsStore()
 const viewStore = useViewStore()
 
@@ -67,7 +73,7 @@ const buttons = computed(() => actions.value.map((action) => {
   return {
     action,
     busy,
-    label: acting ? RUNNING_LABELS[action] : ACTIONS[action].label,
+    label: acting ? RUNNING_LABELS[action] : action === 'commit' ? COMMIT_LABELS[commit.phaseOf(props.path)] : ACTIONS[action].label,
     icon: busy ? SPINNER : ACTIONS[action].icon,
   }
 }))
@@ -91,6 +97,7 @@ function pressUncommitted(event: Event): void {
   void openUncommitted()
 }
 
+const committing = ref(false)
 const merging = ref<string | null>(null)
 const pushing = ref(false)
 const listing = ref(false)
@@ -105,17 +112,30 @@ async function openAfter(target: NonNullable<typeof opening.value>, read: () => 
   return true
 }
 
+async function readFor(action: GitAction): Promise<void> {
+  await git.readForDialog(props.path, action)
+  if (action === 'commit' && opening.value === action)
+    await commit.prepare(props.path)
+}
+
 async function openDialog(action: GitAction): Promise<void> {
   if (opening.value === action || running.value)
     return
-  if (!await openAfter(action, () => git.readForDialog(props.path, action)))
+  if (!await openAfter(action, () => readFor(action)))
     return
   if (running.value || !view.value?.actions.includes(action))
     git.closeDialog(props.path)
+  else if (action === 'commit')
+    openCommit()
   else if (action === 'merge')
     merging.value = repo.value!.branch
   else
     pushing.value = true
+}
+
+function openCommit(): void {
+  commit.open(props.path)
+  committing.value = true
 }
 
 async function openUncommitted(): Promise<void> {
@@ -127,9 +147,11 @@ async function openUncommitted(): Promise<void> {
 }
 
 function closeDialog(): void {
+  committing.value = false
   merging.value = null
   pushing.value = false
   listing.value = false
+  commit.close(props.path)
   git.closeDialog(props.path)
   restoreFocus(opener)
 }
@@ -194,6 +216,7 @@ useFocusFallback(root, [() => actions.value.join(), () => view.value?.uncommitte
 
 onUnmounted(() => {
   gone = true
+  commit.close(props.path)
   git.closeDialog(props.path)
 })
 </script>
@@ -322,8 +345,11 @@ onUnmounted(() => {
           v-for="button in buttons"
           :key="button.action"
           type="button"
-          class="btn shrink-0 !h-[30px] !pl-[10px] !pr-[12px] max-[1180px]:!px-[11px]"
-          :class="running ? '!cursor-not-allowed opacity-55 active:!scale-100' : ''"
+          class="btn shrink-0 !h-[30px] !pl-[10px] !pr-[12px]"
+          :class="[
+            running ? '!cursor-not-allowed opacity-55 active:!scale-100' : '',
+            running && buttons.length === 3 ? 'max-[1180px]:!px-[8px]' : 'max-[1180px]:!px-[11px]',
+          ]"
           :aria-disabled="running ? true : undefined"
           :aria-busy="button.busy ? true : undefined"
           :data-test="button.action"
@@ -348,6 +374,7 @@ onUnmounted(() => {
     </template>
 
     <Teleport to="body">
+      <GitCommitDialog v-if="committing" :path="path" @commit="commit.submit(path)" @close="closeDialog" />
       <GitMergeDialog v-if="merging" :path="path" :branch="merging" @merge="merge" @close="closeDialog" />
       <GitPushDialog v-if="pushing" :path="path" @push="push" @close="closeDialog" />
       <GitUncommittedDialog v-if="listing" :path="path" @close="closeDialog" />

@@ -1,24 +1,17 @@
 <script setup lang="ts">
-import type { GitCommitFile, GitFileStatus, GitUncommittedFile } from '../api/git/types'
+import type { GitCommitFile, GitUncommittedFile } from '../api/git/types'
 import { computed } from 'vue'
 import { LISTED_FILES } from '../api/git/rules'
+import { describeFile, STATUS_COLORS, STATUS_LABELS } from '../utils/git-file'
 
 const props = defineProps<{ files: (GitUncommittedFile & Partial<GitCommitFile>)[], total: number }>()
 
-const STATUS_COLORS: Record<GitFileStatus, string> = { A: 'text-diff-add', M: 'text-diff-mod', D: 'text-diff-del', T: 'text-diff-mod', R: 'text-diff-mod' }
-const STATUS_LABELS: Record<GitFileStatus, string> = { A: 'Added', M: 'Modified', D: 'Deleted', T: 'Type changed', R: 'Renamed' }
-
-const rows = computed(() => props.files.slice(0, LISTED_FILES).map((file) => {
-  const slash = file.path.lastIndexOf('/', file.path.length - 2)
-  return {
-    ...file,
-    // `git rm --cached` 之後同一個路徑會有 `D` 與 `A` 兩筆
-    key: `${file.status} ${file.path}`,
-    title: file.from ? `${file.from} → ${file.path}` : file.path,
-    name: file.path.slice(slash + 1),
-    folder: file.path.slice(0, Math.max(slash, 0)),
-  }
-}))
+const rows = computed(() => props.files.slice(0, LISTED_FILES).map(file => ({
+  ...file,
+  ...describeFile(file),
+  // `git rm --cached` 之後同一個路徑會有 `D` 與 `A` 兩筆
+  key: `${file.status} ${file.path}`,
+})))
 </script>
 
 <template>

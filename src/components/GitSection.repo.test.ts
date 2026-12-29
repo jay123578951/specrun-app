@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
-import type { GitRunner } from '../api/git/types'
+import type { GitIndexRunner } from '../api/git/types'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readUncommittedChanges } from '../api/commit/changes'
+import { commitFiles } from '../api/commit/commit'
+import { draftMessage } from '../api/commit/draft'
 import { mergeBranch, previewMerge, pushBranch } from '../api/git/actions'
 import { GIT_ENV } from '../api/git/args'
 import { readGitState } from '../api/git/read'
 import { useChangesStore } from '../stores/changes'
 import { useGitStore } from '../stores/git'
+import { useProjectsStore } from '../stores/projects'
 import GitSection from './GitSection.vue'
 
 const gateway = vi.hoisted(() => ({
@@ -19,6 +23,11 @@ const gateway = vi.hoisted(() => ({
   mergeBranch: vi.fn(),
   pushBranch: vi.fn(),
   previewMerge: vi.fn(),
+  commitFiles: vi.fn(),
+  getUncommittedChanges: vi.fn(),
+  draftCommitMessage: vi.fn(),
+  checkAiTools: vi.fn(),
+  getSelectedAiTool: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -50,16 +59,22 @@ function commit(file: string) {
   git('commit', '-q', '-m', file)
 }
 
-const runner: GitRunner = {
-  async run(args) {
+const runner: GitIndexRunner = {
+  async run(args, options) {
     if (failDelete && args.includes('-D'))
       return { kind: 'exited', status: 1, stdout: '', stderr: 'error: cannot delete' }
-    const { status, stdout, stderr } = spawnSync('git', args, { cwd: repo, env: { ...env, ...GIT_ENV }, encoding: 'utf8' })
+    const { status, stdout, stderr } = spawnSync('git', args, { cwd: repo, env: runEnv(options.env), input: options.input, encoding: 'utf8' })
     return { kind: 'exited', status: status!, stdout, stderr }
   },
   exists: async path => existsSync(path),
   readText: async path => readFileSync(path, 'utf8'),
   stat: async () => null,
+  remove: async path => rmSync(path, { force: true }),
+  list: async path => readdirSync(path),
+}
+
+function runEnv(extra: Record<string, string | null> = {}): Record<string, string> {
+  return Object.fromEntries(Object.entries({ ...env, ...GIT_ENV, ...extra }).filter((entry): entry is [string, string] => entry[1] !== null))
 }
 
 beforeEach(() => {
@@ -72,6 +87,10 @@ beforeEach(() => {
   gateway.getGitState.mockImplementation((_, options) => readGitState(runner, options))
   gateway.mergeBranch.mockImplementation((_, request) => mergeBranch(runner, request))
   gateway.pushBranch.mockImplementation((_, request) => pushBranch(runner, request))
+  gateway.commitFiles.mockImplementation((_, request) => commitFiles(runner, request))
+  gateway.getUncommittedChanges.mockImplementation(() => readUncommittedChanges(runner))
+  gateway.getSelectedAiTool.mockResolvedValue(null)
+  gateway.checkAiTools.mockResolvedValue({ ok: true, statuses: { claude: { state: 'logged-out' }, codex: { state: 'logged-out' } }, selected: null })
   gateway.previewMerge.mockImplementation((_, request) => previewMerge(runner, request))
 
   root = realpathSync(mkdtempSync(join(tmpdir(), 'specrun-git-section-')))
@@ -111,7 +130,7 @@ async function open() {
     status: () => wrapper.findAll('[data-test="status"] p').map(line => line.text()),
     buttons: () => wrapper.findAll('[data-test="actions"] button').map(button => button.text()),
     failure: () => wrapper.find('[data-test="failure"]'),
-    async press(action: 'merge' | 'push' | 'failure-copy') {
+    async press(action: 'commit' | 'merge' | 'push' | 'failure-copy') {
       await wrapper.get(`[data-test="${action}"]`).trigger('click')
       await flushPromises()
     },
@@ -152,6 +171,160 @@ describe('git 區接上真的 git', () => {
     expect(view.buttons()).toEqual([])
     expect(view.failure().exists()).toBe(false)
     expect(useChangesStore().toasts).toEqual([])
+  })
+
+  it('commit 一部分：只有勾選的進 commit，沒勾選的維持已暫存', async () => {
+    git('config', 'user.name', 't')
+    git('config', 'user.email', 't@example.com')
+    writeFileSync(join(repo, 'one'), 'edited\n')
+    writeFileSync(join(repo, 'two'), 'new\n')
+    git('add', 'two')
+    const view = await open()
+    expect(view.buttons()).toEqual(['Commit', 'Merge', 'Push'])
+
+    await view.press('commit')
+    await vi.waitFor(() => expect(body().findAll('dialog [data-test="pick"]')).toHaveLength(2))
+    await body().get('dialog label[title="two"] input').setValue(false)
+    await body().get('dialog [data-test="message"]').setValue('feat: only one')
+    await body().get('dialog [data-test="confirm"]').trigger('click')
+    await vi.waitFor(() => expect(view.status()).toEqual(['1 uncommitted', '2 committed']), { timeout: 5000 })
+
+    expect(git('show', '--format=%s', '--name-only').split('\n')).toEqual(['feat: only one', '', 'one'])
+    expect(git('status', '--porcelain')).toBe('A  two')
+    expect(view.buttons()).toEqual(['Commit', 'Merge', 'Push'])
+  })
+
+  it.each(['AI 寫好訊息', '沒有 AI，自己打訊息'])('有讀不到的檔案（%s）：清單照常列出、其他檔案可以 commit，畫面上沒有 .env 的內容', async (mode) => {
+    git('config', 'user.name', 't')
+    git('config', 'user.email', 't@example.com')
+    writeFileSync(join(repo, '.env'), 'API_KEY=hunter2\n')
+    writeFileSync(join(repo, 'one'), 'edited\n')
+    writeFileSync(join(repo, 'two'), 'new\n')
+    writeFileSync(join(repo, 'z.psd'), 'z\n')
+    chmodSync(join(repo, 'z.psd'), 0)
+    const prompts: string[] = []
+    if (mode === 'AI 寫好訊息') {
+      gateway.getSelectedAiTool.mockResolvedValue('claude')
+      gateway.draftCommitMessage.mockImplementation((_, request, signal) => draftMessage({
+        projectPath: repo,
+        git: runner,
+        realPath: async path => existsSync(path) ? realpathSync(path) : null,
+        readText: runner.readText,
+        listFolders: async () => [],
+        readPersonalRules: async () => null,
+        answer: async (_tool, input) => {
+          prompts.push(input)
+          return { kind: 'answered', text: '{"message": "feat: written", "leftOut": []}' }
+        },
+      }, request, signal))
+    }
+    useProjectsStore().currentPath = repo
+    const view = await open()
+    const screen = () => [document.body.innerHTML, ...body().findAll('textarea').map(each => (each.element as HTMLTextAreaElement).value)].join('\n')
+
+    await view.press('commit')
+    await vi.waitFor(() => expect(body().findAll('dialog [data-test="pick"]')).toHaveLength(4), { timeout: 5000 })
+    const listed = body().findAll('dialog [data-test="pick"]').map(row => [row.get('label').attributes('title'), row.get<HTMLInputElement>('input').element.checked])
+    expect(Object.fromEntries(listed)).toEqual({ '.env': false, 'one': true, 'two': true, 'z.psd': true })
+    expect(body().find('dialog').text()).not.toContain('Could not read')
+    if (mode === 'AI 寫好訊息') {
+      await body().get('dialog [data-test="partly-read"]').trigger('click')
+      expect(body().get('dialog [data-test="partly-read-files"]').text()).toBe('z.psd')
+      expect(prompts).toHaveLength(1)
+      expect(prompts[0]).not.toContain('hunter2')
+    }
+    else {
+      await body().get('dialog [data-test="message"]').setValue('feat: typed')
+    }
+    expect(screen()).not.toContain('hunter2')
+
+    await body().get('dialog label[title="z.psd"] input').setValue(false)
+    await body().get('dialog label[title="two"] input').setValue(false)
+    await body().get('dialog [data-test="confirm"]').trigger('click')
+    await vi.waitFor(() => expect(view.status()).toContain('2 committed'), { timeout: 5000 })
+
+    expect(git('show', '--format=', '--name-only')).toBe('one')
+    expect(view.failure().exists()).toBe(false)
+    expect(screen()).not.toContain('hunter2')
+  })
+
+  it('打開 commit 的彈窗再取消：分支、暫存的檔案與工作區都不變', async () => {
+    writeFileSync(join(repo, 'one'), 'edited\n')
+    writeFileSync(join(repo, 'two'), 'new\n')
+    git('add', 'two')
+    const before = [git('status', '--porcelain'), git('for-each-ref'), git('ls-files', '-s')]
+    const view = await open()
+    await view.press('commit')
+    await vi.waitFor(() => expect(body().findAll('dialog [data-test="pick"]')).toHaveLength(2))
+    await body().get('dialog [data-test="cancel"]').trigger('click')
+
+    expect([git('status', '--porcelain'), git('for-each-ref'), git('ls-files', '-s')]).toEqual(before)
+  })
+
+  async function typed(message: string) {
+    git('config', 'user.name', 't')
+    git('config', 'user.email', 't@example.com')
+    writeFileSync(join(repo, 'one'), 'edited\n')
+    useProjectsStore().currentPath = repo
+    const view = await open()
+    await view.press('commit')
+    await vi.waitFor(() => expect(body().findAll('dialog [data-test="pick"]')).toHaveLength(1))
+    await body().get('dialog [data-test="message"]').setValue(message)
+    return view
+  }
+
+  const confirm = () => body().get('dialog [data-test="confirm"]').trigger('click')
+  const messageShown = () => body().get<HTMLTextAreaElement>('dialog [data-test="message"]').element.value
+
+  it('確認的當下分支已在別處換掉：沒有 commit，提示失敗，訊息留著', async () => {
+    const view = await typed('feat: kept')
+    const before = git('for-each-ref', '--format=%(objectname)', 'refs/heads/dev', 'refs/heads/feat')
+    git('checkout', '-q', '-b', 'other')
+
+    await confirm()
+    await vi.waitFor(() => expect(view.failure().exists()).toBe(true), { timeout: 5000 })
+
+    expect(git('for-each-ref', '--format=%(objectname)', 'refs/heads/dev', 'refs/heads/feat')).toBe(before)
+    expect(git('log', '--all', '--format=%s')).not.toContain('feat: kept')
+    expect(git('status', '--porcelain')).toBe('M one')
+    expect(useChangesStore().toasts.map(toast => toast.message)).toEqual(['Commit failed'])
+    expect(view.buttons()[0]).toBe('Review')
+    await view.press('commit')
+    await vi.waitFor(() => expect(messageShown()).toBe('feat: kept'))
+  })
+
+  it('勾選的檔案在確認前已在別處 commit：沒有多出 commit，提示失敗', async () => {
+    const view = await typed('feat: late')
+    git('commit', '-q', '-am', 'elsewhere')
+    const head = git('rev-parse', 'HEAD')
+
+    await confirm()
+    await vi.waitFor(() => expect(view.failure().exists()).toBe(true), { timeout: 5000 })
+
+    expect(git('rev-parse', 'HEAD')).toBe(head)
+    expect(useChangesStore().toasts.map(toast => toast.message)).toEqual(['Commit failed'])
+  })
+
+  it('檢查沒過後修好再試：用原本的訊息 commit', async () => {
+    const hook = join(repo, '.git/hooks/pre-commit')
+    writeFileSync(hook, '#!/bin/sh\necho lint-broken >&2\nexit 1\n')
+    chmodSync(hook, 0o755)
+    const view = await typed('feat: retry\n\n# kept line')
+    const head = git('rev-parse', 'HEAD')
+
+    await confirm()
+    await vi.waitFor(() => expect(view.failure().exists()).toBe(true), { timeout: 5000 })
+    expect(git('rev-parse', 'HEAD')).toBe(head)
+    expect(view.buttons()[0]).toBe('Review')
+
+    rmSync(hook)
+    await view.press('commit')
+    await vi.waitFor(() => expect(messageShown()).toBe('feat: retry\n\n# kept line'))
+    await confirm()
+    await vi.waitFor(() => expect(view.status()).not.toContain('1 uncommitted'), { timeout: 5000 })
+
+    expect(git('log', '-1', '--format=%B').trim()).toBe('feat: retry\n\n# kept line')
+    expect(view.failure().exists()).toBe(false)
   })
 
   it('取消勾選就保留分支', async () => {
