@@ -414,6 +414,20 @@ describe('webGateway.getGitState／mergeBranch／pushBranch: 請求與回應', (
   })
 })
 
+describe('webGateway: 連不到 server 時的訊息寫 Specrun', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('merge、push 與 AI 工具登入', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))
+    for (const result of [
+      await webGateway.mergeBranch('/a', { branch: 'feat/a', head: 'a', target: 'main', targetSha: 'b', deleteBranch: false }),
+      await webGateway.pushBranch('/a', { branch: 'main', sha: 'c', destination: { remote: 'origin', branch: 'main', setUpstream: false } }),
+    ])
+      expect(result).toMatchObject({ failure: { reason: 'Could not reach the Specrun server.' } })
+    expect(await webGateway.loginAiTool('claude')).toEqual({ kind: 'failed', reason: 'Could not reach the Specrun server: fetch failed' })
+  })
+})
+
 describe('webGateway.getGitHistory／getGitCommit／fetchRemotes: 請求與回應', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

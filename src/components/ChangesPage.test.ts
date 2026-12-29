@@ -494,6 +494,7 @@ describe('沒有 change 可以顯示時', () => {
     await useChangesStore().load()
     await settle()
     expect(text(wrapper)).toContain('Not an OpenSpec project')
+    expect(text(wrapper)).toContain('Specrun found no openspec/ directory at this path.')
     expect(wrapper.find(NONE).exists()).toBe(false)
     expect(useViewStore().asideVisible).toBe(false)
   })
@@ -525,6 +526,7 @@ describe('沒有 change 可以顯示時', () => {
     await useChangesStore().load()
     await settle()
     expect(wrapper.element.firstElementChild!.textContent).toContain('openspec CLI not available')
+    expect(wrapper.element.firstElementChild!.textContent).toContain('Specrun could not run the openspec command.')
     expect(wrapper.get('.md-body').text()).toBe('內文')
 
     const open = vi.spyOn(useSettingsStore(), 'open').mockResolvedValue()
@@ -856,7 +858,7 @@ describe('沒有自動更新時的提醒', () => {
     await settle()
     expect(notice(wrapper)).toEqual(['Not live'])
     expect(header(wrapper).slice(-4)).toEqual(['Refresh', 'Copy change name', 'Park this change', 'Details'])
-    expect(wrapper.findAll('header [title]').find(el => el.text() === 'Not live')!.attributes('title')).toContain('does not update on its own')
+    expect(wrapper.findAll('header [title]').find(el => el.text() === 'Not live')!.attributes('title')).toMatch(/^Specrun is not receiving file changes for this project, so this page does not update on its own\./)
 
     detail.staleWarning = true
     await settle()

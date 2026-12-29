@@ -1,9 +1,9 @@
-import type { RgbColor } from '../utils/orb-color'
+import type { RgbColor } from '../utils/hex-color'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createGenerator } from 'unocss'
 import config from '../../uno.config'
-import { parseHexColor } from '../utils/orb-color'
+import { parseHexColor } from '../utils/hex-color'
 
 export type State = 'hover' | 'active' | 'focus-visible'
 export type Styles = Record<string, string>

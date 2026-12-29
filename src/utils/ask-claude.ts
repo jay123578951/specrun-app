@@ -2,8 +2,8 @@ import type { GitFailedAction, GitFailure, GitOperation } from '../api/git/types
 
 export function askClaudeText({ message, detail, projectPath }: { message: string, detail: string, projectPath?: string }): string {
   const opening = projectPath
-    ? `In the project at ${projectPath}, specrun showed this error:`
-    : 'specrun showed this error:'
+    ? `In the project at ${projectPath}, Specrun showed this error:`
+    : 'Specrun showed this error:'
 
   return [
     opening,
@@ -26,7 +26,7 @@ const FAILED_STEPS: Record<GitFailedAction, (branch: string) => string> = {
 
 export function askGitFailureText({ projectPath, branch, failure }: { projectPath: string, branch: string, failure: GitFailure }): string {
   return [
-    `In the project at ${projectPath}, specrun ${FAILED_STEPS[failure.action](branch)}.`,
+    `In the project at ${projectPath}, Specrun ${FAILED_STEPS[failure.action](branch)}.`,
     '',
     failure.reason,
     '',

@@ -322,7 +322,7 @@ async function createDraft(input: { repo: string, version: string, commit: strin
 
 function publishDraft(repo: string, version: string, draftId: number): void {
   console.log('公開')
-  runOrThrow('gh', ['api', '--method', 'PATCH', `repos/${repo}/releases/${draftId}`, '-F', 'draft=false', '-f', 'make_latest=true', '-f', `name=v${version}`])
+  runOrThrow('gh', ['api', '--method', 'PATCH', `repos/${repo}/releases/${draftId}`, '-F', 'draft=false', '-f', 'make_latest=true', '-f', `name=Specrun v${version}`])
 }
 
 function withAdvice(error: unknown, advice: string): Error {
@@ -356,8 +356,8 @@ async function main(): Promise<void> {
 
   const commit = runOrThrow('git', ['rev-parse', 'HEAD']).trim()
   const bundleDir = join(projectRoot, 'src-tauri/target/release/bundle')
-  const dmg = join(bundleDir, `dmg/specrun_${version}_aarch64.dmg`)
-  const archive = join(bundleDir, 'macos/specrun.app.tar.gz')
+  const dmg = join(bundleDir, `dmg/Specrun_${version}_aarch64.dmg`)
+  const archive = join(bundleDir, 'macos/Specrun.app.tar.gz')
   const signature = `${archive}.sig`
   const latestJson = join(bundleDir, 'latest.json')
 

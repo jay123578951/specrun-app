@@ -52,7 +52,7 @@ async function openReleasePage(path: string): Promise<void> {
       :class="appUpdate.state.kind === 'failed' ? 'items-start py-[10px]' : 'items-center'"
     >
       <p class="shrink-0 text-ui-count text-text">
-        specrun <span class="text-ui-sm text-text-2">{{ appVersion }}</span>
+        Specrun <span class="text-ui-sm text-text-2">{{ appVersion }}</span>
       </p>
 
       <div

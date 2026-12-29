@@ -178,7 +178,7 @@ describe('errorDetails', () => {
     await wrapper.get('[data-test="copy"]').trigger('click')
 
     expect(wrapper.find('header span:not([aria-hidden])').exists()).toBe(false)
-    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^specrun showed this error:\n\nRefresh failed\.\n\nDetails:\n/))
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^Specrun showed this error:\n\nRefresh failed\.\n\nDetails:\n/))
   })
 
   it('200 行的原因完整放進原因區', () => {

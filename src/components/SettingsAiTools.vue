@@ -11,8 +11,8 @@ onMounted(() => aiTools.check())
 <template>
   <section data-testid="ai-tools">
     <p class="mb-[6px] mt-[20px] text-pretty text-ui-sm text-text-3 leading-[1.5]">
-      specrun uses the AI tool you pick here, with your own account. You log in on the tool's own
-      page, so specrun never sees your password or API key.
+      Specrun uses the AI tool you pick here, with your own account. You log in on the tool's own
+      page, so Specrun never sees your password or API key.
     </p>
 
     <AiToolList />

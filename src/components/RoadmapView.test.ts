@@ -251,6 +251,7 @@ describe('roadmapView 空與錯誤狀態', () => {
 
     expect(wrapper.text()).toContain('Not an OpenSpec project')
     expect(wrapper.text()).toContain('/missing')
+    expect(wrapper.text()).toContain('Specrun found no openspec/ directory at this path.')
   })
 
   it('讀取失敗：顯示可重試的錯誤狀態，點擊 Try again 重新呼叫', async () => {

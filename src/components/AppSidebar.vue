@@ -13,9 +13,9 @@ const hasWindowButtons = isMacDesktopApp()
   <aside class="min-h-0 flex flex-col overflow-hidden bg-bg">
     <div v-if="hasWindowButtons" class="h-[32px] shrink-0" data-tauri-drag-region />
 
-    <div class="flex shrink-0 items-center gap-[6px] pb-[14px] pl-[12px] pr-[14px] pt-[6px]" data-tauri-drag-region>
+    <div class="flex shrink-0 items-center gap-[8px] pb-[14px] pl-[14px] pr-[14px] pt-[6px]" data-tauri-drag-region>
       <BrandMark />
-      <span class="text-ui-lg text-text font-serif font-600">specrun</span>
+      <span class="text-ui-lg text-text font-serif font-600">Specrun</span>
     </div>
 
     <ProjectSwitcher />

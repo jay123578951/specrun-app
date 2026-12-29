@@ -41,7 +41,8 @@ const change = (name: string) => ({ name, completedTasks: 1, totalTasks: 2, stat
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetAllMocks()
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  // jsdom 沒有 matchMedia，品牌記號掛上時要用
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
   gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '', changes: ['a', 'b'].map(change) })
   gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
   gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '', specs: Array.from({ length: 12 }, (_, i) => ({ id: `${i}`, requirementCount: 1 })) })
@@ -165,7 +166,22 @@ describe('側欄：版面', () => {
     const page = pages()[0]!.element
     expect([of(page)['padding-block'], of(page)['padding-left'], of(page)['padding-right'], size(page), size(page.lastElementChild!)]).toEqual(['7px', '22px', '10px', '14px', '12px'])
     const brand = of(wrapper.element.firstElementChild!)
-    expect([brand['padding-top'], brand['padding-right'], brand['padding-bottom'], brand['padding-left'], brand.gap]).toEqual(['6px', '14px', '14px', '12px', '6px'])
+    expect([brand['padding-top'], brand['padding-right'], brand['padding-bottom'], brand['padding-left'], brand.gap]).toEqual(['6px', '14px', '14px', '14px', '8px'])
+  })
+
+  it('記號 38×38，置中在 50px 高的位置，品牌列總高 70px 且不換行', async () => {
+    const { wrapper } = await sidebar(project('demo', true))
+    const css = await generate(classesIn(document.body))
+    const of = (el: Element) => resolve(css, el)
+    const row = wrapper.element.firstElementChild!
+    const mark = row.firstElementChild!
+    const svg = mark.querySelector('svg')!
+
+    expect([of(mark).height, of(mark).width, of(mark)['flex-shrink'], of(mark)['align-items']]).toEqual(['50px', '38px', '0', 'center'])
+    expect([of(svg).height, of(svg).width]).toEqual(['38px', '38px'])
+    expect([of(row)['padding-top'], of(row)['padding-bottom'], of(row)['align-items'], of(row)['flex-shrink']]).toEqual(['6px', '14px', 'center', '0'])
+    expect(of(row)['flex-wrap']).toBeUndefined()
+    expect([...row.children]).toEqual([mark, row.querySelector('span')])
   })
 })
 
@@ -173,7 +189,7 @@ describe('側欄：組成與各專案的數量', () => {
   it('由上到下為品牌、Projects、清單、Add project、Settings，後兩者外觀相同且沒有虛線框', async () => {
     const { wrapper } = await sidebar(project('demo', true), project('side'))
     const text = words(wrapper.text())
-    const order = ['specrun', 'Projects', 'demo', 'Changes', 'Roadmap', 'side', 'Add project', 'Settings'].map(label => text.indexOf(label))
+    const order = ['Specrun', 'Projects', 'demo', 'Changes', 'Roadmap', 'side', 'Add project', 'Settings'].map(label => text.indexOf(label))
     expect(order).not.toContain(-1)
     expect(order).toEqual([...order].sort((a, b) => a - b))
 
@@ -308,6 +324,15 @@ describe('側欄：整個 App 裡的四頁', () => {
   })
 })
 
+describe('側欄：名稱寫法', () => {
+  it('品牌列的 App 名是 Specrun，叫 specrun-app 的專案維持原名', async () => {
+    const { wrapper, item } = await sidebar(project('specrun-app', true))
+    expect(wrapper.element.firstElementChild!.textContent!.trim()).toBe('Specrun')
+    expect(item('specrun-app').text()).toContain('specrun-app')
+    expect(item('specrun-app').text()).not.toContain('Specrun')
+  })
+})
+
 describe('側欄：macOS 視窗按鈕的位置', () => {
   const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'
   const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg/130.0.0.0'
@@ -332,7 +357,7 @@ describe('側欄：macOS 視窗按鈕的位置', () => {
     expect(style['flex-shrink']).toBe('0')
     expect(first.childNodes).toHaveLength(0)
     expect(first.getAttribute('data-tauri-drag-region')).toBe('')
-    expect(first.nextElementSibling!.textContent).toContain('specrun')
+    expect(first.nextElementSibling!.textContent).toContain('Specrun')
   })
 
   it.each([
@@ -340,6 +365,6 @@ describe('側欄：macOS 視窗按鈕的位置', () => {
     ['Windows 桌面版', true, WINDOWS],
   ])('%s：最上方直接是品牌列', async (_, tauri, userAgent) => {
     const { first } = await top(tauri, userAgent)
-    expect(first.textContent).toContain('specrun')
+    expect(first.textContent).toContain('Specrun')
   })
 })

@@ -62,7 +62,7 @@ const outdated = computed(() => {
   if (!changes.live) {
     return {
       label: 'Not live',
-      reason: 'specrun is not receiving file changes for this project, so this page does not update on its own.',
+      reason: 'Specrun is not receiving file changes for this project, so this page does not update on its own.',
     }
   }
   return null
@@ -156,7 +156,7 @@ defineExpose({ handleKey })
           openspec CLI not available
         </p>
         <p class="mt-[2px] text-pretty text-ui-sm text-text-2">
-          specrun could not run the openspec command. Point it at the executable in settings, or install
+          Specrun could not run the openspec command. Point it at the executable in settings, or install
           openspec if it is missing.
         </p>
         <p
@@ -268,7 +268,7 @@ defineExpose({ handleKey })
         class="m-auto"
         icon="i-lucide-folder-x"
         title="Not an OpenSpec project"
-        body="specrun found no openspec/ directory at this path. The folder may have moved — switch to another project, or remove this one from the list."
+        body="Specrun found no openspec/ directory at this path. The folder may have moved — switch to another project, or remove this one from the list."
         :detail="changes.targetPath"
       />
 

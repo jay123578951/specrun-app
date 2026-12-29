@@ -12,7 +12,7 @@
     "dev:web": "vite",
     "build": "vite build && nitro build",
     "build:web": "vite build",
-    "build:icon": "node scripts/build-app-icon.ts",
+    "build:icon": "tauri icon src-tauri/app-icon.svg && rm -rf src-tauri/icons/64x64.png src-tauri/icons/android src-tauri/icons/ios",
     "release": "node scripts/release.ts",
     "lint": "eslint .",
     "test": "vitest run",

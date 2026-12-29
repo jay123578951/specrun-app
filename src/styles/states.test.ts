@@ -505,11 +505,11 @@ describe('右欄的 Parked 與流程檔', () => {
 })
 
 describe('側欄', () => {
-  // jsdom 沒有 canvas；品牌記號拿不到 context 就不畫
+  // jsdom 沒有 matchMedia，品牌記號掛上時要用
   beforeEach(() => {
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   })
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => vi.unstubAllGlobals())
 
   async function sidebar() {
     const projects = useProjectsStore()
@@ -660,29 +660,15 @@ describe('側欄', () => {
     expect(style(box)['border-width']).toBe('1px')
   })
 
-  it('品牌記號的點染色讀 --sr-bg', async () => {
-    const fills: string[] = []
-    const context = new Proxy({} as Record<string, unknown>, {
-      get: (_, key) => key === 'fill' || key === 'arc' || key === 'beginPath' || key === 'clearRect' || key === 'setTransform' ? () => {} : undefined,
-      set: (_, key, value) => {
-        if (key === 'fillStyle')
-          fills.push(String(value).replace(/,[^,]*\)$/, ')'))
-        return true
-      },
-    })
-    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(context as never)
-    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
-    const root = document.documentElement.style
-    root.setProperty('--sr-bg', '#640000')
-    root.setProperty('--sr-accent-bright', '#640000')
-    root.setProperty('--sr-surface', '#006400')
+  it('品牌記號的顏色來自 --sr-brand-*，不用強調色', async () => {
+    const wrapper = await mounted(BrandMark)
+    const painted = [...wrapper.element.querySelectorAll('#mark-body stop, #mark-wing stop')].map(stop => stop.getAttribute('style'))
 
-    await mounted(BrandMark)
-
-    expect(fills.length).toBeGreaterThan(1)
-    expect(new Set(fills)).toEqual(new Set(['rgba(100, 0, 0)']))
-    vi.unstubAllGlobals()
-    root.cssText = ''
+    expect(painted.length).toBeGreaterThan(2)
+    expect(painted.join(' ')).toContain('var(--sr-brand-')
+    expect(wrapper.html()).not.toContain('--sr-accent')
+    for (const style of painted)
+      expect(style).toMatch(/var\(--sr-(?:brand-\w+|bright)\)/)
   })
 })
 

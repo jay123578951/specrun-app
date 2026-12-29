@@ -94,6 +94,11 @@ async function mountOnRoadmap(items: RoadmapSummary[]) {
   return app
 }
 
+// jsdom 沒有 matchMedia，品牌記號掛上時要用
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+})
+
 describe('app.vue：Roadmap 頁槽位與鍵盤分派', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

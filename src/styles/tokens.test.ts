@@ -1,6 +1,6 @@
-import type { RgbColor } from '../utils/orb-color'
+import type { RgbColor } from '../utils/hex-color'
 import { describe, expect, it } from 'vitest'
-import { parseHexColor } from '../utils/orb-color'
+import { parseHexColor } from '../utils/hex-color'
 import { contrast, luminance, token, tokensCss } from './uno-styles'
 
 const raised = ['panel', 'surface', 'surface-hover', 'selected']
@@ -74,6 +74,16 @@ describe('tokens.css 色票', () => {
     ['menu', '#29292e'],
     ['track', '#3b3b42'],
   ])('切換選單與右欄的 %s 是 %s', (name, hex) => {
+    expect(token(name)).toEqual(parseHexColor(hex))
+  })
+
+  it.each([
+    ['brand-tail', '#2374f5'],
+    ['brand-mid', '#8f9df0'],
+    ['brand-beak', '#ffa673'],
+    ['brand-wing', '#a9c8f2'],
+    ['bright', '#ffffff'],
+  ])('品牌記號用的 %s 是 %s', (name, hex) => {
     expect(token(name)).toEqual(parseHexColor(hex))
   })
 

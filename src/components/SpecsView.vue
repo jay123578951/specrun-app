@@ -57,7 +57,7 @@ function toggle(id: string): void {
         <!-- 路徑已可設定，原文案的「reachable on PATH, then refresh」自本 change 起是
              錯誤指引：改說真正的出口，並在這裡就給入口 -->
         <p class="mt-0.5 text-ui-sm text-text-2 text-pretty">
-          specrun could not run the openspec command. Point it at the executable in settings, or install
+          Specrun could not run the openspec command. Point it at the executable in settings, or install
           openspec if it is missing.
         </p>
         <p
@@ -92,7 +92,7 @@ function toggle(id: string): void {
       v-else-if="notOpenSpecProject"
       icon="i-lucide-folder-x"
       title="Not an OpenSpec project"
-      body="specrun found no openspec/ directory at this path. The folder may have moved — switch to another project, or remove this one from the list."
+      body="Specrun found no openspec/ directory at this path. The folder may have moved — switch to another project, or remove this one from the list."
       :detail="specs.targetPath"
     />
 

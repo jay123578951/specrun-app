@@ -440,13 +440,13 @@ describe('提示開出的彈窗帶著目前專案', () => {
     const { header, copied } = await details()
 
     expect(header.querySelector('span:not([aria-hidden])')!.textContent).toBe('ds')
-    expect(copied).toMatch(/^In the project at \/Users\/me\/code\/ds, specrun showed this error:\n\nRefresh failed\.\n\nDetails:\nwhy\n/)
+    expect(copied).toMatch(/^In the project at \/Users\/me\/code\/ds, Specrun showed this error:\n\nRefresh failed\.\n\nDetails:\nwhy\n/)
   })
 
   it('沒有目前專案時不顯示名稱，複製的文字沒有路徑那一句', async () => {
     const { header, copied } = await details()
 
     expect(header.querySelector('span:not([aria-hidden])')).toBeNull()
-    expect(copied).toMatch(/^specrun showed this error:\n\nRefresh failed\./)
+    expect(copied).toMatch(/^Specrun showed this error:\n\nRefresh failed\./)
   })
 })

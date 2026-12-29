@@ -534,7 +534,7 @@ describe('git 區的失敗', () => {
 
     await press(wrapper, '[data-test="failure-copy"]')
 
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('In the project at /p, specrun could not push the branch dev.'))
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('In the project at /p, Specrun could not push the branch dev.'))
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('git says no'))
     expect(failureCopy(wrapper).text()).toBe('Copied')
     expect(failureCopy(wrapper).find('.i-lucide-check').exists()).toBe(true)
@@ -577,7 +577,7 @@ describe('git 區的失敗', () => {
     await body().get('dialog [data-test="copy"]').trigger('click')
 
     const [inMessage, inDialog] = writeText.mock.calls.map(call => call[0])
-    expect(inMessage).toContain(`In the project at /p, specrun ${step}`)
+    expect(inMessage).toContain(`In the project at /p, Specrun ${step}`)
     expect(inMessage).toContain('git says no')
     expect(inMessage).toContain('Wait for my confirmation before changing anything.')
     expect(inDialog).toBe(inMessage)

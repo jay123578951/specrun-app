@@ -70,7 +70,7 @@ function progressTitle(completed: number, total: number): string {
       v-else-if="notOpenSpecProject"
       icon="i-lucide-folder-x"
       title="Not an OpenSpec project"
-      body="specrun found no openspec/ directory at this path. The folder may have moved — switch to another project, or remove this one from the list."
+      body="Specrun found no openspec/ directory at this path. The folder may have moved — switch to another project, or remove this one from the list."
       :detail="archived.targetPath"
     />
 
@@ -79,7 +79,7 @@ function progressTitle(completed: number, total: number): string {
       icon="i-lucide-unplug"
       tone="error"
       title="openspec CLI not available"
-      body="specrun could not run the openspec command. Point it at the executable in settings, or install openspec if it is missing."
+      body="Specrun could not run the openspec command. Point it at the executable in settings, or install openspec if it is missing."
       :detail="archived.listError?.detail"
     >
       <button type="button" class="btn" @click="settings.open('connection')">
@@ -93,7 +93,7 @@ function progressTitle(completed: number, total: number): string {
       icon="i-lucide-circle-arrow-up"
       tone="error"
       title="openspec CLI is too old"
-      body="The Archived page needs openspec 1.14 or later. Upgrade openspec, or point specrun at a newer executable in settings."
+      body="The Archived page needs openspec 1.14 or later. Upgrade openspec, or point Specrun at a newer executable in settings."
       :detail="archived.listError?.detail"
     >
       <button type="button" class="btn" @click="settings.open('updates')">

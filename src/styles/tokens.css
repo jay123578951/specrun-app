@@ -53,9 +53,14 @@
   --sr-text-2: #c4c4cb; /* 次要：時間、n/m */
   --sr-text-3: #a1a1aa; /* 摘錄、佔位 */
 
-  /* 強調色：連結、選取框、品牌記號、提示 */
+  /* 強調色：連結、選取框、提示 */
   --sr-accent: #3a7791;
   --sr-accent-bright: #82b4c9;
+
+  --sr-brand-tail: #2374f5;
+  --sr-brand-mid: #8f9df0;
+  --sr-brand-beak: #ffa673;
+  --sr-brand-wing: #a9c8f2;
 
   /* Markdown 行內 code：中性底＋亮字 */
   --sr-code-bg: #2b2b30;

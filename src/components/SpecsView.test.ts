@@ -75,6 +75,14 @@ describe('specsView 清單', () => {
     expect(wrapper.text()).toContain('Could not load specs')
   })
 
+  it.each([
+    ['not-openspec-project', 'Specrun found no openspec/ directory at this path.'],
+    ['cli-unavailable', 'Specrun could not run the openspec command.'],
+  ])('%s：說明裡的 App 名是 Specrun', async (kind, sentence) => {
+    const wrapper = await view({ ok: false, targetPath: '/p', error: { kind, message: 'x' } })
+    expect(words(wrapper.text())).toContain(sentence)
+  })
+
   it('openspec 跑不動：Open settings 指定停在 Connection', async () => {
     const open = vi.spyOn(useSettingsStore(), 'open').mockResolvedValue()
     const wrapper = await view({ ok: false, targetPath: '/p', error: { kind: 'cli-unavailable', message: 'x' } })

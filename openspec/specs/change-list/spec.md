@@ -129,7 +129,7 @@ Specs、Archived、Roadmap 三頁的清單首次載入期間，主區 SHALL 顯�
 
 #### Scenario: 由上到下的順序
 - **WHEN** 使用者開啟 App，側欄有兩個專案
-- **THEN** 由上到下為品牌記號與 `specrun`、`Projects` 標題、專案清單、貼底的 Add project、Settings；目前專案底下多出四頁
+- **THEN** 由上到下為品牌記號與 `Specrun`、`Projects` 標題、專案清單、貼底的 Add project、Settings；目前專案底下多出四頁
 
 #### Scenario: Add project 的外觀
 - **WHEN** 側欄呈現

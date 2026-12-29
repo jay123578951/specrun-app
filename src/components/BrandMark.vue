@@ -1,59 +1,30 @@
 <script setup lang="ts">
-import type { RgbColor } from '../utils/orb-color'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { orbDotColor, parseHexColor } from '../utils/orb-color'
-import { MODE_FRAMES, resolvePreset } from '../utils/orb-engine'
+import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import { BRAND_STOPS, brandColor, brandColorPosition } from '../utils/brand-gradient'
 
-/**
- * 側欄品牌記號：orb-engine 的幾何一字不改，日後上游更新才能直接對檔比差異；
- * 這裡只負責上色、逐幀迴圈與瀏覽器事件——套件原本的 React 版（index.es.js）不搬，
- * 它要 React ≥18，本專案是 Vue 3。
- */
+const FRAME_INTERVAL_MS = 50
 
-// 套件的 20 與 64 是兩份各自調過的設計，不是同一份縮放：20 的設計一圈只有 15 個取樣點，
-// 疊 8 圈會在同一角度上徑向黏成短橫槓。用 64 的設計換取樣密度，CSS 再縮到 50px 呈現
-const DESIGN_SIZE = 64
-// 實測波紋繞一圈約 2.9 秒
-const SPEED_MULTIPLIER = 0.6
-
-const canvasEl = ref<HTMLCanvasElement>()
-
-const { mode, speed, opts } = resolvePreset('breathing', DESIGN_SIZE)
-// mode 來自搬入的 orb-engine（ts-nocheck，型別未受檢），這裡收斂成 any 索引即可
-const frameFn = MODE_FRAMES[mode as keyof typeof MODE_FRAMES]
-const effectiveSpeed = speed * SPEED_MULTIPLIER
-
-let ctx: CanvasRenderingContext2D | null = null
-let bgRgb: RgbColor = { r: 0, g: 0, b: 0 }
-let accentBrightRgb: RgbColor = { r: 0, g: 0, b: 0 }
+const body = useTemplateRef<SVGLinearGradientElement>('body')
+const initialColors = BRAND_STOPS.map(x => brandColor(brandColorPosition(x, 0)))
 
 let rafId = 0
 let animating = false
+let lastDrawnAt = -Infinity
 let reducedMotionQuery: MediaQueryList | null = null
 
-function prefersReducedMotion(): boolean {
-  return reducedMotionQuery?.matches ?? false
-}
-
-function drawAt(t: number): void {
-  if (!ctx)
-    return
-
-  const frame = frameFn(DESIGN_SIZE, t, opts)
-  ctx.clearRect(0, 0, DESIGN_SIZE, DESIGN_SIZE)
-  for (const dot of frame.dots) {
-    const color = orbDotColor(dot.white, bgRgb, accentBrightRgb)
-    // orbDotColor 刻意不四捨五入（見 orb-color.test.ts），fillStyle 收到小數時會
-    // 靜默沿用前一個顏色而非報錯，四捨五入放在組字串這一步做
-    ctx.fillStyle = `rgba(${Math.round(color.r)}, ${Math.round(color.g)}, ${Math.round(color.b)}, ${dot.a ?? 1})`
-    ctx.beginPath()
-    ctx.arc(dot.x, dot.y, dot.r, 0, Math.PI * 2)
-    ctx.fill()
-  }
+function drawAt(seconds: number): void {
+  const stops = body.value?.querySelectorAll('stop') ?? []
+  stops.forEach((stop, i) => {
+    stop.style.stopColor = brandColor(brandColorPosition(BRAND_STOPS[i]!, seconds))
+  })
 }
 
 function tick(): void {
-  drawAt(performance.now() / 1000 * effectiveSpeed)
+  const now = performance.now()
+  if (now - lastDrawnAt >= FRAME_INTERVAL_MS) {
+    lastDrawnAt = now
+    drawAt(now / 1000)
+  }
   if (animating)
     rafId = requestAnimationFrame(tick)
 }
@@ -62,6 +33,7 @@ function startLoop(): void {
   if (animating)
     return
   animating = true
+  lastDrawnAt = -Infinity
   rafId = requestAnimationFrame(tick)
 }
 
@@ -72,12 +44,10 @@ function stopLoop(): void {
 
 /**
  * 讀 visibilityState 與 reduced-motion，決定跑不跑。
- * 不看 hasFocus：視窗看得見但沒焦點，正是使用者最常瞥向記號的時候
- * （人在終端機跑指令、specrun 擺旁邊），拿焦點當開關會讓記號剛好在那時凍住。
- * 要再省電就降重畫頻率，不是改用焦點。
+ * 不看 hasFocus：視窗看得見但沒焦點時記號照樣要動。
  */
 function syncRunState(): void {
-  if (prefersReducedMotion()) {
+  if (reducedMotionQuery?.matches) {
     stopLoop()
     drawAt(0)
     return
@@ -89,29 +59,9 @@ function syncRunState(): void {
 }
 
 onMounted(() => {
-  const canvas = canvasEl.value
-  if (!canvas)
-    return
-
-  const dpr = Math.min(2, window.devicePixelRatio || 1)
-  canvas.width = Math.round(DESIGN_SIZE * dpr)
-  canvas.height = Math.round(DESIGN_SIZE * dpr)
-  ctx = canvas.getContext('2d')
-  if (!ctx)
-    return
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-
-  const styles = getComputedStyle(document.documentElement)
-  bgRgb = parseHexColor(styles.getPropertyValue('--sr-bg'))
-  accentBrightRgb = parseHexColor(styles.getPropertyValue('--sr-accent-bright'))
-
-  // 無條件先畫一幀，再判斷要不要進迴圈：停止不等於空白
-  drawAt(0)
-
   document.addEventListener('visibilitychange', syncRunState)
   reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)')
   reducedMotionQuery.addEventListener('change', syncRunState)
-
   syncRunState()
 })
 
@@ -124,17 +74,43 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- 純呈現、對輔助技術隱藏：App 名稱已由旁邊的 wordmark 承擔 -->
-  <div aria-hidden="true" class="relative h-[50px] w-[50px] shrink-0">
-    <canvas ref="canvasEl" class="block h-[50px] w-[50px]" />
-    <!-- 中央的終端機提示符號：path data 抄自 @iconify-json/lucide 1.2.123 的 terminal 圖示，
-         套件升版不會跟著走；stroke-width 調到 2.42 是刻意的——
-         16px 圖框縮放後畫出來才是定案的 1.60px 筆畫 -->
-    <svg
-      class="absolute left-1/2 top-1/2 h-[16px] w-[16px] -translate-x-1/2 -translate-y-1/2 text-accent-bright"
-      viewBox="0 0 24 24"
-      fill="none"
-    >
-      <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.42" d="M12 19h8M4 17l6-6l-6-6" />
+  <div aria-hidden="true" class="h-[50px] w-[38px] flex shrink-0 items-center">
+    <svg class="block h-[38px] w-[38px]" viewBox="11 14 78 72">
+      <defs>
+        <linearGradient id="mark-body" ref="body" gradientUnits="userSpaceOnUse" x1="22" y1="79" x2="80" y2="21">
+          <stop v-for="(color, i) in initialColors" :key="i" :offset="BRAND_STOPS[i]" :style="{ stopColor: color }" />
+        </linearGradient>
+        <linearGradient id="mark-wing" gradientUnits="userSpaceOnUse" x1="49" y1="39" x2="16" y2="47">
+          <stop offset="0" style="stop-color: var(--sr-bright)" />
+          <stop offset="1" style="stop-color: var(--sr-brand-wing)" />
+        </linearGradient>
+        <linearGradient id="mark-belly-fade" gradientUnits="userSpaceOnUse" x1="60" y1="58" x2="36" y2="80">
+          <stop offset="0.4" stop-color="#fff" />
+          <stop offset="1" stop-color="#000" />
+        </linearGradient>
+        <linearGradient id="mark-wing-fade" gradientUnits="userSpaceOnUse" x1="49" y1="40" x2="16" y2="47">
+          <stop offset="0" stop-color="#fff" />
+          <stop offset="0.25" stop-color="#f4f4f4" />
+          <stop offset="1" stop-color="#8c8c8c" />
+        </linearGradient>
+        <path id="mark-body-shape" stroke-width="4" stroke-linejoin="round" d="M73.76 20H48.96A15.2 15.2 0 0 0 35.3 41.86C39.46 50.4 40.5 59.5 30 70L20 80H52.72A24.8 24.8 0 0 0 70.26 37.66C66.01 33.42 66.58 27.18 71.68 22.08Z" />
+        <mask id="mark-belly-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+          <use href="#mark-body-shape" fill="url(#mark-belly-fade)" stroke="url(#mark-belly-fade)" />
+        </mask>
+        <!-- WebKit 把半透明遮罩分別套在同一個 path 的 fill 與 stroke 上，重疊處會疊加變亮 -->
+        <mask id="mark-wing-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+          <path fill="url(#mark-wing-fade)" stroke="url(#mark-wing-fade)" stroke-width="4" stroke-linejoin="round" d="M49 39h-25l-8 8h25Z" />
+        </mask>
+      </defs>
+      <g transform="translate(51 50) skewX(-9) scale(.94) translate(-50 -50)">
+        <use href="#mark-body-shape" fill="url(#mark-body)" stroke="url(#mark-body)" />
+        <g mask="url(#mark-belly-mask)">
+          <path style="fill: var(--sr-bright)" d="M72.18 25.98C58.18 29.38 49.82 38.28 50.24 50.2C51.04 64.56 45 75.5 28 82.5V90H90V25.98Z" />
+        </g>
+        <g mask="url(#mark-wing-mask)">
+          <rect width="100" height="100" fill="url(#mark-wing)" />
+        </g>
+      </g>
     </svg>
   </div>
 </template>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><title>側欄企鵝的動態</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:36px;background:#060607;color:#c4c4cb;font:15px/1.6 -apple-system,"PingFang TC",sans-serif}.big{width:320px}.small{width:38px;height:38px}.row{display:flex;align-items:center;gap:8px;color:#f4f4f6;font:600 20px Lora,Georgia,serif}</style>
+<svg class="big" xmlns="http://www.w3.org/2000/svg" viewBox="11 14 78 72">
+  <defs>
+    <linearGradient id="mark-body" gradientUnits="userSpaceOnUse" x1="22" y1="79" x2="80" y2="21">
+      <stop offset="0" stop-color="#2374f5"/>
+      <stop offset="0.5" stop-color="#8f9df0"/>
+      <stop offset="1" stop-color="#ffa673"/>
+    </linearGradient>
+    <linearGradient id="mark-wing" gradientUnits="userSpaceOnUse" x1="49" y1="39" x2="16" y2="47">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#a9c8f2"/>
+    </linearGradient>
+    <linearGradient id="mark-belly-fade" gradientUnits="userSpaceOnUse" x1="60" y1="58" x2="36" y2="80">
+      <stop offset="0.4" stop-color="#fff"/>
+      <stop offset="1" stop-color="#000"/>
+    </linearGradient>
+    <linearGradient id="mark-wing-fade" gradientUnits="userSpaceOnUse" x1="49" y1="40" x2="16" y2="47">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="0.25" stop-color="#f4f4f4"/>
+      <stop offset="1" stop-color="#8c8c8c"/>
+    </linearGradient>
+    <path id="mark-body-shape" stroke-width="4" stroke-linejoin="round" d="M73.76 20H48.96A15.2 15.2 0 0 0 35.3 41.86C39.46 50.4 40.5 59.5 30 70L20 80H52.72A24.8 24.8 0 0 0 70.26 37.66C66.01 33.42 66.58 27.18 71.68 22.08Z"/>
+    <mask id="mark-belly-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <use href="#mark-body-shape" fill="url(#mark-belly-fade)" stroke="url(#mark-belly-fade)"/>
+    </mask>
+    <mask id="mark-wing-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="url(#mark-wing-fade)"/>
+    </mask>
+  </defs>
+  <g transform="translate(51 50) skewX(-9) scale(.94) translate(-50 -50)">
+    <use href="#mark-body-shape" fill="url(#mark-body)" stroke="url(#mark-body)"/>
+    <g mask="url(#mark-belly-mask)">
+      <path fill="#fff" d="M72.18 25.98C58.18 29.38 49.82 38.28 50.24 50.2C51.04 64.56 45 75.5 28 82.5V90H90V25.98Z"/>
+    </g>
+    <g mask="url(#mark-wing-mask)">
+      <path fill="url(#mark-wing)" stroke="url(#mark-wing)" stroke-width="4" stroke-linejoin="round" d="M49 39h-25l-8 8h25Z"/>
+    </g>
+  </g>
+</svg>
+<div class="row"><svg class="small" xmlns="http://www.w3.org/2000/svg" viewBox="11 14 78 72">
+  <defs>
+    <linearGradient id="small-body" gradientUnits="userSpaceOnUse" x1="22" y1="79" x2="80" y2="21">
+      <stop offset="0" stop-color="#2374f5"/>
+      <stop offset="0.5" stop-color="#8f9df0"/>
+      <stop offset="1" stop-color="#ffa673"/>
+    </linearGradient>
+    <linearGradient id="small-wing" gradientUnits="userSpaceOnUse" x1="49" y1="39" x2="16" y2="47">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#a9c8f2"/>
+    </linearGradient>
+    <linearGradient id="small-belly-fade" gradientUnits="userSpaceOnUse" x1="60" y1="58" x2="36" y2="80">
+      <stop offset="0.4" stop-color="#fff"/>
+      <stop offset="1" stop-color="#000"/>
+    </linearGradient>
+    <linearGradient id="small-wing-fade" gradientUnits="userSpaceOnUse" x1="49" y1="40" x2="16" y2="47">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="0.25" stop-color="#f4f4f4"/>
+      <stop offset="1" stop-color="#8c8c8c"/>
+    </linearGradient>
+    <path id="small-body-shape" stroke-width="4" stroke-linejoin="round" d="M73.76 20H48.96A15.2 15.2 0 0 0 35.3 41.86C39.46 50.4 40.5 59.5 30 70L20 80H52.72A24.8 24.8 0 0 0 70.26 37.66C66.01 33.42 66.58 27.18 71.68 22.08Z"/>
+    <mask id="small-belly-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <use href="#small-body-shape" fill="url(#small-belly-fade)" stroke="url(#small-belly-fade)"/>
+    </mask>
+    <mask id="small-wing-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="url(#small-wing-fade)"/>
+    </mask>
+  </defs>
+  <g transform="translate(51 50) skewX(-9) scale(.94) translate(-50 -50)">
+    <use href="#small-body-shape" fill="url(#small-body)" stroke="url(#small-body)"/>
+    <g mask="url(#small-belly-mask)">
+      <path fill="#fff" d="M72.18 25.98C58.18 29.38 49.82 38.28 50.24 50.2C51.04 64.56 45 75.5 28 82.5V90H90V25.98Z"/>
+    </g>
+    <g mask="url(#small-wing-mask)">
+      <path fill="url(#small-wing)" stroke="url(#small-wing)" stroke-width="4" stroke-linejoin="round" d="M49 39h-25l-8 8h25Z"/>
+    </g>
+  </g>
+</svg>
+Specrun</div><div>10 秒一輪，幅度 0.23。下面是實際大小。</div>
+<script>
+const COLORS = [[35, 116, 245], [143, 157, 240], [255, 166, 115]]
+const STOPS = 13, PERIOD = 10, AMPLITUDE = 0.23
+const colorAt = (u) => {
+  const v = Math.min(1, Math.max(0, u)) * 2, i = Math.min(1, Math.floor(v)), f = v - i
+  return `rgb(${COLORS[i].map((c, n) => Math.round(c + (COLORS[i + 1][n] - c) * f)).join()})`
+}
+const groups = ['mark-body', 'small-body'].map((id) => {
+  const gradient = document.getElementById(id)
+  gradient.replaceChildren()
+  return Array.from({ length: STOPS }, (_, i) => {
+    const stop = document.createElementNS('http://www.w3.org/2000/svg', 'stop')
+    stop.setAttribute('offset', i / (STOPS - 1))
+    return gradient.appendChild(stop)
+  })
+})
+const draw = (seconds) => {
+  const w = seconds / PERIOD * 2 * Math.PI
+  for (const stops of groups) stops.forEach((stop, i) => {
+    const x = i / (STOPS - 1)
+    stop.setAttribute('stop-color', colorAt(x + AMPLITUDE * (Math.sin(Math.PI * x) * Math.sin(w) + 0.3 * Math.sin(2 * Math.PI * x) * Math.sin(2 * w))))
+  })
+}
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const loop = (ms) => { draw(reduced.matches ? 0 : ms / 1000); requestAnimationFrame(loop) }
+requestAnimationFrame(loop)
+</script></html>

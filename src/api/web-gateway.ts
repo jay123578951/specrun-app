@@ -541,7 +541,7 @@ export const webGateway: OpenSpecGateway = {
       return result
     }
     catch (error) {
-      return { kind: 'failed', reason: `Could not reach the specrun server: ${describe(error)}` }
+      return { kind: 'failed', reason: `Could not reach the Specrun server: ${describe(error)}` }
     }
   },
 
@@ -643,7 +643,7 @@ async function gitRequest(action: 'merge' | 'push', body: object): Promise<GitAc
     return result
   }
   catch (error) {
-    return { ok: false, failure: { action, reason: 'Could not reach the specrun server.', output: describe(error) } }
+    return { ok: false, failure: { action, reason: 'Could not reach the Specrun server.', output: describe(error) } }
   }
 }
 

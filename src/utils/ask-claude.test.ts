@@ -6,7 +6,7 @@ const detail = '"openspec list --json" did not finish within 15000ms.'
 describe('askClaudeText', () => {
   it('有專案時含路徑、提示文字與完整原因', () => {
     expect(askClaudeText({ message: 'Refresh failed.', detail, projectPath: '/Users/me/code/ds' })).toBe(
-      `In the project at /Users/me/code/ds, specrun showed this error:
+      `In the project at /Users/me/code/ds, Specrun showed this error:
 
 Refresh failed.
 
@@ -19,7 +19,7 @@ Explain the cause and suggest a fix. Wait for my confirmation before changing an
 
   it('沒有專案時沒有路徑那一句', () => {
     expect(askClaudeText({ message: 'Refresh failed.', detail })).toBe(
-      `specrun showed this error:
+      `Specrun showed this error:
 
 Refresh failed.
 
@@ -50,7 +50,7 @@ describe('git 的三種請求文字', () => {
     const failure = { action: 'push' as const, reason: 'The remote has new commits.', output: 'line 1\nline 2' }
 
     expect(askGitFailureText({ projectPath, branch: 'dev', failure })).toBe(
-      `In the project at /Users/me/code/ds, specrun could not push the branch dev.
+      `In the project at /Users/me/code/ds, Specrun could not push the branch dev.
 
 The remote has new commits.
 
@@ -72,7 +72,7 @@ Explain the cause and suggest a fix. Wait for my confirmation before changing an
     const failure = { action: 'update-files' as const, reason: 'r', output: 'ro/new' }
     const text = askGitFailureText({ projectPath, branch: 'feat/x', failure })
 
-    expect(text.split('\n')[0]).toBe(`In the project at ${projectPath}, specrun merged the branch feat/x, but some files differ from the merged branch.`)
+    expect(text.split('\n')[0]).toBe(`In the project at ${projectPath}, Specrun merged the branch feat/x, but some files differ from the merged branch.`)
     expect(text).toContain('ro/new')
     expect(text).toContain('Wait for my confirmation')
   })

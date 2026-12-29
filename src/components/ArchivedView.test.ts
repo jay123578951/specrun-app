@@ -47,6 +47,7 @@ describe('archivedView CLI 錯誤呈現', () => {
     const { wrapper, open } = await mountWith(fail('cli-unavailable'))
 
     expect(wrapper.text()).toContain('openspec CLI not available')
+    expect(wrapper.text()).toContain('Specrun could not run the openspec command.')
     expect(wrapper.text()).not.toContain('too old')
     expect(buttonTexts(wrapper)).toContain('Open settings')
     expect(buttonTexts(wrapper)).not.toContain('Try again')
@@ -60,6 +61,7 @@ describe('archivedView CLI 錯誤呈現', () => {
 
     expect(wrapper.text()).toContain('1.14')
     expect(wrapper.text()).toContain('openspec CLI is too old')
+    expect(wrapper.text()).toContain('point Specrun at a newer executable in settings.')
     expect(wrapper.find('span[aria-hidden="true"].text-error').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('not available')
     expect(buttonTexts(wrapper)).toContain('Open settings')
@@ -68,6 +70,12 @@ describe('archivedView CLI 錯誤呈現', () => {
 
     await wrapper.findAll('button').find(b => b.text() === 'Open settings')!.trigger('click')
     expect(open).toHaveBeenCalledExactlyOnceWith('updates')
+  })
+
+  it('不是 openspec 專案：說明以 Specrun 開頭', async () => {
+    const { wrapper } = await mountWith({ ok: false, targetPath: '/p', error: { kind: 'not-openspec-project', message: 'x' } } as ArchivedListResult)
+
+    expect(wrapper.text()).toContain('Specrun found no openspec/ directory at this path.')
   })
 
   it('呼叫或解析失敗仍是可重試的一般錯誤：有 Try again，沒有 Open settings', async () => {

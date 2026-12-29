@@ -20,6 +20,7 @@ import {
   repoFromEndpoint,
 } from './release.ts'
 
+const { productName } = JSON.parse(readFileSync(join(import.meta.dirname, '../src-tauri/tauri.conf.json'), 'utf8')) as { productName: string }
 const REPO = 'someone/some-app'
 const ENDPOINT = `https://github.com/${REPO}/releases/latest/download/latest.json`
 const PASSWORD = 'fake-password-for-test'
@@ -134,13 +135,13 @@ describe('findProblems', () => {
 
 describe('buildLatestJson', () => {
   it('下載網址指向該版本，不用 latest', () => {
-    expect(buildLatestJson({ version: '0.8.0', notes: '說明', signature: 'SIG', repo: REPO, archiveName: 'specrun.app.tar.gz' })).toEqual({
+    expect(buildLatestJson({ version: '0.8.0', notes: '說明', signature: 'SIG', repo: REPO, archiveName: 'Specrun.app.tar.gz' })).toEqual({
       version: '0.8.0',
       notes: '說明',
       platforms: {
         'darwin-aarch64': {
           signature: 'SIG',
-          url: 'https://github.com/someone/some-app/releases/download/v0.8.0/specrun.app.tar.gz',
+          url: 'https://github.com/someone/some-app/releases/download/v0.8.0/Specrun.app.tar.gz',
         },
       },
     })
@@ -219,16 +220,17 @@ console.log(${JSON.stringify(PASSWORD)})
 
 const FAKE_TAURI = `${FAKE_COMMON}
 const step = args[0] === 'bundle' ? args[2] : args[0]
+const productName = ${JSON.stringify(productName)}
 if (state.fail === step) fail('tauri 壞了，密碼是 ' + process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
 const bundle = path.join(process.cwd(), 'src-tauri/target/release/bundle')
 if (step === 'dmg' && state.fail !== 'no-output') {
   fs.mkdirSync(path.join(bundle, 'dmg'), { recursive: true })
-  fs.writeFileSync(path.join(bundle, 'dmg/specrun_0.8.0_aarch64.dmg'), 'dmg 內容')
+  fs.writeFileSync(path.join(bundle, 'dmg', productName + '_0.8.0_aarch64.dmg'), 'dmg 內容')
 }
 if (step === 'app' && state.fail !== 'no-output') {
   fs.mkdirSync(path.join(bundle, 'macos'), { recursive: true })
-  fs.writeFileSync(path.join(bundle, 'macos/specrun.app.tar.gz'), state.archive)
-  if (state.fail !== 'no-sig') fs.writeFileSync(path.join(bundle, 'macos/specrun.app.tar.gz.sig'), state.signature)
+  fs.writeFileSync(path.join(bundle, 'macos', productName + '.app.tar.gz'), state.archive)
+  if (state.fail !== 'no-sig') fs.writeFileSync(path.join(bundle, 'macos', productName + '.app.tar.gz.sig'), state.signature)
   if (state.fail === 'dirty') fs.writeFileSync('src-tauri/tauri.conf.json', '{}')
   console.log('密碼是 ' + process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
 }
@@ -365,9 +367,12 @@ describe('整條流程', { timeout: 30_000 }, () => {
     expect(ghWrites[0].args).toContain('--draft')
     expect(ghWrites[1].args.join(' ')).toContain('-f make_latest=true')
     expect(state.releases).toHaveLength(1)
-    expect(state.releases[0]).toMatchObject({ draft: false, name: 'v0.8.0', target: git('rev-parse', 'HEAD'), body: readFileSync(notesPath, 'utf8') })
-    expect(state.releases[0].assets.map(a => a.name)).toEqual(['specrun_0.8.0_aarch64.dmg', 'specrun.app.tar.gz', 'latest.json'])
+    expect(state.releases[0]).toMatchObject({ draft: false, name: 'Specrun v0.8.0', target: git('rev-parse', 'HEAD'), body: readFileSync(notesPath, 'utf8') })
+    expect(state.releases[0].assets.map(a => a.name)).toEqual(['Specrun_0.8.0_aarch64.dmg', 'Specrun.app.tar.gz', 'latest.json'])
     expect(JSON.parse(readFileSync(bundlePath('latest.json'), 'utf8')).platforms['darwin-aarch64'].signature).toBe(state.signature)
+    // macOS 的磁碟不分大小寫，只有列出目錄才看得出實際檔名的大小寫
+    expect(readdirSync(bundlePath('dmg'))).toEqual(['Specrun_0.8.0_aarch64.dmg'])
+    expect(readdirSync(bundlePath('macos')).sort()).toEqual(['Specrun.app.tar.gz', 'Specrun.app.tar.gz.sig'])
   })
 
   it('密碼只交給簽名那一步，不出現在輸出、參數與檔案裡', () => {
@@ -436,7 +441,7 @@ describe('整條流程', { timeout: 30_000 }, () => {
     expect(code).toBe(0)
     expect(output).toContain('只打包，沒有上傳')
     expect(state.calls.filter(c => c.command === 'gh')).toEqual([])
-    for (const path of ['dmg/specrun_0.8.0_aarch64.dmg', 'macos/specrun.app.tar.gz', 'macos/specrun.app.tar.gz.sig', 'latest.json'])
+    for (const path of ['dmg/Specrun_0.8.0_aarch64.dmg', 'macos/Specrun.app.tar.gz', 'macos/Specrun.app.tar.gz.sig', 'latest.json'])
       expect(existsSync(bundlePath(path))).toBe(true)
   })
 
@@ -477,7 +482,7 @@ describe('整條流程', { timeout: 30_000 }, () => {
       platforms: {
         'darwin-aarch64': {
           signature: state.signature,
-          url: `https://github.com/${REPO}/releases/download/v0.8.0/specrun.app.tar.gz`,
+          url: `https://github.com/${REPO}/releases/download/v0.8.0/Specrun.app.tar.gz`,
         },
       },
     })
@@ -509,7 +514,7 @@ describe('整條流程', { timeout: 30_000 }, () => {
     setState({ fail: 'no-sig' })
     const { code, output, ghWrites } = runRelease(notesPath)
     expect(code).toBe(1)
-    expect(output).toContain('specrun.app.tar.gz.sig')
+    expect(output).toContain('Specrun.app.tar.gz.sig')
     expect(ghWrites).toEqual([])
   })
 
@@ -547,7 +552,7 @@ describe('整條流程', { timeout: 30_000 }, () => {
 
   it.each([
     ['上傳到一半斷線', 'upload', '使用者查到的仍是前一版'],
-    ['上傳回報成功但檔案不齊', 'silent-upload', '缺少 specrun.app.tar.gz、缺少 latest.json'],
+    ['上傳回報成功但檔案不齊', 'silent-upload', '缺少 Specrun.app.tar.gz、缺少 latest.json'],
     ['公開那一步斷線', 'publish', '直接重跑'],
   ])('%s：只留下草稿，重跑會刪掉它並完成發佈', (_, fail, message) => {
     setState({ fail })

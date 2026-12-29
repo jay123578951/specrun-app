@@ -95,7 +95,7 @@ function secondLine(item: RoadmapSummary): string | null {
       v-else-if="notOpenSpecProject"
       icon="i-lucide-folder-x"
       title="Not an OpenSpec project"
-      body="specrun found no openspec/ directory at this path. The folder may have moved — switch to another project, or remove this one from the list."
+      body="Specrun found no openspec/ directory at this path. The folder may have moved — switch to another project, or remove this one from the list."
       :detail="roadmap.targetPath"
     />
 

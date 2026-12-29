@@ -753,10 +753,10 @@ describe('settings 的分頁', () => {
     expect(dialog().querySelector('[data-testid="cli-status"]')).not.toBeNull()
     expect(dialog().querySelector('[data-testid="update-check"]')).toBeNull()
     expect(dialog().querySelector('[data-testid="workflow-files"]')).toBeNull()
-    expect(dialog().textContent).not.toContain('specrun')
+    expect(dialog().textContent).not.toContain('Specrun')
   })
 
-  it('updates 由上到下是 specrun、openspec、流程檔', async () => {
+  it('updates 由上到下是 Specrun、openspec、流程檔', async () => {
     const { store } = openModal({ ...READY, appVersion: '0.7.1' })
     store.settings = { mode: 'auto', bin: 'openspec', version: '1.14.1', message: null }
     store.updateCheck = { status: 'current' }
@@ -764,7 +764,7 @@ describe('settings 的分頁', () => {
 
     const sections = [...dialog().querySelectorAll('section')]
     expect(sections).toHaveLength(3)
-    expect(sections[0]!.textContent).toContain('specrun')
+    expect(sections[0]!.textContent).toContain('Specrun')
     expect(sections[1]!.querySelector('[data-testid="update-check"]')).not.toBeNull()
     expect(sections[2]!.getAttribute('data-testid')).toBe('workflow-files')
   })
@@ -965,7 +965,7 @@ describe('settings 的分頁', () => {
   })
 })
 
-describe('settings 的 specrun 區塊', () => {
+describe('settings 的 Specrun 區塊', () => {
   afterEach(() => {
     for (const wrapper of mounted.splice(0))
       wrapper.unmount()
@@ -993,7 +993,7 @@ describe('settings 的 specrun 區塊', () => {
   it('在最上方列出版本；診斷區不再列', async () => {
     await opened({ kind: 'current' })
     expect(document.querySelector('[role="dialog"] section')).toBe(section())
-    expect(text()).toBe('specrun 0.7.1 Up to date')
+    expect(text()).toBe('Specrun 0.7.1 Up to date')
     await toConnection()
     expect(document.querySelector('dl')!.textContent).not.toMatch(/App version|0\.7\.1/)
   })
@@ -1029,10 +1029,10 @@ describe('settings 的 specrun 區塊', () => {
     const store = await opened({ kind: 'unchecked' })
     store.checking = true
     await nextTick()
-    expect(text()).toBe('specrun 0.7.1')
+    expect(text()).toBe('Specrun 0.7.1')
     store.state = { kind: 'unsupported' }
     await nextTick()
-    expect(text()).toBe('specrun 0.7.1')
+    expect(text()).toBe('Specrun 0.7.1')
     expect(buttons()).toEqual([])
   })
 
@@ -1049,7 +1049,7 @@ describe('settings 的 specrun 區塊', () => {
   it('等待重新開啟：版本仍是舊版，Restart 呼叫 store', async () => {
     const store = await opened({ kind: 'ready', version: '0.8.0' })
     const restart = vi.spyOn(store, 'restart').mockResolvedValue()
-    expect(text()).toContain('specrun 0.7.1')
+    expect(text()).toContain('Specrun 0.7.1')
     expect(text()).toContain('0.8.0 is ready. Restart to finish.')
     press('Restart')
     expect(restart).toHaveBeenCalledOnce()
@@ -1233,7 +1233,7 @@ describe('settings 的 Updates 分頁內容', () => {
     vi.useRealTimers()
   })
 
-  it('從打開起的第一眼：specrun、openspec、流程檔標題、目前專案、其他專案依序出現，沒有 Connection 的內容', async () => {
+  it('從打開起的第一眼：Specrun、openspec、流程檔標題、目前專案、其他專案依序出現，沒有 Connection 的內容', async () => {
     const entries: WorkflowFilesEntry[] = [
       { path: '/w/ds', version: '2.2.0', status: 'current' },
       ...['a', 'b', 'c'].map(name => ({ path: `/w/${name}`, version: '1.13.1', status: 'behind' as const })),
@@ -1255,7 +1255,7 @@ describe('settings 的 Updates 分頁內容', () => {
     answer({ status: 'available', latest: '2.4.2', command: COMMAND })
     await flushPromises()
     const text = squash(panel())
-    const positions = ['specrun 0.8.0', 'openspec 2.2.0', '2.4.2 available', 'Project workflow files', 'ds', 'Other projects (7) · 3 behind']
+    const positions = ['Specrun 0.8.0', 'openspec 2.2.0', '2.4.2 available', 'Project workflow files', 'ds', 'Other projects (7) · 3 behind']
       .map((line, index) => text.indexOf(line, index === 4 ? text.indexOf('Project workflow files') + 1 : 0))
     expect(positions.every(position => position >= 0)).toBe(true)
     expect(positions).toEqual([...positions].sort((a, b) => a - b))
@@ -1264,15 +1264,15 @@ describe('settings 的 Updates 分頁內容', () => {
   })
 
   it.each([
-    ['檢查中', { kind: 'current' }, true, 'specrun 0.7.1 Checking for updates…'],
-    ['最新', { kind: 'current' }, false, 'specrun 0.7.1 Up to date'],
-    ['有新版', { kind: 'available', version: '0.8.0' }, false, 'specrun 0.7.1 0.8.0 available What\'s new Update'],
-    ['下載中', { kind: 'downloading', version: '0.8.0', downloadedBytes: 1_000_000, totalBytes: 4_000_000 }, false, 'specrun 0.7.1 Downloading 0.8.0… 25% · 1.0 MB'],
-    ['等待重新開啟', { kind: 'ready', version: '0.8.0' }, false, 'specrun 0.7.1 0.8.0 is ready. Restart to finish. Restart'],
-    ['失敗', { kind: 'failed', version: '0.8.0', message: 'boom' }, false, 'specrun 0.7.1 Update failed boom You\'re still on 0.7.1. Retry Download manually'],
-    ['無法檢查', { kind: 'unavailable' }, false, 'specrun 0.7.1 Can\'t check for updates right now.'],
-    ['瀏覽器形態', { kind: 'unsupported' }, false, 'specrun 0.7.1'],
-  ] as const)('specrun 一行（%s）：名稱、版本、狀態與按鈕在同一個區塊，依序出現', async (_, state, checking, expected) => {
+    ['檢查中', { kind: 'current' }, true, 'Specrun 0.7.1 Checking for updates…'],
+    ['最新', { kind: 'current' }, false, 'Specrun 0.7.1 Up to date'],
+    ['有新版', { kind: 'available', version: '0.8.0' }, false, 'Specrun 0.7.1 0.8.0 available What\'s new Update'],
+    ['下載中', { kind: 'downloading', version: '0.8.0', downloadedBytes: 1_000_000, totalBytes: 4_000_000 }, false, 'Specrun 0.7.1 Downloading 0.8.0… 25% · 1.0 MB'],
+    ['等待重新開啟', { kind: 'ready', version: '0.8.0' }, false, 'Specrun 0.7.1 0.8.0 is ready. Restart to finish. Restart'],
+    ['失敗', { kind: 'failed', version: '0.8.0', message: 'boom' }, false, 'Specrun 0.7.1 Update failed boom You\'re still on 0.7.1. Retry Download manually'],
+    ['無法檢查', { kind: 'unavailable' }, false, 'Specrun 0.7.1 Can\'t check for updates right now.'],
+    ['瀏覽器形態', { kind: 'unsupported' }, false, 'Specrun 0.7.1'],
+  ] as const)('區塊裡的 Specrun 一行（%s）：名稱、版本、狀態與按鈕在同一個區塊，依序出現', async (_, state, checking, expected) => {
     openModal({ ...READY, appVersion: '0.7.1' })
     const appUpdate = useAppUpdateStore()
     appUpdate.state = { ...state }
@@ -1284,11 +1284,11 @@ describe('settings 的 Updates 分頁內容', () => {
     expect(words).toBe(expected)
   })
 
-  it('specrun 版本還沒取得：以 — 代替版本號', async () => {
+  it('區塊裡的 Specrun 版本還沒取得：以 — 代替版本號', async () => {
     openModal(null)
     useAppUpdateStore().state = { kind: 'current' }
     await nextTick()
-    expect(squash(find('[data-testid="app-update"]'))).toBe('specrun — Up to date')
+    expect(squash(find('[data-testid="app-update"]'))).toBe('Specrun — Up to date')
   })
 
   it('跑不動的完整原因只在 Connection：按 Fix connection 才看得到原因與路徑設定', async () => {
@@ -1438,6 +1438,13 @@ describe('settings 的 AI tools 分頁', () => {
     tabButton().click()
     await flushPromises()
   }
+
+  it('說明文字提到自己時寫 Specrun', async () => {
+    await openSettings()
+    await goToAiTools()
+    const intro = dialog().querySelector('[data-testid="ai-tools"] p')!.textContent!.replace(/\s+/g, ' ').trim()
+    expect(intro).toBe('Specrun uses the AI tool you pick here, with your own account. You log in on the tool\'s own page, so Specrun never sees your password or API key.')
+  })
 
   it('打開 Settings 仍停在 Updates，分頁依序三個；換到 AI tools 才檢查', async () => {
     const store = await openSettings()
