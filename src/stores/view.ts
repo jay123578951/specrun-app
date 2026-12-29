@@ -10,7 +10,9 @@ import { useProjectsStore } from './projects'
  * 主區目前顯示的頁。Settings 永遠不在這個聯集裡——它是疊在任何頁之上的覆蓋層，
  * 開關不改變當前頁，因此沒有「切到 Settings」這回事。
  */
-export type AppView = 'changes' | 'specs' | 'archived' | 'roadmap'
+export type AppView = 'changes' | 'specs' | 'archived' | 'roadmap' | 'ask'
+
+export type ProjectPage = Exclude<AppView, 'ask'>
 
 /**
  * Roadmap 引用連結跳轉的目標只會是這三頁（design D5）：view 是目標頁、id 是該頁

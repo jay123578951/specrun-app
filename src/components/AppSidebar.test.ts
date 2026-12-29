@@ -4,6 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
+import { useAskStore } from '../stores/ask'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
 import { useProjectsStore } from '../stores/projects'
@@ -12,10 +13,12 @@ import { useSpecsStore } from '../stores/specs'
 import { useViewStore } from '../stores/view'
 import { classesIn, generate, resolve } from '../styles/uno-styles'
 import AppSidebar from './AppSidebar.vue'
+import { askRecord } from './ask-fixture'
 
 const gateway = vi.hoisted(() => ({
   getGitState: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
   checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
+  listAskRecords: vi.fn(async () => ({ ok: true, records: [] })),
   listChanges: vi.fn(),
   listParked: vi.fn(),
   listProjects: vi.fn(),
@@ -139,6 +142,54 @@ describe('側欄：四頁列在目前專案底下', () => {
     vi.spyOn(useSettingsStore(), 'open').mockResolvedValue()
     await buttons[1]!.trigger('click')
     expect(useSettingsStore().open).toHaveBeenCalledExactlyOnceWith()
+  })
+})
+
+describe('側欄：Ask', () => {
+  it('在 Projects 上方、不跟著清單捲動、沒有數量；點了換到 Ask，四頁都不是灰底，目前專案不變', async () => {
+    const { wrapper, pages } = await sidebar(project('demo', true))
+    const button = wrapper.get('[data-test="ask"]')
+    expect(words(button.text())).toBe('Ask')
+    expect(button.element.closest('nav')).toBeNull()
+    expect(button.element.compareDocumentPosition(wrapper.get('nav').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await pages()[1]!.trigger('click')
+    await button.trigger('click')
+    expect(useViewStore().currentView).toBe('ask')
+    expect(button.attributes('aria-current')).toBe('page')
+    expect(pages().every(page => page.attributes('aria-current') === undefined)).toBe(true)
+    expect(useProjectsStore().currentPath).toBe('/demo')
+  })
+
+  it('從 Ask 點目前專案或 Changes，回到 Changes 接著看離開前的那一筆', async () => {
+    const { wrapper, item, pages } = await sidebar(project('demo', true))
+    void useDetailStore().show('b')
+    for (const back of [() => item('demo').get('button'), () => pages()[0]!]) {
+      await wrapper.get('[data-test="ask"]').trigger('click')
+      await back().trigger('click')
+      expect(useViewStore().currentView).toBe('changes')
+      expect(useDetailStore().changeName).toBe('b')
+    }
+  })
+
+  it('沒有專案時不列出', async () => {
+    const { wrapper } = await sidebar()
+    expect(wrapper.find('[data-test="ask"]').exists()).toBe(false)
+  })
+
+  it('還有題目在查就顯示進行中；都查完而有還沒看過的才是圓點；兩種都讀得出來', async () => {
+    const { wrapper } = await sidebar(project('demo', true))
+    const ask = useAskStore()
+    const label = () => words(wrapper.get('[data-test="ask"]').text())
+    ask.records = [askRecord('a', 'done'), askRecord('b', 'running')]
+    ask.unseen.add('a')
+    await flushPromises()
+    expect(label()).toBe('AskLooking things up')
+    ask.records = [askRecord('a', 'done'), askRecord('b', 'done')]
+    await flushPromises()
+    expect(label()).toBe('AskNew result')
+    ask.unseen.clear()
+    await flushPromises()
+    expect(label()).toBe('Ask')
   })
 })
 

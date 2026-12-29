@@ -87,6 +87,11 @@ describe('tokens.css 色票', () => {
     expect(token(name)).toEqual(parseHexColor(hex))
   })
 
+  it('ask 頁的問題、輸入框與它的提示文字不低於 4.5:1', () => {
+    expectReadable('text', ['question', 'composer'])
+    expectReadable('placeholder', ['composer'])
+  })
+
   it('error 在 bg、panel、surface 上不低於 4.5:1', () => {
     expectReadable('error', ['bg', 'panel', 'surface'])
   })

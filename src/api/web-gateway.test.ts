@@ -1,3 +1,4 @@
+import type { AskRecord } from './ask/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { webGateway } from './web-gateway'
 
@@ -574,5 +575,98 @@ describe('webGateway 的 AI 工具：請求與回應', () => {
     expect(await webGateway.selectAiTool('claude')).toMatchObject({ ok: false })
     expect(await webGateway.loginAiTool('claude')).toMatchObject({ kind: 'failed' })
     await expect(webGateway.cancelAiToolLogin()).resolves.toBeUndefined()
+  })
+})
+
+describe('webGateway 的問過的問題：請求與回應', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const respond = (body: string, status = 200) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(body, { status }))
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  const id = '11111111-1111-4111-8111-111111111111'
+  const record: AskRecord = { version: 1, id, turns: [{ question: '標章？', scope: 'auto', tool: 'claude', askedAt: 1, steps: [], status: 'stopped', seconds: 3 }] }
+
+  it('列出用 GET；保存以 JSON 送出整筆；刪除用 DELETE，代號不會變成別的路徑', async () => {
+    let fetchMock = respond(JSON.stringify({ ok: true, records: [record] }))
+    expect(await webGateway.listAskRecords()).toEqual({ ok: true, records: [record] })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/ask/records')
+
+    fetchMock = respond('{"ok":true}')
+    expect(await webGateway.saveAskRecord(record)).toEqual({ ok: true })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/ask/records', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(record) })
+
+    fetchMock = respond('{"ok":true}')
+    expect(await webGateway.deleteAskRecord(id)).toEqual({ ok: true })
+    expect(await webGateway.deleteAskRecord('../config')).toEqual({ ok: true })
+    expect(fetchMock.mock.calls).toEqual([
+      [`/api/ask/records/${id}`, { method: 'DELETE' }],
+      ['/api/ask/records/..%2Fconfig', { method: 'DELETE' }],
+    ])
+  })
+
+  it('伺服器回失敗時原樣交出它給的原因，狀態碼 400 也一樣', async () => {
+    respond('{"ok":false,"message":"EACCES"}', 400)
+    expect(await webGateway.listAskRecords()).toEqual({ ok: false, message: 'EACCES' })
+    expect(await webGateway.saveAskRecord(record)).toEqual({ ok: false, message: 'EACCES' })
+    expect(await webGateway.deleteAskRecord(id)).toEqual({ ok: false, message: 'EACCES' })
+  })
+
+  it.each([
+    ['回應形狀不對', () => respond('{"statusMessage":"Server Error"}', 500), 'Unexpected response: 500'],
+    ['回應不是 JSON', () => respond('<html>', 502), 'JSON'],
+    ['連不到伺服器', () => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed'))), 'fetch failed'],
+  ])('%s：三個方法都回失敗與原因', async (_, stub, reason) => {
+    stub()
+    const results = [
+      [await webGateway.listAskRecords(), 'Could not read the saved questions: '],
+      [await webGateway.saveAskRecord(record), 'Could not save this question: '],
+      [await webGateway.deleteAskRecord(id), 'Could not delete this question: '],
+    ] as const
+    for (const [result, prefix] of results) {
+      expect(result).toEqual({ ok: false, message: expect.stringContaining(reason) })
+      expect(result).toEqual({ ok: false, message: expect.stringMatching(new RegExp(`^${prefix}`)) })
+    }
+  })
+})
+
+describe('webGateway：提問', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const request = { id: '11111111-1111-4111-8111-111111111111', tool: 'claude', question: '標章？', scope: 'auto' } as const
+  const step = { kind: 'search', project: 'ds', label: '標章' }
+  const result = { kind: 'cancelled' }
+
+  function respond(chunks: Uint8Array[], init?: ResponseInit) {
+    const stream = new ReadableStream({
+      start(controller) {
+        chunks.forEach(chunk => controller.enqueue(chunk))
+        controller.close()
+      },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(stream, init)))
+  }
+
+  const ask = (onStep = vi.fn()) => webGateway.askQuestion(request, onStep, new AbortController().signal)
+
+  it('中文被切在兩段之間、夾雜空行、最後一行沒有換行都讀得出來', async () => {
+    const bytes = new TextEncoder().encode(`\n${JSON.stringify({ step })}\n\n${JSON.stringify({ result })}`)
+    respond([...bytes].map(byte => Uint8Array.of(byte)))
+    const onStep = vi.fn()
+    expect(await ask(onStep)).toEqual(result)
+    expect(onStep.mock.calls).toEqual([[step]])
+  })
+
+  it.each([
+    ['沒有結果就結束', [`${JSON.stringify({ step })}\n`], 200, 'The connection closed before the answer finished.'],
+    ['伺服器沒有執行', [], 500, 'Unexpected response: 500'],
+  ])('%s時回失敗與原因', async (_, lines, status, reason) => {
+    respond(lines.map(line => new TextEncoder().encode(line)), { status })
+    expect(await ask()).toEqual({ kind: 'failed', reason: `Could not reach the Specrun server: ${reason}`, toolFailed: false })
   })
 })

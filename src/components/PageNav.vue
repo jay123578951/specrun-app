@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { AppView } from '../stores/view'
+import type { ProjectPage } from '../stores/view'
 import { usePageCountsStore } from '../stores/page-counts'
 import { useViewStore } from '../stores/view'
 
-const PAGES: { value: AppView, label: string, icon: string }[] = [
+const PAGES: { value: ProjectPage, label: string, icon: string }[] = [
   { value: 'changes', label: 'Changes', icon: 'i-lucide-git-pull-request-arrow' },
   { value: 'specs', label: 'Specs', icon: 'i-lucide-file-text' },
   { value: 'archived', label: 'Archived', icon: 'i-lucide-archive' },

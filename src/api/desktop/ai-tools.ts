@@ -1,8 +1,8 @@
-import type { AiToolAnswer, AiToolHost, AiToolId, AiToolLoginResult, LoginRun } from '../ai-tools'
+import type { AiToolAnswer, AiToolCommand, AiToolHost, AiToolId, AiToolLoginResult, LoginRun, ReadRequest } from '../ai-tools'
 import type { AiToolsCheckResult, AiToolSelectResult } from '../types'
-import { answerWith, checkWith, loginWith } from '../ai-tools'
+import { AI_TOOL_READ_OUTPUT_BYTES, answerWith, checkWith, loginWith, readWith } from '../ai-tools'
 import { config, configDirPath, persist } from './config-store'
-import { cancelBin, homePath, isMacOS, makeDir, spawnBin } from './shell'
+import { cancelBin, canonicalPath, homePath, isMacOS, joinPath, makeDir, spawnBin } from './shell'
 
 const MAX_OUTPUT_BYTES = 1024 * 1024
 const OUTPUT_GRACE_MS = 500
@@ -48,17 +48,26 @@ export async function cancelAiToolLogin(): Promise<void> {
   await cancelBin(LOGIN_ID)
 }
 
-export async function askAiTool(id: AiToolId, input: string, runId: string, signal: AbortSignal): Promise<AiToolAnswer> {
+export function askAiTool(id: AiToolId, input: string, runId: string, signal: AbortSignal): Promise<AiToolAnswer> {
+  return runIn(configDirPath(), runId, signal, host => answerWith(host, id, input, signal))
+}
+
+export function readWithAiTool(id: AiToolId, request: ReadRequest, runId: string, onLine: (line: string) => void, signal: AbortSignal): Promise<AiToolAnswer> {
+  const emptyFolder = configDirPath().then(folder => joinPath(folder, 'ask', 'empty'))
+  return runIn(emptyFolder, runId, signal, host => readWith({ ...host, realPath: canonicalPath }, id, request, onLine, signal))
+}
+
+async function runIn(folder: Promise<string>, runId: string, signal: AbortSignal, start: (host: Pick<AiToolHost, 'viaLoginShell' | 'run'>) => Promise<AiToolAnswer>): Promise<AiToolAnswer> {
   try {
-    const [viaLoginShell, cwd] = await Promise.all([isMacOS(), configDirPath()])
+    const [viaLoginShell, cwd] = await Promise.all([isMacOS(), folder])
     await makeDir(cwd)
     if (signal.aborted)
       return { kind: 'cancelled' }
     await cancelBin(runId)
-    return await answerWith({
+    return await start({
       viaLoginShell,
-      run: ({ program, args }, timeoutMs, _signal, text) => stopOnAbort(runId, signal, spawnTool(program, args, cwd, timeoutMs, runId, text)),
-    }, id, input, signal)
+      run: (command, timeoutMs, _signal, text, onLine) => stopOnAbort(runId, signal, spawnTool(command, cwd, timeoutMs, runId, text, onLine)),
+    })
   }
   catch (error) {
     return { kind: 'failed', reason: error instanceof Error ? error.message : String(error) }
@@ -84,19 +93,20 @@ async function stopOnAbort<T>(runId: string, signal: AbortSignal, running: Promi
   }
 }
 
-async function spawnTool(program: string, args: string[], cwd: string, timeoutMs: number, runId?: string, input?: string): Promise<LoginRun> {
-  const outcome = await spawnBin(program, args, cwd, { timeoutMs, maxOutputBytes: MAX_OUTPUT_BYTES, outputGraceMs: OUTPUT_GRACE_MS }, undefined, runId, input)
+async function spawnTool({ program, args, env }: AiToolCommand, cwd: string, timeoutMs: number, runId?: string, input?: string, onLine?: (line: string) => void): Promise<LoginRun> {
+  const maxOutputBytes = onLine ? AI_TOOL_READ_OUTPUT_BYTES : MAX_OUTPUT_BYTES
+  const outcome = await spawnBin(program, args, cwd, { timeoutMs, maxOutputBytes, outputGraceMs: OUTPUT_GRACE_MS }, env, runId, input, onLine)
   if (!outcome.ok)
     throw new Error(outcome.message)
-  const { status, stdout, stderr, timedOut } = outcome.result
-  return { exitCode: status, stdout, stderr, timedOut }
+  const { status, stdout, stderr, timedOut, truncated } = outcome.result
+  return { exitCode: status, stdout, stderr, timedOut, truncated }
 }
 
 async function createHost(): Promise<AiToolHost> {
   const [viaLoginShell, home] = await Promise.all([isMacOS(), homePath()])
   return {
     viaLoginShell,
-    run: ({ program, args }, timeoutMs, signal) => spawnTool(program, args, home, timeoutMs, signal && LOGIN_ID),
+    run: (command, timeoutMs, signal) => spawnTool(command, home, timeoutMs, signal && LOGIN_ID),
     select: saveSelection,
   }
 }

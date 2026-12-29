@@ -1,0 +1,40 @@
+import type { AskHost } from '../ask/ask'
+import type { FoundStep } from '../ask/events'
+import type { AskRequest, AskResult } from '../ask/types'
+import { answerQuestion, askRequestOf, INVALID_ASK } from '../ask/ask'
+import { readWithAiTool } from './ai-tools'
+import { config } from './config-store'
+import { currentProjectPath, ensureAccess } from './projects'
+import { allowDirListing, canonicalPath, readDir, readTextFile } from './shell'
+
+const files: Omit<AskHost, 'read'> = {
+  async listed() {
+    const [{ projects }, current] = await Promise.all([config(), currentProjectPath()])
+    return current && !projects.includes(current) ? [current, ...projects] : projects
+  },
+  async openProject(path) {
+    try {
+      const real = await canonicalPath(path)
+      await ensureAccess(real)
+      return real
+    }
+    catch {
+      return null
+    }
+  },
+  realPath: path => canonicalPath(path).catch(() => null),
+  // Tauri 的 fs plugin 讀不到 `.github` 這類 `.` 開頭的檔案，`stat` 會失敗
+  isFile: async path => !(await allowDirListing(path)),
+  readText: readTextFile,
+  listFolder: readDir,
+}
+
+export async function askQuestion(value: AskRequest, onStep: (step: FoundStep) => void, signal: AbortSignal): Promise<AskResult> {
+  const request = askRequestOf(value)
+  if (!request)
+    return INVALID_ASK
+  return answerQuestion({
+    ...files,
+    read: (tool, reading, onLine, stop) => readWithAiTool(tool, reading, `ask:${request.id}:${crypto.randomUUID()}`, onLine, stop),
+  }, request, onStep, signal)
+}

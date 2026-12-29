@@ -1,4 +1,6 @@
 import type { AiToolId, AiToolLoginResult } from './ai-tools'
+import type { AskLine } from './ask/ask'
+import type { AskRecordActionResult, AskRecordsResult, AskResult } from './ask/types'
 import type { CommitDraftResult } from './commit/types'
 import type { GitActionResult, GitChangesResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitStateResult } from './git/types'
 import type {
@@ -588,6 +590,53 @@ export const webGateway: OpenSpecGateway = {
     await fetch('/api/ai-tools/cancel-login', { method: 'POST' }).catch(() => {})
   },
 
+  async askQuestion(request, onStep, signal): Promise<AskResult> {
+    try {
+      const res = await fetch('/api/ask', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(request),
+        signal,
+      })
+      for await (const line of linesOf(res)) {
+        const message = JSON.parse(line) as AskLine
+        if ('step' in message)
+          onStep(message.step)
+        else if (typeof message.result?.kind === 'string')
+          return message.result
+      }
+      throw new TypeError(res.ok ? 'The connection closed before the answer finished.' : `Unexpected response: ${res.status}`)
+    }
+    catch (error) {
+      return signal.aborted ? { kind: 'cancelled' } : { kind: 'failed', reason: `Could not reach the Specrun server: ${describe(error)}`, toolFailed: false }
+    }
+  },
+
+  async listAskRecords(): Promise<AskRecordsResult> {
+    try {
+      const res = await fetch('/api/ask/records')
+      const result = await res.json() as AskRecordsResult
+      if (typeof result?.ok !== 'boolean')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { ok: false, message: `Could not read the saved questions: ${describe(error)}` }
+    }
+  },
+
+  saveAskRecord(record): Promise<AskRecordActionResult> {
+    return askRecordRequest(
+      '/api/ask/records',
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(record) },
+      'Could not save this question',
+    )
+  },
+
+  deleteAskRecord(id): Promise<AskRecordActionResult> {
+    return askRecordRequest(`/api/ask/records/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Could not delete this question')
+  },
+
   checkAppUpdate(): Promise<AppUpdateCheck> {
     return Promise.resolve({ status: 'unsupported' })
   },
@@ -683,6 +732,38 @@ async function gitRequest(action: 'merge' | 'push' | 'commit', body: object): Pr
   }
   catch (error) {
     return { ok: false, failure: { action, reason: 'Could not reach the Specrun server.', output: describe(error) } }
+  }
+}
+
+async function* linesOf(res: Response): AsyncGenerator<string> {
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let unfinished = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      const lines = (unfinished + decoder.decode(value, { stream: !done })).split('\n')
+      unfinished = done ? '' : lines.pop()!
+      yield* lines.filter(line => line.trim())
+      if (done)
+        return
+    }
+  }
+  finally {
+    void reader.cancel().catch(() => {})
+  }
+}
+
+async function askRecordRequest(url: string, init: RequestInit, failureMessage: string): Promise<AskRecordActionResult> {
+  try {
+    const res = await fetch(url, init)
+    const result = await res.json() as AskRecordActionResult
+    if (typeof result?.ok !== 'boolean')
+      throw new TypeError(`Unexpected response: ${res.status}`)
+    return result
+  }
+  catch (error) {
+    return { ok: false, message: `${failureMessage}: ${describe(error)}` }
   }
 }
 

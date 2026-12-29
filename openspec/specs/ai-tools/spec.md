@@ -37,7 +37,7 @@ Settings 的 `AI tools` SHALL 依序列出 `Claude Code` 與 `Codex`，每個工
 
 ### Requirement: 檢查狀態的時機
 
-App SHALL 在使用者打開 `AI tools`、停在這一頁時切回 App、按下 `Check again`、從 App 啟動的登入結束時檢查狀態。commit 的彈窗需要知道用哪一家、AI 沒寫成，或彈窗裡列著工具清單時切回 App，也 SHALL 檢查（見 `git-commit`）。其他時候 MUST NOT 檢查。重新檢查期間 SHALL 保留原本的狀態，只有還沒有結果時才寫 `Checking…`。檢查進行中 `Check again` SHALL 顯示進行中，再按 MUST NOT 多檢查一次。
+App SHALL 在使用者打開 `AI tools`、停在這一頁時切回 App、按下 `Check again`、從 App 啟動的登入結束時檢查狀態。commit 的彈窗需要知道用哪一家、AI 沒寫成，或彈窗裡列著工具清單時切回 App，也 SHALL 檢查（見 `git-commit`）。在 Ask 送出問題時還沒選過用哪一家、沒有回答成功而且可能是登入過期，或 Ask 頁列著工具清單時切回 App，也 SHALL 檢查（見 `ask`）。其他時候 MUST NOT 檢查。重新檢查期間 SHALL 保留原本的狀態，只有還沒有結果時才寫 `Checking…`。檢查進行中 `Check again` SHALL 顯示進行中，再按 MUST NOT 多檢查一次。
 
 #### Scenario: 在終端機登入後切回來
 
@@ -65,6 +65,14 @@ App SHALL 在使用者打開 `AI tools`、停在這一頁時切回 App、按下 
 #### Scenario: 在終端機登入後切回彈窗
 - **WHEN** commit 的彈窗列著兩家都沒登入，使用者到終端機登入 Codex 後切回 App
 - **THEN** Codex 變成 `Logged in`，訊息是空的時候開始寫
+
+#### Scenario: 打開 Ask 頁
+- **WHEN** 使用者打開 Ask 頁，沒有送出問題
+- **THEN** App 沒有執行 Claude Code 或 Codex
+
+#### Scenario: 在終端機登入後切回 Ask
+- **WHEN** Ask 頁列著兩家都沒登入，使用者到終端機登入 Codex 後切回 App
+- **THEN** Codex 變成 `Logged in`，打的問題還在
 
 ### Requirement: 跟終端機使用相同的設定
 
@@ -96,7 +104,7 @@ App SHALL 在使用者打開 `AI tools`、停在這一頁時切回 App、按下 
 
 ### Requirement: 選擇使用哪一家
 
-每個工具左邊 SHALL 有單選圓點，選取的是 App 使用的那一家。只有 `Logged in` 的工具可以改選。選擇 SHALL 立即生效、重開 App 後仍然保留、所有專案共用，網頁版與桌面版 SHALL 使用同一個選擇。commit 的彈窗裡的工具清單 SHALL 跟 Settings 的是同一個選擇。App 沒辦法送出改選時 SHALL 保留原本的選擇並跳出紅色提示。App 收到支援清單以外的工具時 SHALL 拒絕；是否已登入由畫面限制，收到改選的一方不再檢查。
+每個工具左邊 SHALL 有單選圓點，選取的是 App 使用的那一家。只有 `Logged in` 的工具可以改選。選擇 SHALL 立即生效、重開 App 後仍然保留、所有專案共用，網頁版與桌面版 SHALL 使用同一個選擇。commit 的彈窗與 Ask 頁裡的工具清單 SHALL 跟 Settings 的是同一個選擇。App 沒辦法送出改選時 SHALL 保留原本的選擇並跳出紅色提示。App 收到支援清單以外的工具時 SHALL 拒絕；是否已登入由畫面限制，收到改選的一方不再檢查。
 
 #### Scenario: 換一家
 
@@ -125,6 +133,10 @@ App SHALL 在使用者打開 `AI tools`、停在這一頁時切回 App、按下 
 
 #### Scenario: 在 commit 的彈窗換一家
 - **WHEN** 使用者在 commit 的彈窗改選 Codex，再打開 Settings
+- **THEN** `AI tools` 的圓點在 Codex
+
+#### Scenario: 在 Ask 頁換一家
+- **WHEN** 使用者在 Ask 頁的工具清單改選 Codex，再打開 Settings
 - **THEN** `AI tools` 的圓點在 Codex
 
 ### Requirement: 沒選過時的預設

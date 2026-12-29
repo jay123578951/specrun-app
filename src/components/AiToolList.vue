@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { AiToolId, AiToolStatus } from '../api/ai-tools'
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { AI_TOOLS } from '../api/ai-tools'
 import { useAiToolsStore } from '../stores/ai-tools'
 import { useFocusFallback } from '../utils/focus-fallback'
 import CopyNameButton from './CopyNameButton.vue'
 
 const aiTools = useAiToolsStore()
+const listId = useId()
 
 const STATUS = {
   'checking': { label: 'Checking…', color: 'text-text-3' },
@@ -58,17 +59,17 @@ useFocusFallback(list, [() => aiTools.statuses, () => aiTools.login, () => Objec
           <input
             class="kbd-focus h-[16px] w-[16px] accent-text-2 disabled:cursor-not-allowed"
             type="radio"
-            name="ai-tool"
+            :name="`ai-tool-${listId}`"
             :value="row.id"
             :checked="aiTools.active === row.id"
             :disabled="row.state !== 'logged-in' && aiTools.active !== row.id"
-            :aria-describedby="`ai-tool-${row.id}-status`"
+            :aria-describedby="`ai-tool-${row.id}-status-${listId}`"
             @change="aiTools.select(row.id)"
           >
           {{ row.name }}
         </label>
 
-        <p :id="`ai-tool-${row.id}-status`" class="text-ui-sm" :class="row.color" role="status">
+        <p :id="`ai-tool-${row.id}-status-${listId}`" class="text-ui-sm" :class="row.color" role="status">
           <span class="sr-only">{{ row.name }}: </span>{{ row.label }}<span v-if="row.login" class="sr-only">, waiting for the login to finish</span>
         </p>
 

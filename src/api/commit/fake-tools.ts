@@ -23,7 +23,12 @@ export function createFakeTools(home: string) {
     searchPath: `${file('bin')}:/usr/bin:/bin`,
     install,
     claude: (body: string) => install('claude', `${capture}\n${body}`),
-    codex: (body: string, servers = 'echo "[]"') => install('codex', `if [ "$1" = mcp ]; then echo "$*" >> "$HOME/mcp-args"; ${servers}; exit; fi\n${capture}\n${body}`),
+    codex: (body: string, servers = 'echo "[]"', sandbox = 'exit 42') => install('codex', [
+      `if [ "$1" = mcp ]; then echo "$*" >> "$HOME/mcp-args"; ${servers}; exit; fi`,
+      `if [ "$1" = sandbox ]; then printf "%s\\n" "$@" > "$HOME/sandbox-args"; for probe; do :; done; echo "$probe" > "$HOME/probe"; ${sandbox}; fi`,
+      capture,
+      body,
+    ].join('\n')),
     print(name: string, content: string) {
       put(name, content)
       return `cat "$HOME/${name}"`

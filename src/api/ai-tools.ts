@@ -1,3 +1,5 @@
+import { READ_LIMITS, READ_LIMITS_VARIABLE } from './ask/read-limits'
+import { CODEX_READ_MCP_NAMES, CODEX_TURN_OFF } from './codex-parts'
 import { cutText } from './cut-text'
 import { redactCredentials } from './git/output'
 import { stripAnsi } from './normalize'
@@ -5,6 +7,8 @@ import { stripAnsi } from './normalize'
 export const AI_TOOL_CHECK_TIMEOUT_MS = 15_000
 export const AI_TOOL_LOGIN_TIMEOUT_MS = 10 * 60_000
 export const AI_TOOL_ANSWER_TIMEOUT_MS = 2 * 60_000
+export const AI_TOOL_READ_TIMEOUT_MS = 5 * 60_000
+export const AI_TOOL_READ_OUTPUT_BYTES = 64 * 1024 * 1024
 const MAX_REASON_LENGTH = 300
 
 interface ToolOutput {
@@ -27,6 +31,7 @@ interface AiTool {
   maxInputLength: number
   protectInput: (text: string) => string
   readAnswer: (output: ToolOutput) => ToolAnswer
+  holdsAnswer: (event: unknown) => boolean
 }
 
 type ToolAnswer = { answer: string } | { error: string | undefined }
@@ -36,26 +41,15 @@ type ToolAnswer = { answer: string } | { error: string | undefined }
 const CLAUDE_ANSWER_SCRIPT = `export CLAUDE_CODE_DISABLE_ATTACHMENTS=1
 exec claude -p --safe-mode --output-format json --no-session-persistence --tools "" --strict-mcp-config`
 
-// `codex mcp list --json` 的每一筆以縮排 2 格的 `{` 開始，名稱各佔一行、縮排 4 格。`-c "mcp_servers={}"` 不會關掉任何一個
 const CODEX_ANSWER_SCRIPT = [
-  'list_file=',
-  'trap "kill \\$! 2>/dev/null; rm -f \\"\\$list_file\\"; exit 143" TERM',
-  'list_file=$(mktemp) || { echo "Error: a temporary file could not be created." >&2; exit 1; }',
-  'codex mcp list --json --disable plugins </dev/null >"$list_file" &',
-  'wait $! || { rm -f "$list_file"; exit 1; }',
-  'list=$(cat "$list_file")',
-  'rm -f "$list_file"',
-  'off=$(printf "%s\\n" "$list" | sed -n "s/^    \\"name\\": \\(\\".*\\"\\),\\{0,1\\}\\$/\\1={enabled=false}/p")',
-  'entries=$(printf "%s\\n" "$list" | grep -c "^  {")',
-  'names=$(printf "%s" "$off" | grep -c .)',
-  '[ "$entries" = "$names" ] && { [ "$names" != 0 ] || [ "$list" = "[]" ]; } || { echo "Error: the MCP servers set up in Codex could not be read." >&2; exit 1; }',
-  'off=$(printf "%s\\n" "$off" | tr "\\n" ",")',
+  ...CODEX_READ_MCP_NAMES,
   'export CODEX_EXEC_SERVER_URL=none',
-  // eslint-disable-next-line no-template-curly-in-string -- `${off%,}` 由 /bin/sh 展開
-  'exec codex exec --json --ephemeral --skip-git-repo-check --sandbox read-only --disable shell_tool --disable view_image --disable code_mode_host --disable apps --disable plugins --disable hooks --disable multi_agent --disable multi_agent_v2 --disable image_generation --disable goals --disable unbounded_connection_retries --web-search disabled --no-subagents --no-read-memories -c "approval_policy=\\"never\\"" -c "notify=[]" -c "skills.include_instructions=false" -c "mcp_servers={${off%,}}" -',
+  `exec codex exec --json --ephemeral --skip-git-repo-check --sandbox read-only --disable shell_tool --disable view_image --disable code_mode_host ${CODEX_TURN_OFF} -`,
 ].join('\n')
 
-const ZERO_WIDTH_SPACE = '\u200B'
+export const ZERO_WIDTH_SPACE = '\u200B'
+// Codex 把 `$` 後面接英數字、底線、連字號的文字當成 skill 的名稱
+export const SKILL_DOLLAR = /\$(?=[\w-])/g
 
 export const AI_TOOLS = [
   {
@@ -72,6 +66,7 @@ export const AI_TOOLS = [
     maxInputLength: Number.POSITIVE_INFINITY,
     protectInput: text => text,
     readAnswer: readClaudeAnswer,
+    holdsAnswer: event => (event as ClaudeResult | null)?.type === 'result',
   },
   {
     id: 'codex',
@@ -87,8 +82,9 @@ export const AI_TOOLS = [
     // Codex 用 Rust 的 `chars().count()` 算，一個 emoji 算 1；JS 的 `length` 算 2
     maxInputLength: 1_048_576,
     // `$` 後面接 skill 的名稱時，Codex 會讀那份 `SKILL.md` 一起傳出去
-    protectInput: text => text.replace(/\$(?=[\w-])/g, dollar => `${dollar}${ZERO_WIDTH_SPACE}`),
+    protectInput: text => text.replace(SKILL_DOLLAR, dollar => `${dollar}${ZERO_WIDTH_SPACE}`),
     readAnswer: readCodexAnswer,
+    holdsAnswer: holdsCodexAnswer,
   },
 ] as const satisfies readonly AiTool[]
 
@@ -116,6 +112,7 @@ export function activeAiTool(selected: AiToolId | null, statuses: AiToolStatuses
 export interface AiToolCommand {
   program: string
   args: string[]
+  env?: Record<string, string>
 }
 
 const MARKER = '__specrun_ai_tool__'
@@ -136,6 +133,14 @@ export function loginCommand(id: AiToolId, viaLoginShell: boolean): AiToolComman
 export function answerCommand(id: AiToolId, viaLoginShell: boolean): AiToolCommand {
   const tool = toolOf(id)
   return toolCommand(tool, 'answer', tool.answerScript, viaLoginShell)
+}
+
+export function readCommand(id: AiToolId, folders: string[], viaLoginShell: boolean): AiToolCommand {
+  const { script, settings } = READ_LIMITS[id]
+  return {
+    ...toolCommand(toolOf(id), 'answer', script, viaLoginShell),
+    env: { [READ_LIMITS_VARIABLE]: settings(folders) },
+  }
 }
 
 function toolCommand(tool: AiTool, mark: string, script: string, viaLoginShell: boolean): AiToolCommand {
@@ -160,7 +165,7 @@ mark "${tool.id} end missing"
 fi`
 }
 
-function shellCommand(script: string, viaLoginShell: boolean): AiToolCommand {
+export function shellCommand(script: string, viaLoginShell: boolean): AiToolCommand {
   if (!viaLoginShell)
     return { program: '/bin/sh', args: ['-c', script] }
   return {
@@ -242,11 +247,12 @@ export interface LoginRun {
   stdout: string
   stderr: string
   timedOut: boolean
+  truncated?: boolean
 }
 
 export interface AiToolHost {
   viaLoginShell: boolean
-  run: (command: AiToolCommand, timeoutMs: number, signal?: AbortSignal, input?: string) => Promise<LoginRun>
+  run: (command: AiToolCommand, timeoutMs: number, signal?: AbortSignal, input?: string, onLine?: (line: string) => void) => Promise<LoginRun>
   select: (id: AiToolId) => Promise<void>
 }
 
@@ -322,10 +328,50 @@ export async function answerWith(host: Pick<AiToolHost, 'viaLoginShell' | 'run'>
   }
 }
 
-export function readAnswerRun(id: AiToolId, run: LoginRun): Exclude<AiToolAnswer, { kind: 'cancelled' }> {
+export interface ReadHost extends Pick<AiToolHost, 'viaLoginShell' | 'run'> {
+  realPath: (path: string) => Promise<string>
+}
+
+export interface ReadRequest {
+  folders: string[]
+  input: string
+}
+
+export async function readWith(host: ReadHost, id: AiToolId, { folders, input }: ReadRequest, onLine: (line: string) => void, signal: AbortSignal): Promise<AiToolAnswer> {
+  const tool = toolOf(id)
+  const begin = `${MARKER} answer`
+  const kept: string[] = []
+  const receive = (line: string) => {
+    if (!kept.length) {
+      if (line === begin)
+        kept.push(line)
+      return
+    }
+    if (jsonLines(line).some(tool.holdsAnswer))
+      kept.push(line)
+    if (!signal.aborted)
+      onLine(line)
+  }
+  try {
+    const realFolders = await Promise.all(folders.map(folder => host.realPath(folder)))
+    if (signal.aborted)
+      return { kind: 'cancelled' }
+    const run = await host.run(readCommand(id, realFolders, host.viaLoginShell), AI_TOOL_READ_TIMEOUT_MS, signal, tool.protectInput(input), receive)
+    if (signal.aborted)
+      return { kind: 'cancelled' }
+    if (run.truncated)
+      return { kind: 'failed', reason: `${tool.name} was stopped because it printed more than ${AI_TOOL_READ_OUTPUT_BYTES / 1024 / 1024} MB.` }
+    return readAnswerRun(id, { ...run, stdout: kept.join('\n') }, AI_TOOL_READ_TIMEOUT_MS)
+  }
+  catch (error) {
+    return signal.aborted ? { kind: 'cancelled' } : { kind: 'failed', reason: `${tool.name} could not start: ${messageOf(error)}` }
+  }
+}
+
+export function readAnswerRun(id: AiToolId, run: LoginRun, timeoutMs = AI_TOOL_ANSWER_TIMEOUT_MS): Exclude<AiToolAnswer, { kind: 'cancelled' }> {
   const tool = toolOf(id)
   if (run.timedOut)
-    return { kind: 'failed', reason: `${tool.name} did not finish within ${AI_TOOL_ANSWER_TIMEOUT_MS / 60_000} minutes.` }
+    return { kind: 'failed', reason: `${tool.name} did not finish within ${timeoutMs / 60_000} minutes.` }
 
   const read = tool.readAnswer({
     exitCode: run.exitCode ?? 1,
@@ -364,7 +410,7 @@ function readClaudeAnswer({ stdout, stderr }: ToolOutput): ToolAnswer {
 
 interface CodexEvent {
   type?: unknown
-  item?: { type?: unknown, text?: unknown }
+  item?: { type?: unknown, text?: unknown, phase?: unknown }
   error?: { message?: unknown }
 }
 
@@ -379,7 +425,13 @@ function readCodexAnswer({ stdout, stderr }: ToolOutput): ToolAnswer {
   return { error: stderr.split('\n').findLast(line => line.startsWith('Error')) }
 }
 
-function jsonLines(stdout: string): unknown[] {
+// Codex 的 `agent_message` 在 `phase` 為 `commentary` 時是中途說明，不是回答
+function holdsCodexAnswer(event: unknown): boolean {
+  const { type, item } = (event ?? {}) as CodexEvent
+  return type === 'turn.failed' || (type === 'item.completed' && item?.type === 'agent_message' && item.phase !== 'commentary')
+}
+
+export function jsonLines(stdout: string): unknown[] {
   return stdout.split('\n').flatMap((line) => {
     if (!/^\s*[[{]/.test(line))
       return []

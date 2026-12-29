@@ -4,6 +4,7 @@ import { gateway } from './api'
 import AppSidebar from './components/AppSidebar.vue'
 import ArchivedPanel from './components/ArchivedPanel.vue'
 import ArchivedView from './components/ArchivedView.vue'
+import AskPage from './components/AskPage.vue'
 import ChangesPage from './components/ChangesPage.vue'
 import RoadmapPanel from './components/RoadmapPanel.vue'
 import RoadmapView from './components/RoadmapView.vue'
@@ -14,6 +15,7 @@ import ToastStack from './components/ToastStack.vue'
 import { useAiToolsStore } from './stores/ai-tools'
 import { useAppUpdateStore } from './stores/app-update'
 import { useArchivedStore } from './stores/archived'
+import { useAskStore } from './stores/ask'
 import { useChangesStore } from './stores/changes'
 import { useDetailStore } from './stores/detail'
 import { useGitStore } from './stores/git'
@@ -34,6 +36,7 @@ const settings = useSettingsStore()
 const appUpdate = useAppUpdateStore()
 const aiTools = useAiToolsStore()
 const git = useGitStore()
+const ask = useAskStore()
 
 const DETAIL_MOTION = {
   'enter-active-class': 'detail-enter sr-motion',
@@ -51,6 +54,7 @@ const onChanges = computed(() => view.currentView === 'changes')
 const onSpecs = computed(() => view.currentView === 'specs')
 const onArchived = computed(() => view.currentView === 'archived')
 const onRoadmap = computed(() => view.currentView === 'roadmap')
+const onAsk = computed(() => view.currentView === 'ask')
 
 const panelOpen = computed(() => {
   if (onSpecs.value)
@@ -75,6 +79,7 @@ onMounted(async () => {
   window.addEventListener('focus', onFocus)
 
   appUpdate.start()
+  void ask.load()
 
   // 專案清單先到位：主區才知道現在是「無目標專案」還是「這個專案讀不到」
   await projects.load()
@@ -151,7 +156,7 @@ function onKeydown(event: KeyboardEvent): void {
     changesPage.value?.handleKey(event)
     return
   }
-  if (!panelOpen.value)
+  if (onAsk.value || !panelOpen.value)
     return
 
   if (event.key === 'Escape') {
@@ -183,6 +188,8 @@ function isPartlyVisible(row: Element): boolean {
 
 watch(() => [specs.openId, archived.openDir, roadmap.openFileName], async (_, previous) => {
   await nextTick()
+  if (onAsk.value)
+    return
   const row = main.value?.querySelector('[aria-current="true"]')
   const justOpened = previous.every(key => key === null)
   if (row && !(justOpened && isPartlyVisible(row)))
@@ -197,6 +204,7 @@ watch(() => [specs.openId, archived.openDir, roadmap.openFileName], async (_, pr
 
     <div ref="main" class="my-[8px] mr-[8px] min-h-0 min-w-0 flex gap-[8px] overflow-clip" data-tauri-drag-region>
       <ChangesPage v-if="onChanges" ref="changesPage" class="min-w-0 flex-1" />
+      <AskPage v-else-if="onAsk" class="min-w-0 flex-1" />
 
       <template v-else>
         <div

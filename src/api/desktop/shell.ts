@@ -48,8 +48,10 @@ export async function spawnBin(
   env?: Record<string, string | null>,
   cancelId?: string,
   input?: string,
+  onLine?: (line: string) => void,
 ): Promise<SpawnOutcome> {
   try {
+    const lines = onLine && receiveLines(onLine)
     const result = await invoke<SpawnResult>('spawn_bin', {
       program,
       args,
@@ -60,12 +62,23 @@ export async function spawnBin(
       cancelId: cancelId ?? null,
       outputGraceMs: limits.outputGraceMs,
       input: input ?? null,
+      onLine: lines?.channel ?? null,
     })
+    await lines?.received
     return { ok: true, result }
   }
   catch (error) {
     return { ok: false, message: describe(error) }
   }
+}
+
+// tauri 把 8 KB 以上的內容改由前端另外取回，可能比指令的結果晚到。外殼送完所有行之後會再送一個 `null`
+function receiveLines(onLine: (line: string) => void): { channel: Channel<string | null>, received: Promise<void> } {
+  const channel = new Channel<string | null>()
+  const received = new Promise<void>((resolve) => {
+    channel.onmessage = line => line === null ? resolve() : onLine(line)
+  })
+  return { channel, received }
 }
 
 export function cancelBin(cancelId: string): Promise<void> {

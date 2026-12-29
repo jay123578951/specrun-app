@@ -3,10 +3,12 @@ import type { AiToolId } from '../ai-tools'
 import type { AppConfig } from '../app-config'
 import type { SpawnLimits, SpawnOutcome } from './shell'
 import { spawn } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { createInterface } from 'node:readline'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { READ_LIMITS, READ_LIMITS_VARIABLE } from '../ask/read-limits'
 
 const WAIT = 'echo $$ >> "$HOME/pids"; exec sleep 30'
 
@@ -18,23 +20,34 @@ function makeShell() {
   return {
     isMacOS: vi.fn(async () => false),
     homePath: vi.fn(async () => home),
-    spawnBin: vi.fn((program: string, args: string[], cwd: string, _limits: SpawnLimits, _env?: Record<string, string>, cancelId?: string) => new Promise<SpawnOutcome>((resolve) => {
+    spawnBin: vi.fn((program: string, args: string[], cwd: string, limits: SpawnLimits, extra?: Record<string, string>, cancelId?: string, input?: string, onLine?: (line: string) => void) => new Promise<SpawnOutcome>((resolve) => {
       if (cancelId && running.has(cancelId)) {
         resolve({ ok: false, message: `a command with the id \`${cancelId}\` is already running` })
         return
       }
-      const child = spawn(program, args, { cwd, env: { HOME: home, PATH: `${path.join(home, 'bin')}:/usr/bin:/bin` }, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(program, args, { cwd, env: { HOME: home, PATH: `${path.join(home, 'bin')}:/usr/bin:/bin`, ...extra }, stdio: ['pipe', 'pipe', 'pipe'] })
       const entry = { child, cancelled: false, ended: new Promise<void>(done => child.once('close', () => done())) }
       if (cancelId)
         running.set(cancelId, entry)
       let stdout = ''
       let stderr = ''
-      child.stdout.on('data', chunk => stdout += chunk)
+      child.stdin.on('error', () => {})
+      child.stdin.end(input)
+      if (onLine)
+        createInterface({ input: child.stdout }).on('line', onLine)
+      else
+        child.stdout.on('data', chunk => stdout += chunk)
       child.stderr.on('data', chunk => stderr += chunk)
+      let timedOut = false
+      const timeout = setTimeout(() => {
+        timedOut = true
+        child.kill()
+      }, limits.timeoutMs)
       child.once('close', (code) => {
+        clearTimeout(timeout)
         if (cancelId)
           running.delete(cancelId)
-        resolve({ ok: true, result: { status: entry.cancelled ? null : code, stdout, stderr, timedOut: false, cancelled: entry.cancelled, truncated: false } })
+        resolve({ ok: true, result: { status: entry.cancelled || timedOut ? null : code, stdout, stderr, timedOut, cancelled: entry.cancelled, truncated: false } })
       })
     })),
     cancelBin: vi.fn(async (id: string) => {
@@ -45,6 +58,9 @@ function makeShell() {
       entry.child.kill()
       await entry.ended
     }),
+    canonicalPath: vi.fn(async (target: string) => realpath(target)),
+    joinPath: async (...parts: string[]) => path.join(...parts),
+    makeDir: async (target: string) => void await mkdir(target, { recursive: true }),
   }
 }
 
@@ -59,7 +75,7 @@ beforeEach(async () => {
   persist.mockClear()
   vi.resetModules()
   vi.doMock('./shell', () => shell)
-  vi.doMock('./config-store', () => ({ config: async () => saved, persist }))
+  vi.doMock('./config-store', () => ({ config: async () => saved, configDirPath: async () => path.join(home, 'config'), persist }))
 })
 
 afterEach(async () => {
@@ -235,6 +251,73 @@ describe('桌面版的 AI 工具', () => {
     expect(await loginAiTool('claude')).toEqual({ kind: 'failed', reason })
     expect(saved.aiTool).toBe('codex')
     expect(persist).not.toHaveBeenCalled()
+  })
+})
+
+describe('桌面版讀專案的檔案', () => {
+  async function installReader(body: string) {
+    await mkdir(path.join(home, 'project'))
+    await symlink(path.join(home, 'project'), path.join(home, 'link'))
+    const file = path.join(home, 'bin', 'claude')
+    await writeFile(file, `#!/bin/sh\n${body}\n`)
+    await chmod(file, 0o755)
+  }
+
+  async function read(onLine: (line: string) => void, signal = new AbortController().signal) {
+    const { readWithAiTool } = await import('./ai-tools')
+    return readWithAiTool('claude', { folders: [path.join(home, 'link')], input: '問題' }, 'ask:1', onLine, signal)
+  }
+
+  it('在空的資料夾執行，限制用解開 symlink 的路徑，逐行收到輸出', async () => {
+    await installReader('printf "{\\"type\\":\\"system\\"}\\n"; printf "{\\"type\\":\\"result\\",\\"result\\":\\"%s %s\\"}\\n" "$(cat)" "$(ls -A | wc -l | tr -d " ")"')
+    const lines: string[] = []
+    expect(await read(line => lines.push(line))).toEqual({ kind: 'answered', text: '問題 0' })
+    expect(lines).toEqual(['{"type":"system"}', '{"type":"result","result":"問題 0"}'])
+
+    const [, , cwd, limits, env, cancelId] = shell.spawnBin.mock.calls[0]!
+    expect(cwd).toBe(path.join(home, 'config/ask/empty'))
+    expect(limits).toEqual({ timeoutMs: 300_000, maxOutputBytes: 64 * 1024 * 1024, outputGraceMs: 500 })
+    expect(env).toEqual({ [READ_LIMITS_VARIABLE]: READ_LIMITS.claude.settings([await realpath(path.join(home, 'project'))]) })
+    expect(cancelId).toBe('ask:1')
+  })
+
+  it('停止後沒有留下行程', async () => {
+    await installReader(WAIT)
+    const controller = new AbortController()
+    const result = read(() => {}, controller.signal)
+    await waitForLogin()
+    controller.abort()
+    expect(await result).toEqual({ kind: 'cancelled' })
+    expect(running.size).toBe(0)
+  })
+
+  it('超過 5 分鐘時停掉並寫出原因', async () => {
+    await installReader(WAIT)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const result = read(() => {})
+      await waitForLogin()
+      await vi.advanceTimersByTimeAsync(4 * 60_000)
+      expect(running.get('ask:1')?.child.killed).toBe(false)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await result).toEqual({ kind: 'failed', reason: 'Claude Code did not finish within 5 minutes.' })
+      expect(running.size).toBe(0)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('外殼回報輸出超過上限時寫出原因', async () => {
+    await installReader('')
+    shell.spawnBin.mockResolvedValueOnce({ ok: true, result: { status: null, stdout: '', stderr: '', timedOut: false, cancelled: false, truncated: true } })
+    expect(await read(() => {})).toEqual({ kind: 'failed', reason: 'Claude Code was stopped because it printed more than 64 MB.' })
+  })
+
+  it('專案資料夾不存在時不執行 AI', async () => {
+    const { readWithAiTool } = await import('./ai-tools')
+    expect(await readWithAiTool('claude', { folders: [path.join(home, 'gone')], input: '' }, 'ask:1', () => {}, new AbortController().signal)).toMatchObject({ kind: 'failed' })
+    expect(shell.spawnBin).not.toHaveBeenCalled()
   })
 })
 

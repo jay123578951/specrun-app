@@ -1,4 +1,6 @@
 import type { AiToolId, AiToolLoginResult, AiToolStatuses } from './ai-tools'
+import type { FoundStep } from './ask/events'
+import type { AskRecord, AskRecordActionResult, AskRecordsResult, AskRequest, AskResult } from './ask/types'
 import type { CommitDraftRequest, CommitDraftResult } from './commit/types'
 import type { GitActionResult, GitChangesResult, GitCommitRequest, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateOptions, GitStateResult } from './git/types'
 
@@ -369,6 +371,11 @@ export interface OpenSpecGateway {
   selectAiTool: (id: AiToolId) => Promise<AiToolSelectResult>
   loginAiTool: (id: AiToolId) => Promise<AiToolLoginResult>
   cancelAiToolLogin: () => Promise<void>
+
+  askQuestion: (request: AskRequest, onStep: (step: FoundStep) => void, signal: AbortSignal) => Promise<AskResult>
+  listAskRecords: () => Promise<AskRecordsResult>
+  saveAskRecord: (record: AskRecord) => Promise<AskRecordActionResult>
+  deleteAskRecord: (id: string) => Promise<AskRecordActionResult>
 
   checkAppUpdate: () => Promise<AppUpdateCheck>
   installAppUpdate: (onProgress: (progress: AppUpdateProgress) => void) => Promise<AppUpdateInstallResult>

@@ -35,6 +35,7 @@ const radius = {
   modal: '14px',
   toast: '21px',
   dialog: '16px',
+  composer: '18px',
 }
 
 export default defineConfig<Theme>({
@@ -162,6 +163,9 @@ export default defineConfig<Theme>({
       'aside-hover': 'var(--sr-aside-hover)',
       'aside-line': 'var(--sr-aside-line)',
       'track': 'var(--sr-track)',
+      'question': 'var(--sr-question)',
+      'composer': 'var(--sr-composer)',
+      'placeholder': 'var(--sr-placeholder)',
       'lane-ink': 'var(--sr-lane-ink)',
       'commit-selected': 'var(--sr-commit-selected)',
       'commit-sha': 'var(--sr-commit-sha)',

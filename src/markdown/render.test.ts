@@ -261,3 +261,49 @@ describe('itemName：重複的標題不顯示', () => {
     expect(source.split('\n')[lines(html)[0]!]).toBe('- [ ] 第一項')
   })
 })
+
+describe('offline 選項：回答裡的圖片與連結', () => {
+  const render = (source: string) => renderMarkdown(source, { offline: true })
+
+  it.each([
+    ['一般寫法', '![示意圖](https://example.com/a.png "標題")'],
+    ['參照寫法', '![示意圖][a]\n\n[a]: https://example.com/a.png'],
+    ['data 網址', '![示意圖](data:image/png;base64,AAAA)'],
+    ['包在連結裡', '[![示意圖](https://example.com/a.png)](https://example.com)'],
+  ])('圖片只剩替代文字：%s', async (_, source) => {
+    const html = await render(source)
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('example.com')
+    expect(html).toContain('示意圖')
+  })
+
+  it('替代文字裡的標籤會跳脫', async () => {
+    const html = await render('![<img src=x onerror=alert(1)>](a.png)')
+    expect(html).not.toContain('<img')
+    expect(html).toContain('&lt;img')
+  })
+
+  it.each([
+    ['外部連結', '[文字](https://example.com)'],
+    ['參照寫法', '[文字][a]\n\n[a]: https://example.com'],
+    ['信箱', '[文字](mailto:a@example.com)'],
+    ['角括號網址', '<https://example.com/文字>'],
+    ['相對路徑', '[文字](./a.md)'],
+  ])('連結是不能點的文字：%s', async (_, source) => {
+    const html = await render(source)
+    expect(html).not.toContain('<a ')
+    expect(html).toContain('<span class="md-link-inert">')
+  })
+
+  it('標籤原樣顯示成文字', async () => {
+    expect(await render('<img src="https://example.com/a.png">')).toContain('&lt;img')
+  })
+
+  it('沒有開這個選項時，圖片與連結跟原本相同，用過這個選項之後也一樣', async () => {
+    const source = '![圖](https://example.com/a.png) [文字](https://example.com)'
+    const expected = '<p><img src="https://example.com/a.png" alt="圖"> <a href="https://example.com" target="_blank" rel="noopener noreferrer">文字</a></p>\n'
+    expect(await renderMarkdown(source)).toBe(expected)
+    await render(source)
+    expect(await renderMarkdown(source)).toBe(expected)
+  })
+})

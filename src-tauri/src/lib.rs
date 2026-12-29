@@ -3,6 +3,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::Duration;
 
+use tauri::ipc::{Channel, CommandArg, CommandItem, InvokeError, JavaScriptChannelId};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
@@ -26,6 +27,81 @@ const TERM_GRACE: Duration = Duration::from_secs(5);
 
 const EXIT_GRACE: Duration = Duration::from_secs(1);
 
+const TREE_POLL_MS: u128 = 200;
+
+#[cfg(unix)]
+const KILL_TREE: &str = r#"read _
+ps -p $$ >/dev/null 2>&1 || { kill -TERM "$1"; sleep 1; kill -KILL "$1"; exit; }
+scan() {
+  LC_ALL=C ps -A -o pid= -o ppid= -o pgid= -o stat= -o lstart= | awk -v root="$1" -v first="$2" -v known="$3" '
+    BEGIN { n = split(known, rows, ";"); for (i = 1; i < n; i++) { split(rows[i], row, "="); start[row[1]] = row[2] } }
+    { parent[$1] = $2; group[$1] = $3; state[$1] = $4; time[$1] = $5 $6 $7 $8 $9 }
+    END {
+      own = first || !(root in time) || start[root] == time[root]
+      for (id in time)
+        if (start[id] == time[id] || (own && group[id] == root) || (first && id == root)) found[id] = 1
+      do {
+        more = 0
+        for (id in time)
+          if (!(id in found) && (parent[id] in found)) { found[id] = 1; more = 1 }
+      } while (more)
+      for (id in found)
+        if (state[id] !~ /^Z/) printf "%s=%s;", id, time[id]
+    }'
+}
+pids() { printf "%s" "$1" | sed "s/=[^;]*;/ /g"; }
+found=$(scan "$1" 1 "")
+[ -n "$found" ] || exit 0
+kill -TERM $(pids "$found")
+i=0
+while [ $i -lt "$2" ]; do
+  sleep 0.2
+  i=$((i + 1))
+  found=$(scan "$1" 0 "$found")
+  [ -n "$found" ] || exit 0
+done
+kill -KILL $(pids "$found")"#;
+
+#[cfg(unix)]
+extern "C" {
+  fn setsid() -> i32;
+}
+
+/// 只換行程群組（`process_group`）不夠：有控制終端機時，背景群組裡的互動 zsh 會停住
+fn start_new_session(command: &mut tokio::process::Command) {
+  #[cfg(unix)]
+  // SAFETY: `setsid` 是 async-signal-safe，可以在 fork 之後、exec 之前呼叫
+  unsafe {
+    command.pre_exec(|| match setsid() {
+      -1 => Err(std::io::Error::last_os_error()),
+      _ => Ok(()),
+    });
+  }
+  #[cfg(not(unix))]
+  let _ = command;
+}
+
+/// 作業系統會關閉已結束行程的 pipe，App 沒有自己收尾就結束時，`KILL_TREE` 的 `read` 一樣會返回
+fn watch_tree(pid: u32, grace: Duration) -> std::io::Result<Option<tokio::process::Child>> {
+  #[cfg(unix)]
+  {
+    let rounds = grace.as_millis().div_ceil(TREE_POLL_MS).to_string();
+    let mut command = tokio::process::Command::new("/bin/sh");
+    command
+      .args(["-c", KILL_TREE, "sh", &pid.to_string(), &rounds])
+      .stdin(Stdio::piped())
+      .stdout(Stdio::null())
+      .stderr(Stdio::null());
+    start_new_session(&mut command);
+    command.spawn().map(Some)
+  }
+  #[cfg(not(unix))]
+  {
+    let _ = (pid, grace, TREE_POLL_MS);
+    Ok(None)
+  }
+}
+
 static RUNNING: LazyLock<RunningCommands> = LazyLock::new(RunningCommands::default);
 
 #[derive(Default)]
@@ -37,6 +113,7 @@ struct RunningCommands {
 struct RunningCommand {
   cancel: Arc<Notify>,
   pid: Option<u32>,
+  tree: bool,
 }
 
 struct Registration<'a> {
@@ -52,7 +129,7 @@ impl RunningCommands {
       return Err(format!("a command with the id `{id}` is already running"));
     }
     let cancel = Arc::new(Notify::new());
-    by_id.insert(id.clone(), RunningCommand { cancel: cancel.clone(), pid: None });
+    by_id.insert(id.clone(), RunningCommand { cancel: cancel.clone(), pid: None, tree: false });
     Ok(Registration { commands: self, id, cancel })
   }
 
@@ -90,10 +167,16 @@ impl RunningCommands {
       .unwrap();
     // zsh 與 bash 以 `-i` 執行時不理會 SIGTERM，載入設定檔的期間只能用 SIGKILL
     #[cfg(unix)]
-    for pid in by_id.values().filter_map(|command| command.pid) {
-      let _ = std::process::Command::new("/bin/kill")
-        .args(["-KILL", &pid.to_string()])
-        .status();
+    for command in by_id.values() {
+      let Some(pid) = command.pid.map(|pid| pid.to_string()) else { continue };
+      let _ = if command.tree {
+        std::process::Command::new("/bin/sh")
+          .args(["-c", KILL_TREE, "sh", &pid, "0"])
+          .stdin(Stdio::null())
+          .status()
+      } else {
+        std::process::Command::new("/bin/kill").args(["-KILL", &pid]).status()
+      };
     }
     #[cfg(not(unix))]
     drop(by_id);
@@ -101,9 +184,10 @@ impl RunningCommands {
 }
 
 impl Registration<'_> {
-  fn set_pid(&self, pid: Option<u32>) {
+  fn set_process(&self, pid: Option<u32>, tree: bool) {
     if let Some(command) = self.commands.by_id.lock().unwrap().get_mut(&self.id) {
       command.pid = pid;
+      command.tree = tree;
     }
   }
 }
@@ -133,6 +217,62 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
       collected.truncate(limit);
       return Ok(true);
     }
+  }
+}
+
+type Lines = Channel<Option<String>>;
+
+struct LineChannel(Option<Lines>);
+
+// `Channel` 沒有實作 `Deserialize`，tauri 不接受 `Option<Channel<_>>` 當參數
+impl<'de, R: tauri::Runtime> CommandArg<'de, R> for LineChannel {
+  fn from_command(command: CommandItem<'de, R>) -> Result<Self, InvokeError> {
+    let webview = command.message.webview();
+    let id = <Option<JavaScriptChannelId> as CommandArg<'de, R>>::from_command(command)?;
+    Ok(Self(id.map(|id| id.channel_on(webview))))
+  }
+}
+
+fn send_line(lines: &Lines, line: Vec<u8>) {
+  let _ = lines.send(Some(String::from_utf8_lossy(&line).into_owned()));
+}
+
+async fn read_lines<R: tokio::io::AsyncRead + Unpin>(
+  mut reader: R,
+  limit: usize,
+  lines: &Lines,
+  unfinished: &mut Vec<u8>,
+) -> std::io::Result<bool> {
+  let mut chunk = [0u8; READ_CHUNK_BYTES];
+  let mut remaining = limit;
+  loop {
+    let read = reader.read(&mut chunk).await?;
+    if read == 0 {
+      return Ok(false);
+    }
+    let accepted = read.min(remaining);
+    let mut rest = &chunk[..accepted];
+    while let Some(end) = rest.iter().position(|byte| *byte == b'\n') {
+      unfinished.extend_from_slice(&rest[..end]);
+      send_line(lines, std::mem::take(unfinished));
+      rest = &rest[end + 1..];
+    }
+    unfinished.extend_from_slice(rest);
+    if accepted < read {
+      return Ok(true);
+    }
+    remaining -= accepted;
+  }
+}
+
+enum ReadStopped {
+  Failed(std::io::Error),
+  OverLimit,
+}
+
+impl From<std::io::Error> for ReadStopped {
+  fn from(error: std::io::Error) -> Self {
+    Self::Failed(error)
   }
 }
 
@@ -166,10 +306,11 @@ async fn spawn_bin(
   cancel_id: Option<String>,
   output_grace_ms: Option<u64>,
   input: Option<String>,
+  on_line: LineChannel,
 ) -> Result<SpawnResult, String> {
   let output_grace = output_grace_ms.map(Duration::from_millis);
   let registration = cancel_id.map(|id| RUNNING.register(id)).transpose()?;
-  run_bin(program, args, cwd, timeout_ms, max_output_bytes, env, registration, TERM_GRACE, output_grace, input).await
+  run_bin(program, args, cwd, timeout_ms, max_output_bytes, env, registration, TERM_GRACE, output_grace, input, on_line.0).await
 }
 
 // tokio 把被喚醒的 task 排進目前 worker 的 LIFO slot，其他 worker 拿不走：在 worker
@@ -200,6 +341,7 @@ async fn run_bin(
   term_grace: Duration,
   output_grace: Option<Duration>,
   input: Option<String>,
+  lines: Option<Lines>,
 ) -> Result<SpawnResult, String> {
   let mut command = tokio::process::Command::new(&program);
   command
@@ -217,6 +359,9 @@ async fn run_bin(
       };
     }
   }
+  if lines.is_some() {
+    start_new_session(&mut command);
+  }
   let mut child = command
     .spawn()
     .map_err(|e| format!("failed to spawn `{program}`: {e}"))?;
@@ -228,8 +373,14 @@ async fn run_bin(
   let stdin = child.stdin.take();
 
   let pid = child.id();
+  let mut watchdog = match pid {
+    Some(pid) if lines.is_some() => watch_tree(pid, term_grace).map_err(|e| format!("failed to watch `{program}`: {e}"))?,
+    _ => None,
+  };
+  let watched = watchdog.is_some();
+  let stop_tree = Mutex::new(watchdog.as_mut().and_then(|watchdog| watchdog.stdin.take()));
   if let Some(registration) = &registration {
-    registration.set_pid(pid);
+    registration.set_process(pid, watched);
   }
   // 放在等待的 future 外面，逾時丟掉 future 時已經讀到的內容還在
   let mut stdout_bytes = Vec::new();
@@ -243,11 +394,23 @@ async fn run_bin(
     };
     let finish = async {
       let read = async {
-        let (stdout_capped, stderr_capped) = tokio::join!(
-          read_capped(stdout, max_output_bytes, &mut stdout_bytes),
-          read_capped(stderr, max_output_bytes, &mut stderr_bytes)
+        let Some(lines) = &lines else {
+          let (stdout_capped, stderr_capped) = tokio::join!(
+            read_capped(stdout, max_output_bytes, &mut stdout_bytes),
+            read_capped(stderr, max_output_bytes, &mut stderr_bytes)
+          );
+          return Ok::<_, std::io::Error>(stdout_capped? || stderr_capped?);
+        };
+        let within_limit = |over_limit| if over_limit { Err(ReadStopped::OverLimit) } else { Ok(()) };
+        let both = tokio::try_join!(
+          async { within_limit(read_lines(stdout, max_output_bytes, lines, &mut stdout_bytes).await?) },
+          async { within_limit(read_capped(stderr, max_output_bytes, &mut stderr_bytes).await?) }
         );
-        Ok::<_, std::io::Error>(stdout_capped? || stderr_capped?)
+        match both {
+          Ok(_) => Ok(false),
+          Err(ReadStopped::OverLimit) => Ok(true),
+          Err(ReadStopped::Failed(error)) => Err(error),
+        }
       };
       tokio::pin!(read);
       let truncated = match output_grace {
@@ -262,7 +425,11 @@ async fn run_bin(
       };
       // 不再收的那一刻起行程就會卡在寫 pipe 上，不主動終止就得等到逾時
       if truncated {
-        let _ = child.start_kill();
+        if watched {
+          stop_tree.lock().unwrap().take();
+        } else {
+          let _ = child.start_kill();
+        }
       }
       let status = child.wait().await?;
       Ok::<_, std::io::Error>((status.code(), truncated))
@@ -298,7 +465,10 @@ async fn run_bin(
       #[cfg(not(unix))]
       let _ = (term_grace, pid);
       #[cfg(unix)]
-      if let Some(pid) = pid {
+      if watched {
+        stop_tree.lock().unwrap().take();
+        let _ = tokio::time::timeout(term_grace, &mut run).await;
+      } else if let Some(pid) = pid {
         let sent = tokio::process::Command::new("/bin/kill")
           .args(["-TERM", &pid.to_string()])
           .status()
@@ -311,6 +481,19 @@ async fn run_bin(
       (None, !cancelled, cancelled, false)
     }
   };
+  if let Some(watchdog) = &mut watchdog {
+    if stop_tree.lock().unwrap().is_some() {
+      let _ = watchdog.start_kill();
+    }
+    let _ = tokio::time::timeout(term_grace + EXIT_GRACE, watchdog.wait()).await;
+  }
+  if let Some(lines) = &lines {
+    let last = std::mem::take(&mut stdout_bytes);
+    if !last.is_empty() && !timed_out && !cancelled && !truncated {
+      send_line(lines, last);
+    }
+    let _ = lines.send(None);
+  }
   Ok(SpawnResult {
     status,
     stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
@@ -557,6 +740,12 @@ fn read_rules_in(home: &std::path::Path, tool: &str) -> Result<Option<String>, S
   }
 }
 
+fn cancel_page_commands(commands: &RunningCommands) {
+  for prefix in ["commit-draft:", "git-commit:", "ask:"] {
+    commands.cancel_prefixed(prefix);
+  }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -566,8 +755,7 @@ pub fn run() {
     .plugin(tauri_plugin_updater::Builder::new().build())
     .on_page_load(|_, payload| {
       if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-        RUNNING.cancel_prefixed("commit-draft:");
-        RUNNING.cancel_prefixed("git-commit:");
+        cancel_page_commands(&RUNNING);
       }
     })
     .invoke_handler(tauri::generate_handler![
@@ -616,6 +804,15 @@ mod tests {
       .block_on(future)
   }
 
+  #[cfg(unix)]
+  #[test]
+  fn the_web_server_kills_a_process_tree_with_the_same_script() {
+    let source = include_str!("../../server/utils/ai-tools.ts");
+    let (_, rest) = source.split_once("const KILL_TREE = String.raw`").unwrap();
+    let (script, _) = rest.split_once('`').unwrap();
+    assert_eq!(script, KILL_TREE);
+  }
+
   #[test]
   fn spawn_bin_returns_output_within_timeout() {
     let result = block_on(spawn_bin(
@@ -628,6 +825,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ))
     .unwrap();
     assert_eq!(result.status, Some(0));
@@ -648,6 +846,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ))
     .unwrap();
     assert!(result.timed_out);
@@ -667,6 +866,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ))
     .unwrap();
 
@@ -688,6 +888,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ))
     else {
       panic!("expected a spawn error")
@@ -714,6 +915,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ));
 
     std::fs::remove_file(&file).ok();
@@ -739,6 +941,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ))
     .unwrap();
     assert!(result.timed_out);
@@ -770,6 +973,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ))
     .unwrap();
 
@@ -798,6 +1002,7 @@ mod tests {
       Duration::from_millis(300),
       None,
       None,
+      None,
     ))
     .unwrap();
 
@@ -824,6 +1029,7 @@ mod tests {
       None,
       Some(registration),
       Duration::from_millis(300),
+      None,
       None,
       None,
     )
@@ -943,6 +1149,7 @@ mod tests {
       TERM_GRACE,
       None,
       None,
+      None,
     ))
     .unwrap();
 
@@ -994,6 +1201,28 @@ mod tests {
   }
 
   #[test]
+  fn reloading_the_page_stops_every_question_and_keeps_the_login() {
+    let commands = RunningCommands::default();
+
+    let (first, second, login) = block_on(async {
+      let (first, second, login, ()) = tokio::join!(
+        run_sh(&commands, "ask:1:a", "exec sleep 5".into()),
+        run_sh(&commands, "ask:2:b", "exec sleep 5".into()),
+        run_sh(&commands, "ai-tool-login", "sleep 1; echo done".into()),
+        async {
+          tokio::time::sleep(Duration::from_millis(300)).await;
+          cancel_page_commands(&commands);
+        }
+      );
+      (first.unwrap(), second.unwrap(), login.unwrap())
+    });
+
+    assert!(first.cancelled && second.cancelled);
+    assert!(!login.cancelled);
+    assert_eq!(login.stdout, "done\n");
+  }
+
+  #[test]
   fn an_id_in_use_cannot_be_registered_twice() {
     let commands = RunningCommands::default();
     let first = commands.register("a".into()).unwrap();
@@ -1024,6 +1253,7 @@ mod tests {
             TERM_GRACE,
             None,
             None,
+            None,
           ))
         });
       }
@@ -1038,6 +1268,42 @@ mod tests {
       assert!(pids.iter().all(|pid| !is_alive(pid.trim())));
     });
     std::fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn quitting_also_ends_what_a_question_started() {
+    let commands = RunningCommands::default();
+    let (lines, recorded) = recorded_lines();
+
+    std::thread::scope(|scope| {
+      let registration = commands.register("ask:1:a".into()).unwrap();
+      scope.spawn(move || {
+        block_on(run_bin(
+          "/bin/sh".into(),
+          vec!["-c".into(), "trap '' TERM; sleep 30 >/dev/null 2>&1 & echo $!; wait".into()],
+          "/".into(),
+          10_000,
+          MAX,
+          None,
+          Some(registration),
+          Duration::from_secs(8),
+          None,
+          None,
+          Some(lines),
+        ))
+      });
+      std::thread::sleep(Duration::from_millis(500));
+      let pid = texts(&recorded)[0].clone().unwrap();
+      assert!(is_alive(&pid));
+
+      commands.stop_all(Duration::from_millis(300));
+      std::thread::sleep(Duration::from_millis(300));
+      let survived = is_alive(&pid);
+      if survived {
+        kill(&pid);
+      }
+      assert!(!survived, "the process started by the question is still running");
+    });
   }
 
   type MockWindow = tauri::WebviewWindow<tauri::test::MockRuntime>;
@@ -1153,6 +1419,7 @@ mod tests {
       TERM_GRACE,
       Some(Duration::from_millis(500)),
       None,
+      None,
     )
   }
 
@@ -1209,6 +1476,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ))
     .unwrap();
 
@@ -1322,6 +1590,7 @@ mod tests {
         TERM_GRACE,
         None,
         Some(long_input()),
+        None,
       );
       let (result, ()) = tokio::join!(run, async {
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -1386,6 +1655,191 @@ mod tests {
     assert_eq!(result["stdout"], "中文");
   }
 
+  type SentLines = Arc<Mutex<Vec<(Option<String>, std::time::Instant)>>>;
+
+  fn recorded_lines() -> (Lines, SentLines) {
+    let sent = SentLines::default();
+    let recorder = sent.clone();
+    let lines = Channel::new(move |body| {
+      recorder.lock().unwrap().push((body.deserialize().unwrap(), std::time::Instant::now()));
+      Ok(())
+    });
+    (lines, sent)
+  }
+
+  fn texts(sent: &SentLines) -> Vec<Option<String>> {
+    sent.lock().unwrap().iter().map(|(line, _)| line.clone()).collect()
+  }
+
+  fn sent(lines: &[&str]) -> Vec<Option<String>> {
+    lines.iter().map(|line| Some(line.to_string())).chain([None]).collect()
+  }
+
+  fn run_lines<'a>(
+    script: &str,
+    timeout_ms: u64,
+    max_output_bytes: usize,
+    registration: Option<Registration<'a>>,
+    lines: Lines,
+  ) -> impl std::future::Future<Output = Result<SpawnResult, String>> + 'a {
+    run_bin(
+      "/bin/sh".into(),
+      vec!["-c".into(), script.into()],
+      "/".into(),
+      timeout_ms,
+      max_output_bytes,
+      None,
+      registration,
+      Duration::from_millis(300),
+      Some(Duration::from_millis(500)),
+      None,
+      Some(lines),
+    )
+  }
+
+  #[test]
+  fn lines_arrive_while_the_command_is_still_running() {
+    let (lines, recorded) = recorded_lines();
+
+    let result = block_on(run_lines("echo one; echo err >&2; sleep 1; echo; echo two", 10_000, MAX, None, lines)).unwrap();
+
+    let finished = std::time::Instant::now();
+    assert_eq!(texts(&recorded), sent(&["one", "", "two"]));
+    assert!(finished - recorded.lock().unwrap()[0].1 >= Duration::from_millis(900));
+    assert_eq!(result.status, Some(0));
+    assert_eq!(result.stdout, "");
+    assert_eq!(result.stderr, "err\n");
+    assert!(!result.truncated);
+  }
+
+  #[test]
+  fn a_long_line_of_multibyte_text_arrives_whole() {
+    let (lines, recorded) = recorded_lines();
+    let text = "中文內容".repeat(17_000);
+    let result = block_on(run_bin(
+      "/bin/cat".into(),
+      vec![],
+      "/".into(),
+      10_000,
+      MAX,
+      None,
+      None,
+      TERM_GRACE,
+      None,
+      Some(format!("{text}\n{text}")),
+      Some(lines),
+    ))
+    .unwrap();
+
+    assert_eq!(result.status, Some(0));
+    assert!(texts(&recorded) == sent(&[&text, &text]), "the lines differ from the input");
+  }
+
+  #[test]
+  fn a_last_line_without_a_newline_arrives_even_when_a_background_process_holds_the_pipes() {
+    for script in ["printf 'one\\ntwo'", "sleep 2 & printf 'one\\ntwo'"] {
+      let (lines, recorded) = recorded_lines();
+      let result = block_on(run_lines(script, 10_000, MAX, None, lines)).unwrap();
+      assert_eq!(result.status, Some(0));
+      assert_eq!(texts(&recorded), sent(&["one", "two"]), "{script}");
+    }
+  }
+
+  #[test]
+  fn lines_over_the_limit_end_the_process_right_away() {
+    for (script, limit, expected) in [
+      ("echo one; echo two; echo three; exec sleep 5", 10, vec!["one", "two"]),
+      ("printf 123456789012; exec sleep 5", 10, vec![]),
+      ("echo one; sleep 0.3; printf 12345678901 >&2; exec sleep 5", 10, vec!["one"]),
+    ] {
+      let (lines, recorded) = recorded_lines();
+      let started = std::time::Instant::now();
+      let result = block_on(run_lines(script, 10_000, limit, None, lines)).unwrap();
+      assert!(result.truncated, "{script}");
+      assert!(!result.timed_out);
+      assert_eq!(texts(&recorded), sent(&expected), "{script}");
+      assert!(started.elapsed() < Duration::from_secs(2), "{script}");
+    }
+
+    let (lines, recorded) = recorded_lines();
+    let result = block_on(run_lines("echo one; echo 34567", 10_000, 10, None, lines)).unwrap();
+    assert!(!result.truncated);
+    assert_eq!(texts(&recorded), sent(&["one", "34567"]));
+  }
+
+  #[test]
+  fn cancelling_or_timing_out_stops_the_lines() {
+    let script = "echo $$; echo two; echo three; printf half; exec sleep 5";
+    for cancels in [true, false] {
+      let commands = RunningCommands::default();
+      let (lines, recorded) = recorded_lines();
+      let result = block_on(async {
+        let registration = commands.register("a".into()).unwrap();
+        let timeout_ms = if cancels { 10_000 } else { 400 };
+        let (result, ()) = tokio::join!(run_lines(script, timeout_ms, MAX, Some(registration), lines), async {
+          tokio::time::sleep(Duration::from_millis(400)).await;
+          if cancels {
+            commands.cancel("a");
+          }
+        });
+        result.unwrap()
+      });
+
+      assert_eq!((result.cancelled, result.timed_out), (cancels, !cancels));
+      let texts = texts(&recorded);
+      let pid = texts[0].clone().unwrap();
+      assert_eq!(texts, sent(&[&pid, "two", "three"]));
+      assert!(!is_alive(&pid));
+    }
+  }
+
+  fn assert_subprocess_ends(cancels: bool) {
+    let commands = RunningCommands::default();
+    let (lines, recorded) = recorded_lines();
+    let script = "sleep 30 >/dev/null 2>&1 & echo $!; wait";
+    block_on(async {
+      let registration = commands.register("a".into()).unwrap();
+      let timeout_ms = if cancels { 10_000 } else { 400 };
+      let (result, ()) = tokio::join!(run_lines(script, timeout_ms, MAX, Some(registration), lines), async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        if cancels {
+          commands.cancel("a");
+        }
+      });
+      result.unwrap();
+    });
+
+    let pid = texts(&recorded)[0].clone().unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let survived = is_alive(&pid);
+    if survived {
+      kill(&pid);
+    }
+    assert!(!survived, "the process started by the command is still running");
+  }
+
+  #[test]
+  fn cancelling_also_ends_what_the_command_started() {
+    assert_subprocess_ends(true);
+  }
+
+  #[test]
+  fn timing_out_also_ends_what_the_command_started() {
+    assert_subprocess_ends(false);
+  }
+
+  #[test]
+  fn the_webview_can_ask_for_lines() {
+    let (_app, window) = command_window();
+
+    let streamed = ipc(&window, "spawn_bin", spawn_body("echo hi", serde_json::json!({ "onLine": "__CHANNEL__:7" })));
+    assert_eq!(streamed["status"], 0);
+    assert_eq!(streamed["stdout"], "");
+
+    let plain = ipc(&window, "spawn_bin", spawn_body("echo hi", serde_json::json!({ "onLine": null })));
+    assert_eq!(plain["stdout"], "hi\n");
+  }
+
   #[test]
   fn spawn_bin_runs_the_command_in_the_given_cwd() {
     let dir = std::env::temp_dir().join(format!("spawn_bin_cwd_test_{}", std::process::id()));
@@ -1402,6 +1856,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ))
     .unwrap();
 
@@ -1412,7 +1867,7 @@ mod tests {
   #[test]
   fn spawn_bin_does_not_block_other_work_while_waiting_for_timeout() {
     block_on(async {
-      let slow = spawn_bin("/bin/sleep".into(), vec!["5".into()], "/".into(), 300, MAX, None, None, None, None);
+      let slow = spawn_bin("/bin/sleep".into(), vec!["5".into()], "/".into(), 300, MAX, None, None, None, None, LineChannel(None));
       let fast = async {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         42
@@ -1440,6 +1895,7 @@ mod tests {
       None,
       None,
       None,
+      LineChannel(None),
     ))
     .unwrap();
 

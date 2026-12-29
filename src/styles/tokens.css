@@ -37,6 +37,9 @@
   --sr-aside-hover: #2a2a2f;
   --sr-aside-line: #303036;
   --sr-track: #3b3b42;
+  --sr-question: #2a2a2f;
+  --sr-composer: #232327;
+  --sr-placeholder: #8f8f99;
   --sr-step-ring: #5c5c66;
   --sr-step-tick: #0d0d0f;
   --sr-toast-underline: #5a5a62;
@@ -130,6 +133,9 @@
   --sr-shadow-toast: inset 0 0 0 1px rgb(255 255 255 / 0.07), var(--sr-shadow-overlay);
   --sr-shadow-menu: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 32px -8px rgb(0 0 0 / 0.7);
   --sr-shadow-dialog: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 32px 80px -16px rgb(0 0 0 / 0.8);
+
+  --sr-shadow-composer: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  --sr-shadow-composer-focus: inset 0 0 0 1px rgb(255 255 255 / 0.2), 0 8px 24px -12px rgb(0 0 0 / 0.6);
 
   --sr-shadow-panel: inset 0 0 0 1px rgb(255 255 255 / 0.09), -24px 0 60px -12px rgb(0 0 0 / 0.75);
 

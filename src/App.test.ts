@@ -7,6 +7,7 @@ import { watch } from 'vue'
 import App from './App.vue'
 import ArchivedPanel from './components/ArchivedPanel.vue'
 import ArchivedView from './components/ArchivedView.vue'
+import AskPage from './components/AskPage.vue'
 import ChangesPage from './components/ChangesPage.vue'
 import RoadmapPanel from './components/RoadmapPanel.vue'
 import RoadmapView from './components/RoadmapView.vue'
@@ -51,6 +52,7 @@ const gateway = vi.hoisted(() => ({
   switchProject: vi.fn(),
   checkAppUpdate: vi.fn(async () => ({ status: 'current' })),
   checkAiTools: vi.fn(),
+  listAskRecords: vi.fn(async () => ({ ok: true, records: [] })),
 }))
 
 vi.mock('./api', () => ({ gateway }))
@@ -1882,5 +1884,52 @@ describe('app.vue：正在看哪一筆與 git、清單回來的先後', () => {
 
       expect([shown(), title(), scroller().scrollTop]).toEqual([['fix-login', 'active'], 'fix-login', 0])
     })
+  })
+})
+
+describe('app.vue：Ask 頁', () => {
+  const files = ['a.md', 'b.md'].map(file => item(file, 'other'))
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+  afterEach(() => app.unmount())
+
+  it('啟動時讀一次問過的問題；換到 Ask 只有 Ask 頁，打的字離開再回來還在', async () => {
+    const wrapper = await mountOnRoadmap(files)
+    expect(gateway.listAskRecords).toHaveBeenCalledTimes(1)
+    useViewStore().show('ask')
+    await flushPromises()
+    expect(wrapper.findComponent(AskPage).exists()).toBe(true)
+    expect(wrapper.findComponent(RoadmapView).exists()).toBe(false)
+    await wrapper.get('textarea').setValue('還沒送出')
+    useViewStore().show('changes')
+    await flushPromises()
+    expect(wrapper.findComponent(AskPage).exists()).toBe(false)
+    useViewStore().show('ask')
+    await flushPromises()
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('還沒送出')
+    expect(gateway.listAskRecords).toHaveBeenCalledTimes(1)
+  })
+
+  it('從詳情開著的頁換到 Ask：詳情收合，↑↓ 與 Esc 不作用在其他頁，回去後照常', async () => {
+    const wrapper = await mountOnRoadmap(files)
+    const roadmap = useRoadmapStore()
+    roadmap.openFile('a.md')
+    await flushPromises()
+    useViewStore().show('ask')
+    await flushPromises()
+    expect(wrapper.findComponent(RoadmapPanel).exists()).toBe(false)
+    const move = vi.spyOn(roadmap, 'move')
+    for (const key of ['ArrowDown', 'Escape'])
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    expect(move).not.toHaveBeenCalled()
+    useViewStore().show('roadmap')
+    await flushPromises()
+    roadmap.openFile('a.md')
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(roadmap.openFileName).toBe('b.md')
   })
 })

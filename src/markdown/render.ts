@@ -68,6 +68,7 @@ async function createMarkdownIt(interactive: boolean): Promise<Md> {
   if (interactive)
     applyTaskInteractivity(md)
   applyLinkPolicy(md)
+  applyOfflineImages(md)
   // roadmap 的兩支規則一律套用（唯讀／可互動兩個實例皆是）：兩者都只在 `env` 帶對應 key
   // 時才動作，不傳 roadmap 選項時退回原本輸出，兩個實例套用與否不影響任何既有呼叫端（design D4）
   applyRoadmapRefs(md)
@@ -88,13 +89,15 @@ export interface RenderOptions {
   /** roadmap 面板專用：引用連結解析與拆分表圖示；不傳時輸出與現況逐字相同（3.1 硬要求） */
   roadmap?: RoadmapRenderOptions
   itemName?: string
+  offline?: boolean
 }
 
 export async function renderMarkdown(source: string, options: RenderOptions = {}): Promise<string> {
   const md = await getMarkdownIt(options.interactive === true)
-  const env = options.roadmap
-    ? { resolveRoadmapRef: options.roadmap.resolveRef, roadmapSplitTable: options.roadmap.splitTable === true }
-    : {}
+  const env = {
+    ...(options.roadmap && { resolveRoadmapRef: options.roadmap.resolveRef, roadmapSplitTable: options.roadmap.splitTable === true }),
+    ...(options.offline && { offline: true }),
+  }
   const tokens = md.parse(source, env)
   if (options.itemName !== undefined && startsWithRepeatedTitle(tokens, options.itemName))
     tokens.splice(0, 3)
@@ -171,9 +174,9 @@ function applyLinkPolicy(md: Md): void {
   // 這支 md 實例獨佔一個堆疊就夠——不必把狀態塞進 env。
   const stack: boolean[] = []
 
-  md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
+  md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx]!
-    const external = isExternal(String(token.attrGet('href') ?? ''))
+    const external = !isOffline(env) && isExternal(String(token.attrGet('href') ?? ''))
     stack.push(external)
 
     if (!external)
@@ -187,6 +190,18 @@ function applyLinkPolicy(md: Md): void {
   md.renderer.rules.link_close = (tokens, idx, options, _env, self) => {
     return stack.pop() === false ? '</span>' : self.renderToken(tokens, idx, options)
   }
+}
+
+function isOffline(env: unknown): boolean {
+  return (env as { offline?: boolean } | undefined)?.offline === true
+}
+
+function applyOfflineImages(md: Md): void {
+  const fallback = md.renderer.rules.image!
+
+  md.renderer.rules.image = (tokens, idx, options, env, self) => isOffline(env)
+    ? md.utils.escapeHtml(self.renderInlineAsText(tokens[idx]!.children ?? [], options, env))
+    : fallback(tokens, idx, options, env, self)
 }
 
 /** `renderMarkdown` 透過 `env` 傳給兩支 roadmap 規則的資料（design D4）；不傳等同 `{}` */

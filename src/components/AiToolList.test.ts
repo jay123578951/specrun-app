@@ -3,7 +3,7 @@ import type { AiToolId, AiToolLoginResult, AiToolStatus } from '../api/ai-tools'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { h, nextTick } from 'vue'
 import { AI_TOOLS } from '../api/ai-tools'
 import { useAiToolsStore } from '../stores/ai-tools'
 import AiToolList from './AiToolList.vue'
@@ -36,7 +36,7 @@ async function show(claude: AiToolStatus, codex: AiToolStatus, selected: AiToolI
 
 const row = (id: AiToolId) => wrapper.get(`[data-testid="ai-tool-${id}"]`)
 const radio = (id: AiToolId) => row(id).get<HTMLInputElement>('input[type="radio"]').element
-const statusText = (id: AiToolId) => row(id).get(`#ai-tool-${id}-status`).text()
+const statusText = (id: AiToolId) => row(id).get(`[id="${radio(id).getAttribute('aria-describedby')}"]`).text()
 const buttons = (id: AiToolId) => row(id).findAll('button').filter(each => !each.classes('icon-btn')).map(each => each.text())
 const button = (id: AiToolId, text: string) => row(id).findAll('button').find(each => each.text() === text)!
 const chosen = () => AI_TOOLS.map(tool => tool.id).filter(id => radio(id).checked)
@@ -142,7 +142,9 @@ describe('aiToolList', () => {
 
     it('方向鍵可以切換：兩個圓點是同一組原生單選鈕', async () => {
       await show(IN, IN, 'claude')
-      expect(new Set(AI_TOOLS.map(({ id }) => `${radio(id).type} ${radio(id).name}`))).toEqual(new Set(['radio ai-tool']))
+      expect(AI_TOOLS.map(({ id }) => radio(id).type)).toEqual(['radio', 'radio'])
+      expect(radio('claude').name).not.toBe('')
+      expect(radio('codex').name).toBe(radio('claude').name)
       expect(AI_TOOLS.every(({ id }) => !radio(id).disabled)).toBe(true)
     })
 
@@ -316,6 +318,20 @@ describe('aiToolList', () => {
     expect(row('codex').findAll('[role="status"]').map(each => each.element)).toEqual(regions)
     expect(regions.map(each => each.textContent!.trim())).toEqual(['Codex: Couldn\'t check', 'Error loading configuration'])
     expect(radio('codex').getAttribute('aria-describedby')).toBe(regions[0]!.id)
+  })
+
+  it('同一頁有兩份清單：單選鈕各自成一組，每個圓點指到自己那一份的狀態文字', async () => {
+    const page = mount({ render: () => h('div', [h(AiToolList), h(AiToolList)]) })
+    await show(IN, OUT)
+    const lists = page.findAll('[role="radiogroup"]')
+    const names = lists.map(list => new Set(list.findAll<HTMLInputElement>('input[type="radio"]').map(each => each.element.name)))
+    expect(names.map(each => each.size)).toEqual([1, 1])
+    expect(new Set(names.flatMap(each => [...each])).size).toBe(2)
+
+    const described = lists.flatMap(list => list.findAll('input[type="radio"]').map(each => list.get(`[id="${each.attributes('aria-describedby')}"]`)))
+    expect(described.map(each => each.text())).toEqual(['Claude Code: Logged in', 'Codex: Not logged in', 'Claude Code: Logged in', 'Codex: Not logged in'])
+    expect(new Set(described.map(each => each.attributes('id'))).size).toBe(4)
+    page.unmount()
   })
 
   it('焦點所在的按鈕消失時，焦點留在清單裡', async () => {

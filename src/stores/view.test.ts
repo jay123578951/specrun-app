@@ -41,6 +41,22 @@ function parkedItem(name: string): ParkedSummary {
   return { name, completedTasks: 1, totalTasks: 3, status: 'in-progress', parkedAt: 1, currentSection: null, summary: '', createdAt: null }
 }
 
+describe('view store：Ask', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  it('換到 Ask 後待開目標作廢，右欄不算看得到', () => {
+    const view = useViewStore()
+    view.openOn('specs', 'foo')
+    view.show('ask')
+    expect(view.currentView).toBe('ask')
+    expect(view.pendingOpen).toBeNull()
+    expect(view.asideVisible).toBe(false)
+  })
+})
+
 describe('view store：openOn／pendingOpen', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

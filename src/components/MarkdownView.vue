@@ -15,6 +15,7 @@ const props = defineProps<{
   /** Roadmap 面板專用：引用連結解析與拆分表圖示；不傳時輸出與現況逐字相同（design D4） */
   roadmap?: RoadmapRenderOptions
   itemName?: string
+  offline?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -46,9 +47,9 @@ function indexOfSameTask(text: string, before: string[], after: string[]): numbe
   return isUnique(before) && isUnique(after) ? after.indexOf(text) : -1
 }
 
-watch([() => props.source, () => props.interactive, () => props.roadmap, () => props.itemName], async ([source, interactive, roadmap, itemName]) => {
+watch([() => props.source, () => props.interactive, () => props.roadmap, () => props.itemName, () => props.offline], async ([source, interactive, roadmap, itemName, offline]) => {
   const mine = ++seq
-  const rendered = await renderMarkdown(source, { interactive, roadmap, itemName })
+  const rendered = await renderMarkdown(source, { interactive, roadmap, itemName, offline })
   if (mine !== seq)
     return
 

@@ -1,4 +1,4 @@
-import type { AppView } from './view'
+import type { ProjectPage } from './view'
 import { defineStore } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
 import { gateway } from '../api'
@@ -8,7 +8,7 @@ import { useProjectsStore } from './projects'
 import { useRoadmapStore } from './roadmap'
 import { useSpecsStore } from './specs'
 
-type FetchedPage = Exclude<AppView, 'changes'>
+type FetchedPage = Exclude<ProjectPage, 'changes'>
 
 const FETCH_COUNT: Record<FetchedPage, () => Promise<number | null>> = {
   specs: async () => {
@@ -35,7 +35,7 @@ export const usePageCountsStore = defineStore('page-counts', () => {
 
   const fetched = shallowRef(UNKNOWN)
 
-  const counts = computed<Record<AppView, number | null>>(() => ({
+  const counts = computed<Record<ProjectPage, number | null>>(() => ({
     changes: changes.firstLoadPending || changes.blockingError ? null : changes.activeCount,
     ...fetched.value,
   }))

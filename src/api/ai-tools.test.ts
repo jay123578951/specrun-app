@@ -1,10 +1,11 @@
-import type { AiToolId, AiToolStatuses } from './ai-tools'
+import type { AiToolCommand, AiToolId, AiToolStatuses, LoginRun } from './ai-tools'
 import { execFile } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { activeAiTool, checkCommand, isAiToolId, loginCommand, loginFailureReason, loginWith, parseCheck } from './ai-tools'
+import { activeAiTool, checkCommand, isAiToolId, loginCommand, loginFailureReason, loginWith, parseCheck, readCommand, readWith } from './ai-tools'
+import { READ_LIMITS, READ_LIMITS_VARIABLE } from './ask/read-limits'
 
 const LOGGED_IN = { state: 'logged-in' } as const
 const LOGGED_OUT = { state: 'logged-out' } as const
@@ -122,17 +123,17 @@ describe('檢查狀態', () => {
 
   it('逾時的時候採用已經有結果的那一家，並停掉還在執行的工具', async () => {
     const marker = path.join(home, 'survived')
-    await install({ claude: CLAUDE_IN, codex: `sleep 1; touch "${marker}"` })
-    const result = await run(checkCommand(false), { timeoutMs: 500 })
+    await install({ claude: CLAUDE_IN, codex: `sleep 3; touch "${marker}"` })
+    const result = await run(checkCommand(false), { timeoutMs: 2_000 })
 
     expect(result.timedOut).toBe(true)
     expect(parseCheck(result)).toEqual({
       claude: LOGGED_IN,
       codex: { state: 'unknown', reason: 'The check did not finish within 15 seconds.' },
     })
-    await new Promise(resolve => setTimeout(resolve, 1_000))
+    await new Promise(resolve => setTimeout(resolve, 1_500))
     await expect(run({ program: '/bin/ls', args: [marker] })).resolves.toMatchObject({ exitCode: 1 })
-  })
+  }, 15_000)
 
   it('沒有逾時卻沒印完時，寫成檢查中斷', () => {
     const stopped = { state: 'unknown', reason: 'The check stopped before it finished.' }
@@ -277,5 +278,98 @@ describe('activeAiTool', () => {
   it('選定的那家沒安裝或檢查不出來時仍然是它', () => {
     expect(activeAiTool('claude', statuses(NOT_INSTALLED, LOGGED_IN))).toBe('claude')
     expect(activeAiTool('codex', statuses(LOGGED_IN, { state: 'unknown', reason: 'x' }))).toBe('codex')
+  })
+})
+
+describe('讀檔用的執行方式', () => {
+  const ODD = '/work/中文 a/it\'s "b" $HOME'
+
+  it.each([
+    ['claude', 'printf "%s\\n" "$@"', () => READ_LIMITS.claude.settings([ODD, '/work/b'])],
+    ['codex', 'if [ "$1" = mcp ]; then echo "[]"; elif [ "$1" = sandbox ]; then exit 42; else printf "%s\\n" "$@"; fi', () => `permissions.specrun-ask=${READ_LIMITS.codex.settings([ODD, '/work/b'])}`],
+  ] as const)('%s：從 zsh 登入 shell 執行時，限制原樣傳到工具', async (id, body, expected) => {
+    await install({ [id]: body })
+    await writeFile(path.join(home, '.zshrc'), `echo Welcome\nexport PATH="${bin}:/usr/bin:/bin"\n`)
+    const command = readCommand(id, [ODD, '/work/b'], true)
+    const { exitCode, stdout } = await run(command, { env: command.env })
+    expect(exitCode).toBe(0)
+    expect(stdout.split('\n')).toContain(expected())
+  })
+
+  const MARK = '__specrun_ai_tool__ answer'
+  const event = (value: unknown) => JSON.stringify(value)
+  const message = (text: string, phase?: string) => event({ type: 'item.completed', item: { type: 'agent_message', text, phase } })
+
+  async function read(id: AiToolId, printed: string[], result: Partial<LoginRun> = {}, { signal = new AbortController().signal, realPath = async (each: string) => `/real${each}` } = {}) {
+    const lines: string[] = []
+    const calls: { command: AiToolCommand, timeoutMs: number, input?: string }[] = []
+    const answer = await readWith({
+      viaLoginShell: false,
+      realPath,
+      run: async (command, timeoutMs, _signal, input, onLine) => {
+        calls.push({ command, timeoutMs, input })
+        printed.forEach(line => onLine!(line))
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false, ...result }
+      },
+    }, id, { folders: ['/a', '/b'], input: '問題 $skill' }, line => lines.push(line), signal)
+    return { answer, lines, calls }
+  }
+
+  it('只傳出標記之後的每一行，回答取自最後的結果', async () => {
+    const noise = event({ type: 'result', result: 'noise' })
+    const printed = [event({ type: 'system' }), 'not json', '', event({ type: 'result', result: '回答' })]
+    const { answer, lines, calls } = await read('claude', ['Welcome', noise, '', MARK, ...printed])
+    expect(lines).toEqual(printed)
+    expect(answer).toEqual({ kind: 'answered', text: '回答' })
+    expect(calls).toEqual([{
+      command: expect.objectContaining({ env: { [READ_LIMITS_VARIABLE]: READ_LIMITS.claude.settings(['/real/a', '/real/b']) } }),
+      timeoutMs: 300_000,
+      input: '問題 $skill',
+    }])
+  })
+
+  it('codex 的中途說明不是回答', async () => {
+    expect((await read('codex', [MARK, message('先找檔案', 'commentary'), message('回答', 'final_answer'), message('補充', 'commentary')])).answer).toEqual({ kind: 'answered', text: '回答' })
+    expect((await read('codex', [MARK, message('先找檔案', 'commentary')])).answer).toEqual({ kind: 'failed', reason: 'Codex stopped without an answer (exit code 0).' })
+    expect((await read('codex', [MARK, message('沒有 phase 的版本')])).answer).toEqual({ kind: 'answered', text: '沒有 phase 的版本' })
+  })
+
+  it.each(['claude', 'codex'] as const)('%s 真的輸出', async (id) => {
+    const recorded = (await readFile(path.join(import.meta.dirname, `ask/fixtures/${id}.jsonl`), 'utf8')).trimEnd().split('\n')
+    const { answer, lines } = await read(id, [MARK, ...recorded])
+    expect(lines).toEqual(recorded)
+    expect(answer.kind).toBe('answered')
+  })
+
+  it('沒有回答成功的原因：額度用完、逾時、印太多、工具自己的錯誤', async () => {
+    const limit = event({ type: 'turn.failed', error: { message: 'You\'ve hit your usage limit.' } })
+    expect((await read('codex', [MARK, limit], { exitCode: 1 })).answer).toEqual({ kind: 'failed', reason: 'You\'ve hit your usage limit.' })
+    expect((await read('claude', [MARK], { exitCode: null, timedOut: true })).answer).toEqual({ kind: 'failed', reason: 'Claude Code did not finish within 5 minutes.' })
+    expect((await read('claude', [MARK], { exitCode: null, truncated: true })).answer).toEqual({ kind: 'failed', reason: 'Claude Code was stopped because it printed more than 64 MB.' })
+    expect((await read('claude', [], { exitCode: 1, stderr: `Error: zshrc\n${MARK}\nerror: unknown option\n` })).answer).toEqual({ kind: 'failed', reason: 'error: unknown option' })
+  })
+
+  it('停止之後不再傳出任何一行', async () => {
+    const controller = new AbortController()
+    const lines: string[] = []
+    const answer = await readWith({
+      viaLoginShell: false,
+      realPath: async each => each,
+      run: async (_command, _timeoutMs, _signal, _input, onLine) => {
+        onLine!(MARK)
+        onLine!('one')
+        controller.abort()
+        onLine!(event({ type: 'result', result: '晚到' }))
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+      },
+    }, 'claude', { folders: ['/a'], input: '' }, line => lines.push(line), controller.signal)
+    expect(lines).toEqual(['one'])
+    expect(answer).toEqual({ kind: 'cancelled' })
+  })
+
+  it('專案資料夾解不開或一開始就停止時，不執行 AI', async () => {
+    const missing = await read('claude', [], {}, { realPath: () => Promise.reject(new Error('no such folder')) })
+    expect(missing).toMatchObject({ answer: { kind: 'failed', reason: 'Claude Code could not start: no such folder' }, calls: [] })
+    expect(await read('claude', [], {}, { signal: AbortSignal.abort() })).toMatchObject({ answer: { kind: 'cancelled' }, calls: [] })
   })
 })

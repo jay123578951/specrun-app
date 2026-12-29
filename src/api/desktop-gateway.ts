@@ -2,6 +2,8 @@ import type { OpenSpecGateway } from './types'
 import { cancelAiToolLogin, checkAiTools, getSelectedAiTool, loginAiTool, selectAiTool } from './desktop/ai-tools'
 import { checkAppUpdate, installAppUpdate, restartApp } from './desktop/app-update'
 import { getArchivedDetail, listArchived } from './desktop/archived'
+import { askQuestion } from './desktop/ask'
+import { deleteAskRecord, listAskRecords, saveAskRecord } from './desktop/ask-records'
 import { applyOverride, checkCliUpdate, cliSettings, redetect } from './desktop/cli'
 import { draftCommitMessage } from './desktop/commit-draft'
 import { diagnostics } from './desktop/diagnostics'
@@ -83,6 +85,11 @@ export const desktopGateway: OpenSpecGateway = {
   selectAiTool,
   loginAiTool,
   cancelAiToolLogin,
+
+  askQuestion,
+  listAskRecords,
+  saveAskRecord,
+  deleteAskRecord,
 
   checkAppUpdate,
   installAppUpdate,

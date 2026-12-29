@@ -124,7 +124,7 @@
 
 鍵盤選取的外框 SHALL 只在最近一次操作是鍵盤時出現，由程式移動焦點時也一樣，按鈕以外的控制項也照這條。最近一次操作是滑鼠時 MUST NOT 出現，焦點仍 SHALL 移到該去的地方。單獨按修飾鍵，或按帶 Cmd、Ctrl 的組合鍵，不算鍵盤操作。文字輸入框不受這條限制，用滑鼠點選時 MAY 有外框。控制項整個看得到時，外框的四邊也 SHALL 完整，MUST NOT 被可捲動的區塊切掉。
 
-詳情的分頁 SHALL 也是兩端半圓的按鈕。亮底深字的實心按鈕 SHALL 只用於那一區唯一需要使用者動手的事：Settings 更新落後流程檔的 Update、Changes 頁 Git 區在合併做到一半或有衝突時的 `Copy`，以及合併的彈窗裡的 Merge 或 `Copy`。
+詳情的分頁 SHALL 也是兩端半圓的按鈕。亮底深字的實心按鈕 SHALL 只用於那一區唯一需要使用者動手的事：Settings 更新落後流程檔的 Update、Changes 頁 Git 區在合併做到一半或有衝突時的 `Copy`，合併的彈窗裡的 Merge 或 `Copy`、推送的彈窗裡的 `Push`，以及 commit 的彈窗裡的 `Commit`。
 
 下列控制項不在此限：側欄的項目、toast 的關閉鈕與 `Show details`（加底線的文字）、Git 區失敗訊息的關閉鈕、`Show details` 與 `Copy`（加底線的文字）、側欄專案旁的移除鈕、展開或收合一段清單的整列、Git 區的 `History`、錯誤原因彈窗的 `Close` 與合併彈窗的 `Cancel`（靜止時只有文字，移上去才有底色）。
 
