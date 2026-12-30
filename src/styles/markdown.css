@@ -468,3 +468,48 @@
 .md-body.ask-lead + .md-body.ask-body > :not(h1, h2, h3, h4):first-child { margin-top: 20px; }
 .md-body:is(.ask-lead, .ask-body) > :last-child,
 .md-body.ask-body > :last-child > li:last-child { margin-bottom: 0; }
+
+/* 回答裡的圖。mermaid 13 的 SVG 從 `--mermaid-*` 變數取色，沒給的才用它自己推的顏色 */
+.ask-diagram {
+  --mermaid-background: var(--sr-panel);
+  --mermaid-mainBkg: var(--sr-diagram-actor);
+  --mermaid-primaryColor: var(--sr-diagram-actor);
+  --mermaid-primaryTextColor: var(--sr-text);
+  --mermaid-primaryBorderColor: var(--sr-diagram-border);
+  --mermaid-secondaryColor: var(--sr-surface-hover);
+  --mermaid-tertiaryColor: var(--sr-surface);
+  --mermaid-lineColor: var(--sr-ring);
+  --mermaid-textColor: var(--sr-text);
+  --mermaid-nodeTextColor: var(--sr-text);
+  --mermaid-edgeLabelBackground: var(--sr-bg);
+  --mermaid-actorBkg: var(--sr-diagram-actor);
+  --mermaid-actorBorder: var(--sr-diagram-border);
+  --mermaid-actorTextColor: var(--sr-text);
+  --mermaid-actorLineColor: var(--sr-diagram-border);
+  --mermaid-signalColor: var(--sr-ring);
+  --mermaid-signalTextColor: var(--sr-text-2);
+  --mermaid-labelBoxBkgColor: var(--sr-diagram-actor);
+  --mermaid-labelTextColor: var(--sr-text);
+  --mermaid-noteBkgColor: var(--sr-diagram-note);
+  --mermaid-noteTextColor: var(--sr-text);
+  --mermaid-noteBorderColor: var(--sr-accent);
+  --mermaid-specialStateColor: var(--sr-accent-bright);
+  --mermaid-transitionLabelColor: var(--sr-text-2);
+  --mermaid-erMarkerFill: var(--sr-bg);
+}
+
+.ask-diagram svg.mermaid { display: block; height: auto; margin: 0 auto; }
+.ask-diagram svg.mermaid .edgeLabel rect { stroke: none; fill: var(--sr-bg); }
+.ask-diagram svg.mermaid .edgeLabel text { fill: var(--sr-diagram-label); font-size: 13px; }
+.ask-diagram svg.mermaid :is(.node rect, rect.actor) { rx: 9px; ry: 9px; }
+.ask-diagram svg.mermaid:not([aria-roledescription="sankey"]) .node :is(rect, polygon, circle[fill], path[fill]):not([fill="none"], .state-start, .state-end, .end-state-inner) { fill: var(--sr-diagram-node); stroke: var(--sr-diagram-border); }
+.ask-diagram svg.mermaid .node text { fill: var(--sr-text); }
+.ask-diagram svg.mermaid rect.rect { fill-opacity: 0.12; }
+/* mermaid 的 sankey 在連線上寫死行內 `mix-blend-mode: multiply`，疊在深色底上幾乎全黑 */
+.ask-diagram svg.mermaid .link { mix-blend-mode: normal !important; }
+.ask-diagram svg.mermaid .sequenceNumber { fill: var(--sr-bg); }
+.ask-diagram svg.mermaid :is(.c4-boundary-label, .c4-boundary-type, .packetByte, .packetTitle) { fill: var(--sr-text-2); }
+
+.ask-diagram-zoom { background: var(--sr-diagram-backdrop); }
+.ask-diagram-zoom::backdrop { background: transparent; }
+.ask-diagram-zoom svg.mermaid { width: 100%; height: 100%; max-width: none !important; }

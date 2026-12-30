@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Toast } from '../stores/changes'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { useAskStore } from '../stores/ask'
 import { useChangesStore } from '../stores/changes'
 import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
@@ -19,6 +20,10 @@ const settings = useSettingsStore()
 const view = useViewStore()
 const besideDetails = computed(() => view.asideVisible && !settings.isOpen)
 const projects = useProjectsStore()
+const ask = useAskStore()
+const COMPOSER_GAP_PX = 16
+const aboveComposer = computed(() => view.currentView === 'ask' && ask.openId !== null && !settings.isOpen)
+const bottom = computed(() => aboveComposer.value ? `${ask.composerHeight + COMPOSER_GAP_PX}px` : undefined)
 const opened = shallowRef<InstanceType<typeof ErrorDetails>['$props']>()
 
 function showDetails({ message, detail = '' }: Toast): void {
@@ -79,6 +84,7 @@ watch(() => store.toasts.map(toast => toast.id), (ids, previous) => {
       ref="stack"
       class="z-toast pointer-events-none fixed bottom-[28px] left-[224px] flex flex-col items-center gap-[8px] px-[24px]"
       :class="besideDetails ? 'right-[340px] max-[1180px]:right-[290px]' : 'right-[8px]'"
+      :style="{ bottom }"
       data-test="toast-stack"
       @pointerover="setHovered(true)"
       @pointerleave="setHovered(false)"

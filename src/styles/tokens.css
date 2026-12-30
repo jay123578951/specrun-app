@@ -119,6 +119,13 @@
   --sr-lane-6: #8b9df2;
   --sr-lane-7: #5fc9bd;
   --sr-lane-ink: #0d0d0f;
+  --sr-diagram-node: #232328;
+  --sr-diagram-actor: #26262b;
+  --sr-diagram-border: #4b4b52;
+  --sr-diagram-label: #b9b9c1;
+  --sr-diagram-note: #2d3a40;
+  --sr-diagram-backdrop: rgb(6 6 7 / 0.97);
+
   --sr-commit-selected: #34343a;
   --sr-commit-sha: #2c2c31;
   --sr-commit-fold: #3a3a41;

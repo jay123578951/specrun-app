@@ -1,9 +1,24 @@
 <script setup lang="ts">
 import type { Answer, Source, SourceNote } from '../api/ask/types'
+import { computed, useId, useTemplateRef } from 'vue'
 import { describeFile } from '../api/ask/places'
+import { splitDiagrams } from '../markdown/split-diagrams'
+import { answerForPeople, copyRich } from '../utils/copy-answer'
+import { toastCopy } from '../utils/copy-toast'
+import AskDiagram from './AskDiagram.vue'
 import MarkdownView from './MarkdownView.vue'
 
-defineProps<{ answer: Answer }>()
+const props = defineProps<{ answer: Answer }>()
+defineEmits<{ rendered: [] }>()
+
+const root = useTemplateRef<HTMLElement>('root')
+const sourcesId = useId()
+const parts = computed(() => splitDiagrams(props.answer.body))
+
+function copyAnswer(): void {
+  const content = answerForPeople(root.value!)
+  void toastCopy(copyRich(content), content.hasDiagram ? 'Answer copied, without the diagram' : 'Answer copied', 'Could not copy the answer.')
+}
 
 const ICONS = {
   spec: 'i-lucide-file-text',
@@ -22,7 +37,7 @@ function noteText({ text, line, endLine }: SourceNote): string {
 </script>
 
 <template>
-  <div>
+  <div ref="root">
     <ul v-if="answer.projects.length > 0" class="mb-[12px] flex flex-wrap gap-[6px]" aria-label="Projects looked in" data-test="answer-projects">
       <li
         v-for="project in answer.projects"
@@ -35,11 +50,14 @@ function noteText({ text, line, endLine }: SourceNote): string {
       </li>
     </ul>
 
-    <MarkdownView v-if="answer.conclusion" class="ask-lead" :source="answer.conclusion" offline />
-    <MarkdownView v-if="answer.body" class="ask-body" :source="answer.body" offline />
+    <MarkdownView v-if="answer.conclusion" class="ask-lead" :source="answer.conclusion" offline @rendered="$emit('rendered')" />
+    <template v-for="(part, index) in parts" :key="index">
+      <MarkdownView v-if="part.kind === 'text'" class="ask-body" :source="part.source" offline @rendered="$emit('rendered')" />
+      <AskDiagram v-else :source="part.source" @rendered="$emit('rendered')" />
+    </template>
 
-    <section v-if="answer.sources.length > 0" class="mt-[28px]" aria-labelledby="ask-sources" data-test="sources">
-      <h3 id="ask-sources" class="mb-[6px] text-ui-sm text-text-3 font-normal">
+    <section v-if="answer.sources.length > 0" class="mt-[28px]" :aria-labelledby="sourcesId" data-test="sources">
+      <h3 :id="sourcesId" class="mb-[6px] text-ui-sm text-text-3 font-normal">
         Sources
       </h3>
       <ul>
@@ -63,5 +81,10 @@ function noteText({ text, line, endLine }: SourceNote): string {
         </li>
       </ul>
     </section>
+
+    <button type="button" class="btn mb-[18px] mt-[14px]" title="Copy the answer to share with people" data-test="copy-answer" @click="copyAnswer">
+      <span class="i-lucide-copy h-[14px] w-[14px]" aria-hidden="true" />
+      Copy answer
+    </button>
   </div>
 </template>

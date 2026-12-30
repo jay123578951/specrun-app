@@ -183,7 +183,7 @@ describe('打開 Ask 頁', () => {
     await leave()
     await goAsk()
     expect(wrapper.get('[data-test="asked"]').text()).toBe('問題 b')
-    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.get('textarea').attributes('placeholder')).toBe('Ask a follow-up')
   })
 
   it('送出後左邊最上面多了這一題；兩題同時查時清單兩題都是進行中，各自顯示回答', async () => {
@@ -357,7 +357,7 @@ describe('登入過期與換一家', () => {
     expect(gateway.checkAiTools.mock.calls.length).toBe(checks)
   })
 
-  it('在 Ask 頁改選 Codex，Settings 的圓點在 Codex；按 Ask again 由 Codex 重查', async () => {
+  it('在 Ask 頁改選 Codex，Settings 的圓點在 Codex；再送出由 Codex 回答', async () => {
     const page = await start()
     await loginExpired(page, true)
     await page.click({ trigger: async () => askRadio('codex').click() })
@@ -367,7 +367,9 @@ describe('登入過期與換一家', () => {
     await openAiSettings()
     expect(settingsRadio('codex').checked).toBe(true)
     await closeSettings()
-    await page.click(page.wrapper.get('[data-test="ask-again"]'))
+    useAskStore().draft = '標章怎麼申請？'
+    await useAskStore().submit()
+    await flushPromises()
     expect(runs[1]!.request).toMatchObject({ tool: 'codex', question: '標章怎麼申請？' })
   })
 })

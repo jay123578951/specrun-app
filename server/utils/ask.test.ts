@@ -94,7 +94,7 @@ interface FakeEvent {
 }
 
 function ask(over: Partial<AskRequest> = {}, onStep: (step: FoundStep) => void = () => {}, signal = new AbortController().signal): Promise<AskResult> {
-  return webGateway.askQuestion({ id: ID, tool: 'claude', question: '標章怎麼申請？', scope: 'auto', ...over }, onStep, signal)
+  return webGateway.askQuestion({ id: ID, tool: 'claude', question: '標章怎麼申請？', scope: 'auto', earlier: [], ...over }, onStep, signal)
 }
 
 function reads(path: string): string {
@@ -182,9 +182,37 @@ describe('網頁版提問', () => {
     expect(tools.args()).toEqual([])
   }, 15_000)
 
+  it('前面的問答傳得到 AI，前一次沒有回答也收', async () => {
+    tools.claude(tools.print('out', answers('好')))
+    const earlier = [
+      { question: '第一題', scope: 'auto' as const, projects: ['ds'], answer: '30 天' },
+      { question: '第二題', scope: ['ui'], projects: [], answer: null },
+    ]
+    expect(await ask({ earlier })).toMatchObject({ kind: 'answered' })
+    for (const part of ['Question: 第一題', 'Answer:\n30 天', 'Question: 第二題', 'Answer: (no answer)'])
+      expect(tools.read('input')).toContain(part)
+  }, 15_000)
+
+  it('改用 Codex 追問時前面的問答交給 Codex，`$名稱` 不會被當成 skill', async () => {
+    const events = [{ type: 'item.completed', item: { type: 'agent_message', text: '好' } }, { type: 'turn.completed' }]
+    tools.codex(tools.print('out', events.map(event => `${JSON.stringify(event)}\n`).join('')))
+    const earlier = [{ question: '$deploy 怎麼跑？', scope: 'auto' as const, projects: ['ds'], answer: '看 `$HOME`' }]
+    expect(await ask({ tool: 'codex', earlier })).toMatchObject({ kind: 'answered' })
+    for (const part of ['Question: $\u200Bdeploy 怎麼跑？', 'Answer:\n看 `$\u200BHOME`'])
+      expect(tools.read('input')).toContain(part)
+  }, 15_000)
+
+  it('前面的問答格式不對時回 400，沒有執行 AI', async () => {
+    tools.claude(tools.print('out', answers('好')))
+    const body = JSON.stringify({ id: ID, tool: 'claude', question: '標章？', scope: 'auto', earlier: [{ question: 'q' }] })
+    const res = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+    expect(res.status).toBe(400)
+    expect(tools.args()).toEqual([])
+  })
+
   it('不是 application/json 的要求回 400，沒有執行 AI', async () => {
     tools.claude(tools.print('out', answers('好')))
-    const body = JSON.stringify({ id: ID, tool: 'claude', question: '標章？', scope: 'auto' })
+    const body = JSON.stringify({ id: ID, tool: 'claude', question: '標章？', scope: 'auto', earlier: [] })
     const res = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'text/plain' }, body })
     expect(res.status).toBe(400)
     expect(tools.args()).toEqual([])

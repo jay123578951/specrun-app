@@ -71,6 +71,12 @@ describe('桌面版的紀錄', () => {
     expect(await listAskRecords()).toEqual({ ok: true, records: [recordOf(ID)] })
   })
 
+  it('資料夾沒有讀取權限：回失敗並寫出原因，不是沒有問過', async () => {
+    await saveAskRecord(recordOf(ID))
+    chmodSync(folder, 0o000)
+    expect(await listAskRecords()).toEqual({ ok: false, message: expect.stringMatching(/^Could not read the saved questions: .*EACCES/) })
+  })
+
   it('代號是路徑時拒絕，設定檔不受影響', async () => {
     const config = join(root.path, 'specrun-app', 'config.json')
     mkdirSync(folder, { recursive: true })

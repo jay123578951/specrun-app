@@ -1,7 +1,7 @@
 import type { AiToolAnswer, AiToolId, ReadRequest } from '../ai-tools'
 import type { FoundStep } from './events'
 import type { AskFileHost } from './places'
-import type { AskRequest, AskResult } from './types'
+import type { AskRequest, AskResult, EarlierTurn } from './types'
 import { isAiToolId } from '../ai-tools'
 import { parseAnswer } from './answer'
 import { createStepReader } from './events'
@@ -19,16 +19,31 @@ export type AskLine = { step: FoundStep } | { result: AskResult }
 export const INVALID_ASK: AskResult = notAsked('The request is not valid.')
 
 export function askRequestOf(value: unknown): AskRequest | null {
-  const { id, tool, question, scope } = (value ?? {}) as Record<string, unknown>
+  const { id, tool, question, scope, earlier } = (value ?? {}) as Record<string, unknown>
   if (!isRecordId(id) || !isAiToolId(tool) || typeof question !== 'string' || !question.trim())
     return null
-  if (scope === 'auto')
-    return { id, tool, question, scope }
-  const isPaths = Array.isArray(scope) && scope.length > 0 && scope.every(path => typeof path === 'string')
-  return isPaths ? { id, tool, question, scope } : null
+  if (!isScope(scope) || !Array.isArray(earlier))
+    return null
+  const turns = earlier.map(earlierTurnOf)
+  return turns.every(turn => turn !== null) ? { id, tool, question, scope, earlier: turns } : null
 }
 
-export async function answerQuestion(host: AskHost, { tool, question, scope }: AskRequest, onStep: (step: FoundStep) => void, signal: AbortSignal): Promise<AskResult> {
+function earlierTurnOf(value: unknown): EarlierTurn | null {
+  const { question, scope, projects, answer } = (value ?? {}) as Record<string, unknown>
+  if (typeof question !== 'string' || !isScope(scope) || !isTexts(projects))
+    return null
+  return answer === null || typeof answer === 'string' ? { question, scope, projects, answer } : null
+}
+
+function isScope(value: unknown): value is AskRequest['scope'] {
+  return value === 'auto' || (isTexts(value) && value.length > 0)
+}
+
+function isTexts(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === 'string')
+}
+
+export async function answerQuestion(host: AskHost, { tool, question, scope, earlier }: AskRequest, onStep: (step: FoundStep) => void, signal: AbortSignal): Promise<AskResult> {
   try {
     const listed = askProjects(await host.listed())
     if (scope !== 'auto' && !scope.every(path => listed.some(project => project.path === path)))
@@ -44,7 +59,7 @@ export async function answerQuestion(host: AskHost, { tool, question, scope }: A
       return notAsked(`Could not find or open the ${asked.length === 1 ? 'folder' : 'folders'} of ${asked.map(project => project.name).join(', ')}.`)
 
     const stepsIn = createStepReader(tool, projects)
-    const reading = { folders: projects.map(project => project.realPath), input: buildAskPrompt({ projects, chosen: scope !== 'auto', question }) }
+    const reading = { folders: projects.map(project => project.realPath), input: buildAskPrompt({ projects, chosen: scope !== 'auto', earlier, question }) }
     const read = await host.read(tool, reading, (line) => {
       try {
         for (const step of stepsIn(line))

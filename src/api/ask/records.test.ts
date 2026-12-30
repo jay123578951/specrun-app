@@ -76,6 +76,30 @@ describe('紀錄的讀寫', () => {
     expect((await saved()).map(record => record.id)).toEqual([...IDS])
   })
 
+  it('好幾次問答存了再讀內容相同，排序看最後一次的時間', async () => {
+    const records: AskRecord[] = [
+      { version: 1, id: IDS[0], turns: [done, { ...base, askedAt: 9_000, status: 'stopped', seconds: 2 }] },
+      recordOf(IDS[1], { ...base, askedAt: 5_000, status: 'stopped', seconds: 1 }),
+    ]
+    for (const record of [...records].reverse())
+      await saveRecord(files, record)
+
+    expect(await saved()).toEqual(records)
+  })
+
+  it('三次問答中間那一次壞掉：略過整題，檔案留著', async () => {
+    await saveRecord(files, recordOf(IDS[0]))
+    disk.set(`${IDS[1]}.json`, JSON.stringify({ version: 1, id: IDS[1], turns: [done, { ...done, answer: undefined }, done] }))
+
+    expect((await saved()).map(record => record.id)).toEqual([IDS[0]])
+    expect(disk.has(`${IDS[1]}.json`)).toBe(true)
+  })
+
+  it('最後一次是 running 時只有它讀成已停止', async () => {
+    await saveRecord(files, { version: 1, id: IDS[0], turns: [done, { ...base, askedAt: 2_000, status: 'running' }] })
+    expect((await saved())[0]!.turns).toEqual([done, { ...base, askedAt: 2_000, status: 'stopped', seconds: null }])
+  })
+
   it('running 讀成已停止，不改寫檔案；存的時候仍是 running', async () => {
     await saveRecord(files, recordOf(IDS[0], { ...base, status: 'running' }))
     const before = disk.get(`${IDS[0]}.json`)

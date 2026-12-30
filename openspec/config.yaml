@@ -15,6 +15,7 @@ context: |
   - 側欄的四頁入口（列在目前專案底下）← 麵包屑頁切換、頁下拉（adopt-prototype-layout 推翻）。更早的「側欄 Specs/Archived 入口」不分專案、只有兩頁，跟現在的不同
   - 品牌記號 ← Logo（側欄最上方那一段的稱呼，add-orb-logo 改名）
   - 企鵝記號 ← 刻度環、終端機提示符號（redesign-brand-logo 推翻）
+  - 複製問題，在同一題的輸入框再送一次 ← Ask again（ask-follow-up-and-diagrams 拿掉這顆按鈕；沒有回答成功或停止的那一次改用這個做法）
 
   操作流程驗證用的 dev server 起法（srun:feat 的操作流程驗證照這段起，跨 run 沿用）：
   - 先確認 5173 沒人在聽（`lsof -nP -iTCP:5173 -sTCP:LISTEN`）。有人在聽就停下來問人，不另起第二份

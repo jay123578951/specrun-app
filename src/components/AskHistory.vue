@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AskRecord } from '../api/ask/types'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { firstTurn, lastTurn } from '../api/ask/records'
 import { useAskStore } from '../stores/ask'
 import { projectNamesOf } from '../utils/ask-turn'
 import { useFocusFallback } from '../utils/focus-fallback'
@@ -15,11 +16,11 @@ const list = useTemplateRef<HTMLElement>('list')
 const confirming = ref<string | null>(null)
 
 const rows = computed(() => ask.records.map((record) => {
-  const [turn] = record.turns
+  const turn = lastTurn(record)
   const [first, ...others] = projectNamesOf(turn)
   return {
     id: record.id,
-    question: turn.question,
+    question: firstTurn(record).question,
     running: turn.status === 'running',
     projects: first && (others.length > 0 ? `${first} +${others.length}` : first),
     allProjects: [first, ...others].join(', '),
@@ -29,7 +30,7 @@ const rows = computed(() => ask.records.map((record) => {
 }))
 
 function ageOf(record: AskRecord): string {
-  return formatAge(record.turns[0].askedAt, now.value).replace(/ ago$|^just /, '')
+  return formatAge(lastTurn(record).askedAt, now.value).replace(/ ago$|^just /, '')
 }
 
 async function askToDelete(id: string): Promise<void> {
@@ -101,7 +102,7 @@ useFocusFallback(list, [confirming, () => ask.records.length, () => ask.history.
               {{ row.question }}
             </p>
             <p class="mt-[2px] text-pretty text-ui-sm text-text-2">
-              Delete this question and its answer? This cannot be undone.
+              Delete this question and all its answers? This cannot be undone.
             </p>
             <div class="mt-[8px] flex gap-[6px]">
               <button type="button" class="btn-sm btn-danger flex-1" data-test="confirm-delete" @click="confirmDelete(row.id)">

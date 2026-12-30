@@ -77,7 +77,15 @@ function stopInterrupted(turn: Turn): Turn {
 }
 
 function newestFirst(a: AskRecord, b: AskRecord): number {
-  return b.turns[0].askedAt - a.turns[0].askedAt || a.id.localeCompare(b.id)
+  return lastTurn(b).askedAt - lastTurn(a).askedAt || a.id.localeCompare(b.id)
+}
+
+export function firstTurn({ turns }: AskRecord): Turn {
+  return turns[0]
+}
+
+export function lastTurn({ turns }: AskRecord): Turn {
+  return turns.at(-1)!
 }
 
 function mapTurns<T>([first, ...rest]: [T, ...T[]], convert: (turn: T) => Turn): AskRecord['turns'] {

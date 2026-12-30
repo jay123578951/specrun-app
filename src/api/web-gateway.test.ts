@@ -1,4 +1,4 @@
-import type { AskRecord } from './ask/types'
+import type { AskRecord, AskRequest } from './ask/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { webGateway } from './web-gateway'
 
@@ -638,7 +638,7 @@ describe('webGateway 的問過的問題：請求與回應', () => {
 describe('webGateway：提問', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  const request = { id: '11111111-1111-4111-8111-111111111111', tool: 'claude', question: '標章？', scope: 'auto' } as const
+  const request = { id: '11111111-1111-4111-8111-111111111111', tool: 'claude', question: '標章？', scope: 'auto', earlier: [] } satisfies AskRequest
   const step = { kind: 'search', project: 'ds', label: '標章' }
   const result = { kind: 'cancelled' }
 

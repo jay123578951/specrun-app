@@ -1,10 +1,11 @@
 import type { AiToolId } from '../api/ai-tools'
 import type { FoundStep } from '../api/ask/events'
-import type { AskProject, AskRecord, AskRecordActionResult, AskResult, AskScope, Turn } from '../api/ask/types'
+import type { AskProject, AskRecord, AskRecordActionResult, AskResult, AskScope, EarlierTurn, Turn } from '../api/ask/types'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { gateway } from '../api'
-import { secondsSince } from '../utils/ask-turn'
+import { lastTurn } from '../api/ask/records'
+import { projectNamesOf, secondsSince } from '../utils/ask-turn'
 import { useAiToolsStore } from './ai-tools'
 import { useChangesStore } from './changes'
 import { useProjectsStore } from './projects'
@@ -28,25 +29,32 @@ export const useAskStore = defineStore('ask', () => {
   const records = ref<AskRecord[]>([])
   const history = ref<AskHistory>({ kind: 'loading' })
   const openId = ref<string | null>(null)
-  const draft = ref('')
-  const chosenPaths = ref<string[]>([])
+  const drafts = ref(new Map<string, string>())
+  const chosenPaths = ref(new Map<string, string[]>())
   const unseen = ref(new Set<string>())
   const onPage = ref(false)
   const starting = ref(new Set<string>())
   const lackingTool = ref(new Set<string>())
+  const composerHeight = ref(0)
 
   const running = new Map<string, AbortController>()
   const writes = new Map<string, Promise<AskRecordActionResult>>()
   const removed = new Set<string>()
 
   const opened = computed(() => openId.value === null ? null : recordOf(openId.value))
+  const openKey = computed(() => openId.value ?? NEW_QUESTION)
+  const draft = computed({
+    get: () => drafts.value.get(openKey.value) ?? '',
+    set: text => drafts.value.set(openKey.value, text),
+  })
   const scope = computed<AskScope>(() => {
-    const chosen = listedProjects().filter(project => chosenPaths.value.includes(project.path))
+    const paths = chosenPaths.value.get(openKey.value) ?? []
+    const chosen = listedProjects().filter(project => paths.includes(project.path))
     return chosen.length > 0 ? chosen : 'auto'
   })
-  const sending = computed(() => starting.value.has(NEW_QUESTION))
+  const sending = computed(() => starting.value.has(openKey.value))
   const sidebarStatus = computed<'running' | 'unseen' | null>(() => {
-    if (records.value.some(record => record.turns[0].status === 'running'))
+    if (records.value.some(record => lastTurn(record).status === 'running'))
       return 'running'
     return unseen.value.size > 0 ? 'unseen' : null
   })
@@ -54,7 +62,7 @@ export const useAskStore = defineStore('ask', () => {
     const { active, statuses } = aiTools
     return active !== null && (!statuses || statuses[active].state === 'logged-in')
   })
-  const listsTools = computed(() => lackingTool.value.has(openId.value ?? NEW_QUESTION) && !toolReady.value)
+  const listsTools = computed(() => lackingTool.value.has(openKey.value) && !toolReady.value)
 
   function recordOf(id: string): AskRecord | null {
     return records.value.find(record => record.id === id) ?? null
@@ -92,44 +100,30 @@ export const useAskStore = defineStore('ask', () => {
 
   function newQuestion(): void {
     openId.value = null
-    chosenPaths.value = []
+    chosenPaths.value.delete(NEW_QUESTION)
   }
 
   function chooseProjects(paths: string[]): void {
-    chosenPaths.value = paths
+    chosenPaths.value.set(openKey.value, paths)
   }
 
   async function submit(): Promise<void> {
+    const key = openKey.value
     const question = draft.value
     const asked = scope.value
-    if (!question.trim())
+    if (!question.trim() || running.has(key) || removed.has(key))
       return
-    const tool = await findTool(NEW_QUESTION)
-    if (!tool)
+    const tool = await findTool(key)
+    if (!tool || removed.has(key))
       return
 
-    if (draft.value === question)
-      draft.value = ''
-    chosenPaths.value = []
-    const id = crypto.randomUUID()
+    if (drafts.value.get(key) === question)
+      drafts.value.delete(key)
+    chosenPaths.value.delete(key)
+    const id = key === NEW_QUESTION ? crypto.randomUUID() : key
     void ask(id, { question, scope: asked, tool })
-    openId.value ??= id
-  }
-
-  async function askAgain(id: string): Promise<void> {
-    if (!canAskAgain(id))
-      return
-    const tool = await findTool(id)
-    if (!tool || !canAskAgain(id))
-      return
-
-    const { question, scope: asked } = recordOf(id)!.turns[0]
-    void ask(id, { question, scope: asked, tool })
-  }
-
-  function canAskAgain(id: string): boolean {
-    const status = recordOf(id)?.turns[0].status
-    return (status === 'failed' || status === 'stopped') && !removed.has(id)
+    if (key === NEW_QUESTION)
+      openId.value ??= id
   }
 
   async function findTool(key: string): Promise<AiToolId | null> {
@@ -154,14 +148,17 @@ export const useAskStore = defineStore('ask', () => {
     const isCurrent = () => running.get(id) === controller
     running.set(id, controller)
     const askedAt = Date.now()
-    const record: AskRecord = { version: 1, id, turns: [{ ...asked, askedAt, steps: [], status: 'running' }] }
+    const previous = recordOf(id)?.turns
+    const earlier = earlierTurnsOf(previous ?? [])
+    const turn: Turn = { ...asked, askedAt, steps: [], status: 'running' }
+    const record: AskRecord = { version: 1, id, turns: previous ? [...previous, turn] : [turn] }
     records.value = [record, ...records.value.filter(each => each.id !== id)]
     unseen.value.delete(id)
     void save(id)
 
-    const result = await askListed(id, asked, (step) => {
+    const result = await askListed(id, asked, earlier, (step) => {
       if (isCurrent())
-        recordOf(id)!.turns[0].steps.push({ ...step, at: secondsSince(askedAt) })
+        lastTurn(recordOf(id)!).steps.push({ ...step, at: secondsSince(askedAt) })
     }, controller.signal)
     if (!isCurrent())
       return
@@ -177,13 +174,13 @@ export const useAskStore = defineStore('ask', () => {
       await checkLogin(id)
   }
 
-  async function askListed(id: string, { question, scope: asked, tool }: Asked, onStep: (step: FoundStep) => void, signal: AbortSignal): Promise<AskResult> {
+  async function askListed(id: string, { question, scope: asked, tool }: Asked, earlier: EarlierTurn[], onStep: (step: FoundStep) => void, signal: AbortSignal): Promise<AskResult> {
     const listed = listedProjects()
     const paths = asked === 'auto' ? asked : asked.map(project => project.path).filter(path => listed.some(project => project.path === path))
     if (asked !== 'auto' && paths.length === 0)
       return { kind: 'failed', reason: notListed(asked), toolFailed: false }
     try {
-      return await gateway.askQuestion({ id, tool, question, scope: paths }, onStep, signal)
+      return await gateway.askQuestion({ id, tool, question, scope: paths, earlier }, onStep, signal)
     }
     catch (error) {
       return { kind: 'failed', reason: messageOf(error), toolFailed: false }
@@ -192,15 +189,16 @@ export const useAskStore = defineStore('ask', () => {
 
   async function checkLogin(id: string): Promise<void> {
     await aiTools.check()
-    if (!toolReady.value && recordOf(id)?.turns[0].status === 'failed')
+    const record = recordOf(id)
+    if (!toolReady.value && record && lastTurn(record).status === 'failed')
       lackingTool.value.add(id)
   }
 
   function end(id: string, ending: Ending): void {
     running.delete(id)
     const record = recordOf(id)!
-    const { question, scope: asked, tool, askedAt, steps } = record.turns[0]
-    record.turns = [{ question, scope: asked, tool, askedAt, steps, seconds: secondsSince(askedAt), ...ending }]
+    const { question, scope: asked, tool, askedAt, steps } = lastTurn(record)
+    record.turns[record.turns.length - 1] = { question, scope: asked, tool, askedAt, steps, seconds: secondsSince(askedAt), ...ending }
     void save(id)
   }
 
@@ -226,6 +224,8 @@ export const useAskStore = defineStore('ask', () => {
     records.value = records.value.filter(record => record.id !== id)
     unseen.value.delete(id)
     lackingTool.value.delete(id)
+    drafts.value.delete(id)
+    chosenPaths.value.delete(id)
     if (openId.value === id)
       openId.value = null
     useChangesStore().resolveToasts(saveToastOf(id))
@@ -252,8 +252,17 @@ export const useAskStore = defineStore('ask', () => {
       unseen.value.delete(openId.value)
   }, { flush: 'sync' })
 
-  return { records, history, openId, opened, draft, scope, sending, starting, unseen, sidebarStatus, listsTools, load, enter, leave, open, newQuestion, chooseProjects, submit, askAgain, stop, remove }
+  return { records, history, openId, opened, draft, scope, sending, unseen, sidebarStatus, listsTools, composerHeight, load, enter, leave, open, newQuestion, chooseProjects, submit, stop, remove }
 })
+
+function earlierTurnsOf(turns: Turn[]): EarlierTurn[] {
+  return turns.map(turn => ({
+    question: turn.question,
+    scope: turn.scope === 'auto' ? turn.scope : turn.scope.map(project => project.name),
+    projects: projectNamesOf({ ...turn, scope: 'auto' }),
+    answer: turn.status === 'done' ? [turn.answer.conclusion, turn.answer.body].filter(Boolean).join('\n\n') : null,
+  }))
+}
 
 function notListed(projects: AskProject[]): string {
   return `${projects.map(project => project.name).join(', ')} ${projects.length === 1 ? 'is' : 'are'} no longer in the project list.`

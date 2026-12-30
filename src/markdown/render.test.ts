@@ -307,3 +307,11 @@ describe('offline 選項：回答裡的圖片與連結', () => {
     expect(await renderMarkdown(source)).toBe(expected)
   })
 })
+
+describe('非 Ask 頁不畫圖', () => {
+  it('mermaid 區塊照樣顯示成程式碼', async () => {
+    const html = await renderMarkdown('```mermaid\nflowchart TD\n  A-->B\n```')
+    expect(html).toContain('<pre><code class="language-mermaid">flowchart TD')
+    expect(html).not.toContain('<svg')
+  })
+})

@@ -60,6 +60,14 @@ export interface AskRequest {
   tool: AiToolId
   question: string
   scope: 'auto' | string[]
+  earlier: EarlierTurn[]
+}
+
+export interface EarlierTurn {
+  question: string
+  scope: 'auto' | string[]
+  projects: string[]
+  answer: string | null
 }
 
 export type AskResult

@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import type { AiToolId, AiToolStatuses } from '../api/ai-tools'
 import type { FoundStep } from '../api/ask/events'
+import type { AskRecordFiles } from '../api/ask/records'
 import type { AskRecord, AskRequest, AskResult } from '../api/ask/types'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { listRecords, saveRecord } from '../api/ask/records'
 import { useAiToolsStore } from './ai-tools'
 import { useAskStore } from './ask'
 import { useChangesStore } from './changes'
@@ -38,7 +40,8 @@ let runs: Run[]
 let saved: { id: string, status: string }[]
 
 const store = () => useAskStore()
-const turn = (id: string) => store().records.find(record => record.id === id)!.turns[0]
+const turns = (id: string) => store().records.find(record => record.id === id)!.turns
+const turn = (id: string) => turns(id).at(-1)!
 const toasts = () => useChangesStore().toasts.map(toast => toast.message)
 
 function serveTools(claude: boolean, codex: boolean, selected: AiToolId | null) {
@@ -59,6 +62,12 @@ function hold<T>(mock: ReturnType<typeof vi.fn>) {
     finish(value)
     await flushPromises()
   }
+}
+
+async function followUp(question: string) {
+  store().draft = question
+  await store().submit()
+  await flushPromises()
 }
 
 async function submit(question = '標章怎麼申請？'): Promise<string> {
@@ -90,7 +99,7 @@ beforeEach(() => {
     },
   })))
   gateway.saveAskRecord.mockImplementation(async (record: AskRecord) => {
-    saved.push({ id: record.id, status: record.turns[0].status })
+    saved.push({ id: record.id, status: record.turns.at(-1)!.status })
     return { ok: true }
   })
   gateway.deleteAskRecord.mockResolvedValue({ ok: true })
@@ -112,7 +121,7 @@ describe('送出與回答', () => {
     expect(store().openId).toBe(id)
     expect(store().records.map(record => record.id)).toEqual([id, first])
     expect(store().draft).toBe('')
-    expect(runs[1]!.request).toEqual({ id, tool: 'claude', question, scope: 'auto' })
+    expect(runs[1]!.request).toEqual({ id, tool: 'claude', question, scope: 'auto', earlier: [] })
     expect(gateway.checkAiTools).not.toHaveBeenCalled()
   })
 
@@ -230,7 +239,9 @@ describe('還不能用 AI 的時候', () => {
     await checked(await gateway.checkAiTools())
     await sending
     expect(runs[1]!.request.question).toBe('原本')
-    expect(store()).toMatchObject({ draft: '原本再加字', openId: other })
+    expect(store()).toMatchObject({ draft: '', openId: other })
+    store().newQuestion()
+    expect(store().draft).toBe('原本再加字')
   })
 })
 
@@ -251,7 +262,7 @@ describe('停止查詢', () => {
   it('停止後馬上再問，前一次晚到的結果不會蓋掉這一次', async () => {
     const id = await submit()
     store().stop(id)
-    await store().askAgain(id)
+    await followUp('再問')
     runs[0]!.step(STEP)
     await runs[0]!.finish(QUOTA)
     expect(turn(id)).toMatchObject({ status: 'running', steps: [] })
@@ -300,13 +311,14 @@ describe('離開時繼續查', () => {
     expect(store().sidebarStatus).toBeNull()
   })
 
-  it('重開後讀到的中斷題目可以再問一次', async () => {
+  it('查到一半關掉 App：重開後那一次是已停止，可以接著問', async () => {
     const record: AskRecord = { version: 1, id: 'a', turns: [{ question: '舊', scope: 'auto', tool: 'codex', askedAt: 1, steps: [STEP].map(step => ({ ...step, at: 1 })), status: 'stopped', seconds: null }] }
     gateway.listAskRecords.mockResolvedValue({ ok: true, records: [record] })
     await store().load()
     expect(store()).toMatchObject({ openId: null, history: { kind: 'ready' } })
-    await store().askAgain('a')
-    expect(turn('a')).toMatchObject({ question: '舊', tool: 'claude', askedAt: NOW, steps: [], status: 'running' })
+    store().open('a')
+    await followUp('再問')
+    expect(turns('a')).toMatchObject([{ question: '舊', status: 'stopped' }, { question: '再問', tool: 'claude', askedAt: NOW, steps: [], status: 'running' }])
   })
 })
 
@@ -332,14 +344,23 @@ describe('沒有回答成功', () => {
     expect(store().listsTools).toBe(false)
   })
 
-  it('換一家再問：由目前選定的那一家重新查同一題', async () => {
+  it('換一家再問：改選 Codex 再送出，失敗的那一次留在上面', async () => {
     const id = await submit()
     await runs[0]!.finish(QUOTA)
     await useAiToolsStore().select('codex')
     gateway.getSelectedAiTool.mockResolvedValue('codex')
-    await store().askAgain(id)
-    expect(runs[1]!.request).toEqual({ id, tool: 'codex', question: '標章怎麼申請？', scope: 'auto' })
+    await followUp('標章怎麼申請？')
+    expect(runs[1]!.request).toMatchObject({ id, tool: 'codex', question: '標章怎麼申請？' })
+    expect(turns(id)).toMatchObject([{ tool: 'claude', status: 'failed', reason: 'You\'ve hit your limit.' }, { tool: 'codex', status: 'running' }])
     expect(store().records).toHaveLength(1)
+  })
+
+  it('印出太多內容：寫出原因，可以再送出', async () => {
+    const id = await submit()
+    await runs[0]!.finish({ kind: 'failed', reason: 'Claude Code printed too much.', toolFailed: true })
+    expect(turn(id)).toMatchObject({ status: 'failed', reason: 'Claude Code printed too much.' })
+    await followUp('再問')
+    expect(runs).toHaveLength(2)
   })
 
   it('問到一半改選另一家時，正在查的繼續用原本的', async () => {
@@ -356,38 +377,173 @@ describe('沒有回答成功', () => {
   })
 })
 
-describe('再問一次', () => {
-  it('用原本指定的專案；有些移出清單時只查剩下的，都不在時不執行 AI', async () => {
-    store().chooseProjects(['/ds', '/ui'])
-    const id = await submit()
-    store().stop(id)
-    listProjects('ds')
-    await store().askAgain(id)
-    expect(runs[1]!.request.scope).toEqual(['/ds'])
-    store().stop(id)
-    listProjects('hydrant-desk')
-    await store().askAgain(id)
-    await flushPromises()
-    expect(turn(id)).toMatchObject({ status: 'failed', reason: 'ds, ui are no longer in the project list.', scope: [{ name: 'ds' }, { name: 'ui' }] })
-    expect(runs).toHaveLength(2)
-    expect(gateway.checkAiTools).not.toHaveBeenCalled()
+describe('追問', () => {
+  it('接著問：接在同一題下面，清單不多一題，前面的問答照原文交出', async () => {
+    store().chooseProjects(['/ds'])
+    const id = await submit('案件簽核是怎麼設計的？')
+    runs[0]!.step(STEP)
+    await runs[0]!.finish({ kind: 'answered', answer: { projects: [{ path: '/ds', name: 'ds' }], conclusion: '分兩關。', body: '## 退回', sources: [] } })
+    wait(60)
+    await followUp('退回之後在哪裡看到原因？')
+    expect(store().records.map(record => record.id)).toEqual([id])
+    expect(store().openId).toBe(id)
+    expect(store().draft).toBe('')
+    expect(turns(id)).toMatchObject([{ status: 'done' }, { question: '退回之後在哪裡看到原因？', askedAt: NOW + 60_000, steps: [], status: 'running' }])
+    expect(runs[1]!.request).toEqual({ id, tool: 'claude', question: '退回之後在哪裡看到原因？', scope: 'auto', earlier: [{ question: '案件簽核是怎麼設計的？', scope: ['ds'], projects: ['ds'], answer: '分兩關。\n\n## 退回' }] })
   })
 
-  it('已經回答成功或還在查的題目不能再問；沒有可以用的工具時列出工具，那一題不變', async () => {
+  it('中途換一家：由 Codex 回答並拿到前面的問答，兩次各自記著工具', async () => {
     const id = await submit()
-    await store().askAgain(id)
     await runs[0]!.finish(DONE)
-    await store().askAgain(id)
-    expect(runs).toHaveLength(1)
+    await useAiToolsStore().select('codex')
+    gateway.getSelectedAiTool.mockResolvedValue('codex')
+    await followUp('二')
+    await runs[1]!.finish(DONE)
+    expect(runs[1]!.request).toMatchObject({ tool: 'codex', earlier: [{ question: '標章怎麼申請？', answer: '分兩步。' }] })
+    expect(turns(id).map(each => each.tool)).toEqual(['claude', 'codex'])
+  })
 
-    store().newQuestion()
-    const stopped = await submit('二')
-    store().stop(stopped)
+  it('失敗與停止之後追問：沒有回答的那幾次只有問題，沒查過就不寫查了哪個專案', async () => {
+    store().chooseProjects(['/ds'])
+    const id = await submit('一')
+    await runs[0]!.finish(QUOTA)
+    await followUp('二')
+    runs[1]!.step(STEP)
+    store().stop(id)
+    await followUp('三')
+    expect(runs[2]!.request.earlier).toEqual([
+      { question: '一', scope: ['ds'], projects: [], answer: null },
+      { question: '二', scope: 'auto', projects: ['ds'], answer: null },
+    ])
+    expect(turns(id)[0]).toMatchObject({ status: 'failed', reason: 'You\'ve hit your limit.' })
+  })
+
+  it('查詢中按 Enter：沒有送出，文字還在；查完不自動送出，再送才問', async () => {
+    const id = await submit()
+    await followUp('下一個')
+    expect(runs).toHaveLength(1)
+    expect(turns(id)).toHaveLength(1)
+    expect(store().draft).toBe('下一個')
+    expect(gateway.checkAiTools).not.toHaveBeenCalled()
+    await runs[0]!.finish(DONE)
+    expect(runs).toHaveLength(1)
+    expect(store().draft).toBe('下一個')
+    await store().submit()
+    expect(runs[1]!.request.question).toBe('下一個')
+  })
+
+  it('指定之後追問查全部；追問時指定只查那一個，送出後回到 Auto', async () => {
+    store().chooseProjects(['/ui'])
+    await submit()
+    await runs[0]!.finish(DONE)
+    expect(store().scope).toBe('auto')
+    await followUp('二')
+    expect(runs[1]!.request.scope).toBe('auto')
+    await runs[1]!.finish(DONE)
+    store().chooseProjects(['/ds'])
+    await followUp('三')
+    expect(runs[2]!.request.scope).toEqual(['/ds'])
+    expect(store().scope).toBe('auto')
+  })
+
+  it('沒有可以用的工具：那一題列出工具，打的字留著，沒有多一次提問', async () => {
+    const id = await submit()
+    await runs[0]!.finish(DONE)
     serveTools(false, false, null)
     useAiToolsStore().selected = null
-    await store().askAgain(stopped)
-    expect(store().listsTools).toBe(true)
-    expect(turn(stopped).status).toBe('stopped')
+    await followUp('二')
+    expect(store()).toMatchObject({ listsTools: true, draft: '二' })
+    expect(turns(id)).toHaveLength(1)
+    expect(runs).toHaveLength(1)
+  })
+
+  it('連按兩次只送出一次', async () => {
+    const id = await submit()
+    await runs[0]!.finish(DONE)
+    store().draft = '二'
+    await Promise.all([store().submit(), store().submit()])
+    expect(turns(id)).toHaveLength(2)
+    expect(runs).toHaveLength(2)
+  })
+
+  it('每一題各自留著打的字與專案，新問題也是', async () => {
+    const first = await submit('一')
+    store().newQuestion()
+    const second = await submit('二')
+    store().open(first)
+    store().draft = '第一題的字'
+    store().chooseProjects(['/ds'])
+    store().open(second)
+    expect(store()).toMatchObject({ draft: '', scope: 'auto' })
+    store().draft = '第二題的字'
+    store().chooseProjects(['/ui'])
+    store().newQuestion()
+    expect(store()).toMatchObject({ draft: '', scope: 'auto' })
+    store().draft = '新的'
+    store().open(first)
+    expect(store()).toMatchObject({ draft: '第一題的字', scope: [{ name: 'ds' }] })
+    store().open(second)
+    expect(store()).toMatchObject({ draft: '第二題的字', scope: [{ name: 'ui' }] })
+    store().newQuestion()
+    expect(store().draft).toBe('新的')
+  })
+
+  it('確認工具期間換到別題：仍送到原本那一題，不換走畫面，也不動另一題打的字', async () => {
+    const first = await submit('一')
+    await runs[0]!.finish(DONE)
+    store().newQuestion()
+    const second = await submit('二')
+    serveTools(true, false, null)
+    useAiToolsStore().selected = null
+    store().open(first)
+    store().draft = '追問一'
+    const checked = hold(gateway.checkAiTools)
+    const sending = store().submit()
+    await flushPromises()
+    expect(store().sending).toBe(true)
+    store().open(second)
+    expect(store().sending).toBe(false)
+    store().draft = '二的字'
+    await checked(await gateway.checkAiTools())
+    await sending
+    expect(store()).toMatchObject({ openId: second, draft: '二的字' })
+    expect(turns(first).map(each => each.question)).toEqual(['一', '追問一'])
+    expect(turns(second)).toHaveLength(1)
+  })
+
+  it('停止後追問：晚到的結果不改到前面的問答', async () => {
+    const id = await submit()
+    await runs[0]!.finish(DONE)
+    await followUp('二')
+    store().stop(id)
+    await followUp('三')
+    runs[1]!.step(STEP)
+    await runs[1]!.finish(QUOTA)
+    expect(turns(id).map(each => each.status)).toEqual(['done', 'stopped', 'running'])
+    expect(turn(id).steps).toEqual([])
+    runs[2]!.step(STEP)
+    await runs[2]!.finish(DONE)
+    expect(turns(id).map(each => each.steps.length)).toEqual([0, 0, 1])
+    expect(turns(id).map(each => each.status)).toEqual(['done', 'stopped', 'done'])
+  })
+
+  it('追問舊的題目：移到清單最上面', async () => {
+    const old = (id: string, askedAt: number): AskRecord => ({ version: 1, id, turns: [{ question: id, scope: 'auto', tool: 'claude', askedAt, steps: [], status: 'stopped', seconds: 1 }] })
+    gateway.listAskRecords.mockResolvedValue({ ok: true, records: [old('a', 3), old('b', 2), old('c', 1)] })
+    await store().load()
+    store().open('c')
+    await followUp('追問')
+    expect(store().records.map(record => record.id)).toEqual(['c', 'a', 'b'])
+    expect(turns('c').map(each => each.askedAt)).toEqual([1, NOW])
+  })
+
+  it('移除專案後，問過的題目還看得到', async () => {
+    store().chooseProjects(['/ds'])
+    const id = await submit()
+    await runs[0]!.finish(DONE)
+    listProjects('ui')
+    expect(store().records.map(record => record.id)).toEqual([id])
+    expect(store().opened?.id).toBe(id)
   })
 })
 
@@ -416,7 +572,7 @@ describe('刪除問過的問題', () => {
     const finishSaving = hold(gateway.saveAskRecord)
     const id = await submit()
     const removing = store().remove(id)
-    await store().askAgain(id)
+    await followUp('刪除中')
     await flushPromises()
     expect(gateway.deleteAskRecord).not.toHaveBeenCalled()
     await finishSaving({ ok: true })
@@ -444,8 +600,7 @@ describe('保留問過的問題', () => {
     expect(turn(id).status).toBe('failed')
     expect(toasts()).toEqual(['This question will not be kept after you reopen Specrun.'])
     gateway.saveAskRecord.mockResolvedValue({ ok: true })
-    await store().askAgain(id)
-    await flushPromises()
+    await followUp('再問')
     expect(toasts()).toEqual([])
   })
 
@@ -521,34 +676,16 @@ describe('兩題一起查', () => {
   })
 })
 
-describe('重問與刪除交錯', () => {
-  async function stoppedQuestion() {
+describe('追問與刪除交錯', () => {
+  it('追問還在等檢查時刪掉這一題：不執行 AI，也不會再出現或再存一次', async () => {
     const id = await submit()
     store().stop(id)
     await flushPromises()
-    return id
-  }
-
-  it('指定過專案：停止後再問仍只查那一個，左邊仍是同一題', async () => {
-    store().chooseProjects(['/ds'])
-    const id = await stoppedQuestion()
-    await store().askAgain(id)
-    expect(runs[1]!.request).toMatchObject({ id, scope: ['/ds'] })
-    expect(store().records.map(record => record.id)).toEqual([id])
-  })
-
-  it('連按兩次 Ask again 只執行一次', async () => {
-    const id = await stoppedQuestion()
-    await Promise.all([store().askAgain(id), store().askAgain(id)])
-    expect(runs).toHaveLength(2)
-  })
-
-  it('重問還在等檢查時刪掉這一題：不執行 AI，也不會再出現或再存一次', async () => {
-    const id = await stoppedQuestion()
     serveTools(true, false, null)
     useAiToolsStore().selected = null
     const checked = hold(gateway.checkAiTools)
-    const asking = store().askAgain(id)
+    store().draft = '二'
+    const asking = store().submit()
     await flushPromises()
     await store().remove(id)
     const savedBefore = saved.length
@@ -560,20 +697,22 @@ describe('重問與刪除交錯', () => {
     expect(saved).toHaveLength(savedBefore)
   })
 
-  it('前一次失敗後的登入檢查晚到時，已經重問的那一題不列工具', async () => {
+  it('前一次失敗後的登入檢查晚到時，已經追問的那一題不列工具', async () => {
     const id = await submit()
     const checked = hold(gateway.checkAiTools)
     await runs[0]!.finish(QUOTA)
-    await store().askAgain(id)
+    await followUp('二')
     serveTools(false, false, 'claude')
     await checked(await gateway.checkAiTools())
     expect(turn(id).status).toBe('running')
     expect(store().listsTools).toBe(false)
   })
 
-  it('確認刪除後，以那一題的代號刪掉紀錄，再讀一次清單也不會回來', async () => {
+  it('確認刪除後，刪掉整題的紀錄，再讀一次清單也不會回來', async () => {
     const id = await submit()
     await runs[0]!.finish(DONE)
+    await followUp('二')
+    await runs[1]!.finish(DONE)
     const record = JSON.parse(JSON.stringify(store().records[0])) as AskRecord
     await store().remove(id)
     expect(gateway.deleteAskRecord).toHaveBeenCalledExactlyOnceWith(id)
@@ -582,15 +721,175 @@ describe('重問與刪除交錯', () => {
     expect(store().records).toEqual([])
   })
 
-  it('刪除還在查的題目失敗：那一題留著、停止了，之後仍可再問', async () => {
+  it('刪除還在查的題目失敗：那一題留著、停止了，之後仍可追問', async () => {
     const id = await submit()
     gateway.deleteAskRecord.mockResolvedValueOnce({ ok: false, message: 'EACCES' })
     await store().remove(id)
     expect(runs[0]!.signal.aborted).toBe(true)
     expect(turn(id).status).toBe('stopped')
     expect(toasts()).toEqual(['EACCES'])
-    await store().askAgain(id)
+    await followUp('二')
     await runs[1]!.finish(DONE)
     expect(turn(id).status).toBe('done')
+  })
+})
+
+describe('追問時交給 AI 的內容：規格情境', () => {
+  const reply = (conclusion: string, body: string, ...names: string[]): AskResult => ({ kind: 'answered', answer: { projects: names.map(name => ({ path: `/${name}`, name })), conclusion, body, sources: [] } })
+
+  it('追問很多次：每一次的問題、回答、專案與指定都由舊到新交出', async () => {
+    store().chooseProjects(['/ds', '/ui'])
+    const id = await submit('問 0')
+    await runs[0]!.finish(reply('答 0', '補充 0', 'ds', 'ui'))
+    await followUp('問 1')
+    runs[1]!.step(STEP)
+    await runs[1]!.finish(reply('', '沒照格式的整段'))
+    for (let index = 2; index < 12; index++) {
+      await followUp(`問 ${index}`)
+      await runs[index]!.finish(reply(`答 ${index}`, '', 'hydrant-desk'))
+    }
+    expect(turns(id)).toHaveLength(12)
+    expect(store().records).toHaveLength(1)
+    expect(runs[11]!.request.earlier).toEqual([
+      { question: '問 0', scope: ['ds', 'ui'], projects: ['ds', 'ui'], answer: '答 0\n\n補充 0' },
+      { question: '問 1', scope: 'auto', projects: ['ds'], answer: '沒照格式的整段' },
+      ...Array.from({ length: 9 }, (_, offset) => ({ question: `問 ${offset + 2}`, scope: 'auto', projects: ['hydrant-desk'], answer: `答 ${offset + 2}` })),
+    ])
+  })
+
+  it('第二次被停止：第三次收到前兩次的問題，只有第二次沒有回答', async () => {
+    const id = await submit('一')
+    await runs[0]!.finish(DONE)
+    await followUp('二')
+    store().stop(id)
+    await followUp('三')
+    expect(runs[2]!.request.earlier.map(({ question, answer }) => [question, answer])).toEqual([['一', '分兩步。'], ['二', null]])
+  })
+})
+
+describe('追問的那一次各自計時與檢查', () => {
+  it('停止追問：秒數從這一次送出起算，前一次的回答與秒數不變', async () => {
+    const id = await submit('一')
+    wait(5)
+    await runs[0]!.finish(DONE)
+    wait(60)
+    await followUp('二')
+    wait(3)
+    runs[1]!.step(STEP)
+    wait(9)
+    store().stop(id)
+    expect(turns(id)).toMatchObject([
+      { question: '一', status: 'done', seconds: 5, steps: [] },
+      { question: '二', status: 'stopped', seconds: 12, steps: [{ ...STEP, at: 3 }] },
+    ])
+  })
+
+  it('追問時登入過期：那一題列出工具，之前的回答不變', async () => {
+    const id = await submit('一')
+    await runs[0]!.finish(DONE)
+    await followUp('二')
+    serveTools(false, true, 'claude')
+    await runs[1]!.finish(QUOTA)
+    expect(store().listsTools).toBe(true)
+    expect(turns(id).map(each => each.status)).toEqual(['done', 'failed'])
+  })
+
+  it('確認用哪一家的期間指定的專案被移出清單：不執行 AI，寫出原因', async () => {
+    const id = await submit('一')
+    await runs[0]!.finish(DONE)
+    store().chooseProjects(['/ds'])
+    store().draft = '二'
+    const sending = store().submit()
+    listProjects('ui')
+    await sending
+    await flushPromises()
+    expect(runs).toHaveLength(1)
+    expect(turn(id)).toMatchObject({ status: 'failed', reason: 'ds is no longer in the project list.' })
+  })
+})
+
+describe('查詢中先打下一個問題：三種結束方式', () => {
+  it.each([
+    ['回答完成', async () => runs[0]!.finish(DONE)],
+    ['停止', async (id: string) => store().stop(id)],
+    ['沒有回答成功', async () => runs[0]!.finish(QUOTA)],
+  ])('查詢中打字與選專案，%s後都還在、不自動送出，再送才問', async (_, endIt) => {
+    const id = await submit()
+    store().draft = '下一個'
+    store().chooseProjects(['/ui'])
+    await store().submit()
+    await endIt(id)
+    await flushPromises()
+    expect(runs).toHaveLength(1)
+    expect(store()).toMatchObject({ draft: '下一個', scope: [{ name: 'ui' }] })
+    await store().submit()
+    expect(runs[1]!.request).toMatchObject({ question: '下一個', scope: ['/ui'] })
+  })
+})
+
+describe('重開 App', () => {
+  function onDisk() {
+    const disk = new Map<string, string>()
+    const files: AskRecordFiles = {
+      list: async () => [...disk.keys()],
+      read: async name => disk.get(name)!,
+      write: async (name, contents) => void disk.set(name, contents),
+      rename: async (from, to) => {
+        disk.set(to, disk.get(from)!)
+        disk.delete(from)
+      },
+      remove: async name => void disk.delete(name),
+    }
+    gateway.saveAskRecord.mockImplementation((record: AskRecord) => saveRecord(files, record))
+    gateway.listAskRecords.mockImplementation(() => listRecords(files))
+  }
+
+  async function reopen() {
+    await flushPromises()
+    setActivePinia(createPinia())
+    listProjects('ds', 'ui', 'hydrant-desk')
+    await store().load()
+  }
+
+  it('三題由新到舊，每一次問答都讀得回來；追問舊題目後它移到最上面', async () => {
+    onDisk()
+    const ids: string[] = []
+    for (const [index, question] of ['一', '二', '三'].entries()) {
+      store().newQuestion()
+      ids.push(await submit(question))
+      await runs[index]!.finish(DONE)
+      wait(60)
+    }
+    await followUp('三的追問')
+    await runs[3]!.finish(DONE)
+    const before = JSON.parse(JSON.stringify(store().records)) as AskRecord[]
+
+    await reopen()
+    expect(store().records).toEqual(before)
+    expect(store().records.map(record => record.id)).toEqual([ids[2], ids[1], ids[0]])
+
+    store().open(ids[0]!)
+    wait(60)
+    await followUp('一的追問')
+    await runs[4]!.finish(DONE)
+    await reopen()
+    expect(store().records.map(record => record.id)).toEqual([ids[0], ids[2], ids[1]])
+    expect(turns(ids[0]!).map(each => each.question)).toEqual(['一', '一的追問'])
+  })
+
+  it('查到一半關掉 App：那一次是已停止，之前的問答不變，可以接著問', async () => {
+    onDisk()
+    const id = await submit('一')
+    await runs[0]!.finish(DONE)
+    const first = JSON.parse(JSON.stringify(turn(id))) as unknown
+    await followUp('二')
+
+    await reopen()
+    expect(turns(id)[0]).toEqual(first)
+    expect(turn(id)).toMatchObject({ question: '二', status: 'stopped', seconds: null })
+    expect(store().sidebarStatus).toBeNull()
+    store().open(id)
+    await followUp('三')
+    expect(runs[2]!.request.earlier.map(({ question, answer }) => [question, answer])).toEqual([['一', '分兩步。'], ['二', null]])
   })
 })

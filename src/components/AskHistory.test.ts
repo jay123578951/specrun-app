@@ -52,6 +52,24 @@ describe('問題清單', () => {
     expect(words('c')).toBe('問題 cdsnow')
   })
 
+  it('追問過的題目：標題是第一個問題，專案、時間與進行中照最後一次', async () => {
+    const record = askRecord('a', 'done', { askedAt: NOW - 50 * HOUR })
+    record.turns.push(askRecord('b', 'done', { askedAt: NOW - 2 * HOUR, answer: { projects: [{ path: '/ui', name: 'ui' }], conclusion: 'x', body: '', sources: [] } }).turns[0])
+    const { row } = await page(record)
+    const words = () => row('a').get('[data-test="question"]').text().replace(/\s+/g, ' ')
+    expect(words()).toBe('問題 aui2h')
+    expect(row('a').get('time').attributes('datetime')).toBe(new Date(NOW - 2 * HOUR).toISOString())
+    expect(row('a').get('[data-test="delete"]').attributes('aria-label')).toBe('Delete 問題 a')
+    await row('a').get('[data-test="delete"]').trigger('click')
+    expect(row('a').get('[data-test="confirm"] p').text()).toBe('問題 a')
+    await row('a').get('[data-test="cancel"]').trigger('click')
+    await flushPromises()
+    useAskStore().records[0]!.turns.push(askRecord('c', 'running').turns[0])
+    await flushPromises()
+    expect(words()).toContain('問題 a')
+    expect(row('a').find('[data-test="running"]').exists()).toBe(true)
+  })
+
   it('點一題就換到那一題並標示；進行中與還沒看過的讀得出來', async () => {
     const { wrapper, row } = await page(askRecord('a', 'running'), askRecord('b', 'done'), askRecord('c', 'done'))
     useAskStore().unseen.add('b')
@@ -71,6 +89,7 @@ describe('問題清單', () => {
     const { wrapper } = { wrapper: mount(AskPage) }
     expect(wrapper.get('[data-test="history-failed"]').text()).toContain('EACCES')
     expect(wrapper.find('[data-test="history-empty"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="history-failed"] button').text()).toBe('Try again')
     gateway.listAskRecords.mockResolvedValue({ ok: true, records: [askRecord('a', 'done')] })
     await wrapper.get('[data-test="history-failed"] button').trigger('click')
     await flushPromises()
@@ -83,7 +102,7 @@ describe('刪除', () => {
   it('就地確認，寫明不能復原；Cancel 留著，焦點回到刪除鈕', async () => {
     const { row, ids } = await page(askRecord('a', 'done'), askRecord('b', 'done'))
     await row('a').get('[data-test="delete"]').trigger('click')
-    expect(row('a').get('[data-test="confirm"]').text()).toContain('cannot be undone')
+    expect(row('a').get('[data-test="confirm"]').text()).toContain('all its answers? This cannot be undone')
     expect(document.activeElement).toBe(row('a').get('[data-test="cancel"]').element)
     await row('a').get('[data-test="cancel"]').trigger('click')
     await flushPromises()
@@ -95,13 +114,14 @@ describe('刪除', () => {
   it('確認後消失；刪掉正在看的那一題就回到輸入框', async () => {
     const { wrapper, row, ids } = await page(askRecord('a', 'done'), askRecord('b', 'done'))
     await row('a').get('[data-test="question"]').trigger('click')
-    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.get('textarea').attributes('placeholder')).toBe('Ask a follow-up')
     await row('a').get('[data-test="delete"]').trigger('click')
     await row('a').get('[data-test="confirm-delete"]').trigger('click')
     await flushPromises()
     expect(ids()).toEqual(['b'])
     expect(gateway.deleteAskRecord).toHaveBeenCalledExactlyOnceWith('a')
-    expect(wrapper.find('textarea').exists()).toBe(true)
+    expect(wrapper.get('textarea').attributes('placeholder')).not.toBe('Ask a follow-up')
+    expect(document.activeElement).toBe(wrapper.get('textarea').element)
   })
 
   it('刪除失敗：那一題留著，跳出紅色提示', async () => {

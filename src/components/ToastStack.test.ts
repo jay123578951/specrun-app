@@ -3,6 +3,7 @@ import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { useAskStore } from '../stores/ask'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
 import { useGitStore } from '../stores/git'
@@ -10,6 +11,8 @@ import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
 import { classesIn, element, generate, resolve } from '../styles/uno-styles'
+import { askRecord } from './ask-fixture'
+import AskComposer from './AskComposer.vue'
 import ToastStack from './ToastStack.vue'
 
 vi.mock('../api', () => ({ gateway: {} }))
@@ -415,6 +418,88 @@ describe('膠囊的外觀與位置（實際產生的 CSS 宣告）', () => {
     expect(leave['transition-property']).toBe('opacity')
     expect(leave['--un-translate-y']).toBeUndefined()
     expect(leave['pointer-events']).toBe('none')
+  })
+})
+
+describe('ask 頁打開一題時', () => {
+  async function onAsk() {
+    const harness = open()
+    const ask = useAskStore()
+    useViewStore().currentView = 'ask'
+    ask.openId = 'a'
+    ask.composerHeight = 120
+    await nextTick()
+    return { ...harness, ask, bottom: () => harness.stack().style.bottom }
+  }
+
+  it('提示移到輸入框上方，跟著輸入框的高度', async () => {
+    const { ask, bottom } = await onAsk()
+    expect(bottom()).toBe('136px')
+    ask.composerHeight = 260
+    await nextTick()
+    expect(bottom()).toBe('276px')
+  })
+
+  it.each([
+    ['Settings 開著', () => useSettingsStore().isOpen = true],
+    ['停在別頁', () => useViewStore().currentView = 'specs'],
+    ['還沒打開任何一題', () => useAskStore().openId = null],
+  ])('%s：位置不變', async (_, arrange) => {
+    const { bottom } = await onAsk()
+    arrange()
+    await nextTick()
+    expect(bottom()).toBe('')
+  })
+})
+
+describe('輸入框的高度傳到提示', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('輸入框變高時提示跟著往上；輸入框拿掉後不再量', async () => {
+    const observers: { target?: Element, resize: () => void, disconnected: boolean }[] = []
+    // jsdom 沒有 ResizeObserver
+    vi.stubGlobal('ResizeObserver', class {
+      entry: typeof observers[number]
+      constructor(resize: () => void) {
+        this.entry = { resize, disconnected: false }
+        observers.push(this.entry)
+      }
+
+      observe(target: Element) {
+        this.entry.target = target
+      }
+
+      disconnect() {
+        this.entry.disconnected = true
+      }
+    })
+    let height = 120
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => height)
+    const ask = useAskStore()
+    useViewStore().currentView = 'ask'
+    ask.records = [askRecord('a', 'done')]
+    ask.open('a')
+    const composer = mount(AskComposer, { props: { followUp: true }, attachTo: document.body })
+    const { stack } = open()
+
+    expect(observers).toHaveLength(1)
+    const [observer] = observers
+    expect(observer!.target).toBe(composer.element)
+    expect(observer!.target!.querySelector('textarea')).not.toBeNull()
+    expect(observer!.target!.querySelector('[data-test="tools"]')).not.toBeNull()
+
+    for (const next of [120, 290]) {
+      height = next
+      observer!.resize()
+      await nextTick()
+      expect(stack().style.bottom).toBe(`${next + 16}px`)
+    }
+
+    composer.unmount()
+    expect(observer!.disconnected).toBe(true)
   })
 })
 
