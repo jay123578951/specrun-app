@@ -1,16 +1,19 @@
 import type { AskHost, AskLine } from '../../src/api/ask/ask'
-import type { AskRequest, AskSourceResult } from '../../src/api/ask/types'
+import type { AskRecordActionResult, AskRequest, AskSourceResult, ProjectIntroRequest, ProjectIntroResult, ProjectIntrosResult } from '../../src/api/ask/types'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { answerQuestion } from '../../src/api/ask/ask'
+import { listIntros, saveIntro, writeIntro } from '../../src/api/ask/intros'
 import { readSourceFile } from '../../src/api/ask/source-file'
 import { readWithAiTool } from './ai-tools'
-import { INVALID_REQUEST } from './git'
+import { files } from './ask-records'
+import { INVALID_REQUEST, isJson } from './git'
 import { projectEntries } from './project-state'
 
 const KEEP_ALIVE_MS = 20_000
 
 const host: AskHost = {
   listed: async () => (await projectEntries()).map(entry => entry.path),
+  intros: () => listIntros(files),
   openProject: resolvePath,
   realPath: resolvePath,
   isFile: async path => (await stat(path)).isFile(),
@@ -24,17 +27,28 @@ const host: AskHost = {
   read: readWithAiTool,
 }
 
-// 瀏覽器太久沒收到內容會自己中斷（Firefox 預設 5 分鐘），所以定時送出空行
 export function streamAnswer(request: AskRequest, signal: AbortSignal): ReadableStream {
+  return keptAlive(async (send) => {
+    const result = await answerQuestion(host, request, step => send({ step }), signal)
+    send({ result })
+  })
+}
+
+// 回應開頭的空行不影響 `res.json()`
+export function streamProjectIntro(request: ProjectIntroRequest, signal: AbortSignal): ReadableStream {
+  return keptAlive(async send => send(await writeIntro(host, files, request, signal)))
+}
+
+// 瀏覽器太久沒收到內容會自己中斷（Firefox 預設 5 分鐘），所以定時送出空行
+function keptAlive(work: (send: (line: AskLine | ProjectIntroResult) => void) => Promise<void>): ReadableStream {
   const encoder = new TextEncoder()
   let timer: ReturnType<typeof setInterval>
   return new ReadableStream({
     start(controller) {
-      const send = (line: AskLine) => controller.enqueue(encoder.encode(lineOf(line)))
+      const send = (line: AskLine | ProjectIntroResult) => controller.enqueue(encoder.encode(lineOf(line)))
       timer = setInterval(() => controller.enqueue(encoder.encode('\n')), KEEP_ALIVE_MS)
-      void answerQuestion(host, request, step => send({ step }), signal).then((result) => {
+      void work(send).then(() => {
         clearInterval(timer)
-        send({ result })
         controller.close()
       }).catch(() => {})
     },
@@ -54,7 +68,16 @@ export async function readAskSource(project: unknown, path: unknown): Promise<As
   }, project, path)
 }
 
-export function lineOf(line: AskLine): string {
+export function listProjectIntros(): Promise<ProjectIntrosResult> {
+  return listIntros(files)
+}
+
+export async function saveProjectIntro(contentType: string | undefined, body: unknown): Promise<AskRecordActionResult> {
+  const { path, text } = (isJson(contentType) ? body ?? {} : {}) as Record<string, unknown>
+  return saveIntro(files, host.listed, path, text)
+}
+
+export function lineOf(line: AskLine | ProjectIntroResult): string {
   return `${JSON.stringify(line)}\n`
 }
 

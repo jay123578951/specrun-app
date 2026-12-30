@@ -1,9 +1,11 @@
 import type { AskHost } from '../ask/ask'
 import type { FoundStep } from '../ask/events'
-import type { AskRequest, AskResult, AskSourceResult } from '../ask/types'
+import type { AskRecordActionResult, AskRequest, AskResult, AskSourceResult, ProjectIntroRequest, ProjectIntroResult, ProjectIntrosResult } from '../ask/types'
 import { answerQuestion, askRequestOf, INVALID_ASK } from '../ask/ask'
+import { listIntros, saveIntro, writeIntro } from '../ask/intros'
 import { readSourceFile } from '../ask/source-file'
 import { readWithAiTool } from './ai-tools'
+import { files as askFiles } from './ask-records'
 import { config } from './config-store'
 import { currentProjectPath, ensureAccess } from './projects'
 import { allowDirListing, canonicalPath, readDir, readFileBytes, readTextFile, statPath } from './shell'
@@ -13,6 +15,7 @@ const files: Omit<AskHost, 'read'> = {
     const [{ projects }, current] = await Promise.all([config(), currentProjectPath()])
     return current && !projects.includes(current) ? [current, ...projects] : projects
   },
+  intros: () => listIntros(askFiles),
   async openProject(path) {
     try {
       const real = await canonicalPath(path)
@@ -42,6 +45,21 @@ export async function askQuestion(value: AskRequest, onStep: (step: FoundStep) =
     ...files,
     read: (tool, reading, onLine, stop) => readWithAiTool(tool, reading, `ask:${request.id}:${crypto.randomUUID()}`, onLine, stop),
   }, request, onStep, signal)
+}
+
+export function listProjectIntros(): Promise<ProjectIntrosResult> {
+  return listIntros(askFiles)
+}
+
+export function saveProjectIntro(path: string, text: string): Promise<AskRecordActionResult> {
+  return saveIntro(askFiles, files.listed, path, text)
+}
+
+export function writeProjectIntro(request: ProjectIntroRequest, signal: AbortSignal): Promise<ProjectIntroResult> {
+  return writeIntro({
+    ...files,
+    read: (tool, reading, onLine, stop) => readWithAiTool(tool, reading, `ask:intro:${crypto.randomUUID()}`, onLine, stop),
+  }, askFiles, request, signal)
 }
 
 export function readAskSource(projectPath: string, path: string): Promise<AskSourceResult> {

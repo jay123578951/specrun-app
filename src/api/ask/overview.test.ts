@@ -83,6 +83,26 @@ describe('專案的簡短說明', () => {
     ])
   })
 
+  it('有介紹的用介紹，不讀檔案的開頭與 context；沒有介紹的照舊', async () => {
+    t.write({
+      'ds/CLAUDE.md': '開發指令',
+      'ds/openspec/config.yaml': 'context: 標章',
+      'ds/openspec/specs/badge/spec.md': '',
+      'ds/package.json': '{"dependencies":{"vue":"1"}}',
+      'ui/CLAUDE.md': '展示版',
+    })
+    const [ds, ui] = await readOverviews(t.host, askProjects([join(t.root, 'ds'), join(t.root, 'ui')]), [{ path: join(t.root, 'ds'), text: '標章管理系統', by: 'ai' }])
+    expect(ds).toMatchObject({ intro: '標章管理系統', specs: ['badge'], packages: ['vue'], descriptions: [] })
+    expect(ui!.descriptions).toEqual([{ file: 'CLAUDE.md', text: '展示版' }])
+    expect(ui).not.toHaveProperty('intro')
+  })
+
+  it('介紹超過 2,000 字只取前 2,000 字，不切開 emoji', async () => {
+    t.write({ 'ds/x': '' })
+    const [ds] = await readOverviews(t.host, askProjects([join(t.root, 'ds')]), [{ path: join(t.root, 'ds'), text: `  ${'中'.repeat(1999)}😀tail`, by: 'user' }])
+    expect(ds!.intro).toBe('中'.repeat(1999))
+  })
+
   it('資料夾不存在、換成檔案、什麼都沒有：前兩個略過', async () => {
     t.write({ 'file': '', 'empty/x.txt': '', 'gone/x.txt': '' })
     rmSync(join(t.root, 'gone'), { recursive: true })

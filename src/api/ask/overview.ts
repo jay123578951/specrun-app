@@ -1,5 +1,5 @@
 import type { AskFileHost, AskFolder, FolderEntry } from './places'
-import type { AskProject } from './types'
+import type { AskProject, ProjectIntro } from './types'
 import { cutText } from '../cut-text'
 import { projectDisplayNames } from '../project-display-names'
 import { placeOf } from './places'
@@ -17,6 +17,7 @@ export interface ProjectOverview extends AskFolder {
   roadmap: string[]
   packages: string[]
   descriptions: ProjectDescription[]
+  intro?: string
 }
 
 export function askProjects(listed: string[]): AskProject[] {
@@ -24,24 +25,25 @@ export function askProjects(listed: string[]): AskProject[] {
   return listed.map((path, index) => ({ path, name: names[index]! }))
 }
 
-export async function readOverviews(host: AskFileHost, projects: AskProject[]): Promise<ProjectOverview[]> {
-  const overviews = await Promise.all(projects.map(project => readOverview(host, project).catch(() => null)))
+export async function readOverviews(host: AskFileHost, projects: AskProject[], intros: ProjectIntro[] = []): Promise<ProjectOverview[]> {
+  const overviews = await Promise.all(projects.map(project => readOverview(host, project, intros.find(intro => intro.path === project.path)?.text).catch(() => null)))
   return overviews.filter(overview => overview !== null)
 }
 
-async function readOverview(host: AskFileHost, project: AskProject): Promise<ProjectOverview | null> {
+async function readOverview(host: AskFileHost, project: AskProject, saved = ''): Promise<ProjectOverview | null> {
   const realPath = await host.openProject(project.path)
   if (realPath === null)
     return null
   const reader = readerOf(host, { ...project, realPath })
   const top = await host.listFolder(realPath)
+  const intro = cutText(saved.trim(), MAX_DESCRIPTION_LENGTH)
   const [specs, roadmap, packages, descriptions] = await Promise.all([
     specNames(reader),
     roadmapNames(reader),
     packageNames(reader, top),
-    readDescriptions(reader, top),
+    intro ? [] : readDescriptions(reader, top),
   ])
-  return { ...project, realPath, specs, roadmap, packages, descriptions }
+  return { ...project, realPath, specs, roadmap, packages, descriptions, ...(intro && { intro }) }
 }
 
 interface ProjectReader {

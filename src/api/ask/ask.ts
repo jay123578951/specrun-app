@@ -1,7 +1,7 @@
 import type { AiToolAnswer, AiToolId, ReadRequest } from '../ai-tools'
 import type { FoundStep } from './events'
 import type { AskFileHost } from './places'
-import type { AskRequest, AskResult, EarlierTurn } from './types'
+import type { AskRequest, AskResult, EarlierTurn, ProjectIntrosResult } from './types'
 import { isAiToolId } from '../ai-tools'
 import { parseAnswer } from './answer'
 import { createStepReader } from './events'
@@ -11,6 +11,7 @@ import { isRecordId } from './records'
 
 export interface AskHost extends AskFileHost {
   listed: () => Promise<string[]>
+  intros: () => Promise<ProjectIntrosResult>
   read: (tool: AiToolId, request: ReadRequest, onLine: (line: string) => void, signal: AbortSignal) => Promise<AiToolAnswer>
 }
 
@@ -52,7 +53,8 @@ export async function answerQuestion(host: AskHost, { tool, question, scope, ear
     if (asked.length === 0)
       return notAsked('There are no projects in the project list.')
 
-    const projects = await readOverviews(host, asked)
+    const saved = await host.intros()
+    const projects = await readOverviews(host, asked, saved.ok ? saved.intros : [])
     if (signal.aborted)
       return { kind: 'cancelled' }
     if (projects.length === 0)

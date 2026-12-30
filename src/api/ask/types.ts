@@ -84,6 +84,28 @@ export type AskSourceResult
   = { ok: true, path: string, fullPath: string, text: string, modifiedAt: number }
     | { ok: false, reason: string }
 
+export interface ProjectIntro {
+  path: string
+  text: string
+  by: 'ai' | 'user'
+}
+
+export type ProjectIntrosResult
+  = { ok: true, intros: ProjectIntro[] }
+    | { ok: false, message: string }
+
+export interface ProjectIntroRequest {
+  path: string
+  tool: AiToolId
+  sample: string | null
+  replace: boolean
+}
+
+export type ProjectIntroResult
+  = { kind: 'written', intro: ProjectIntro }
+    | { kind: 'failed', reason: string, toolFailed: boolean }
+    | { kind: 'cancelled' }
+
 export type AskRecordActionResult
   = { ok: true }
     | { ok: false, message: string }

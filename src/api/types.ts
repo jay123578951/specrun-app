@@ -1,6 +1,6 @@
 import type { AiToolId, AiToolLoginResult, AiToolStatuses } from './ai-tools'
 import type { FoundStep } from './ask/events'
-import type { AskRecord, AskRecordActionResult, AskRecordsResult, AskRequest, AskResult, AskSourceResult } from './ask/types'
+import type { AskRecord, AskRecordActionResult, AskRecordsResult, AskRequest, AskResult, AskSourceResult, ProjectIntroRequest, ProjectIntroResult, ProjectIntrosResult } from './ask/types'
 import type { CommitDraftRequest, CommitDraftResult } from './commit/types'
 import type { GitActionResult, GitChangesResult, GitCommitRequest, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateOptions, GitStateResult } from './git/types'
 
@@ -377,6 +377,9 @@ export interface OpenSpecGateway {
   saveAskRecord: (record: AskRecord) => Promise<AskRecordActionResult>
   deleteAskRecord: (id: string) => Promise<AskRecordActionResult>
   readAskSource: (projectPath: string, path: string) => Promise<AskSourceResult>
+  listProjectIntros: () => Promise<ProjectIntrosResult>
+  saveProjectIntro: (path: string, text: string) => Promise<AskRecordActionResult>
+  writeProjectIntro: (request: ProjectIntroRequest, signal: AbortSignal) => Promise<ProjectIntroResult>
 
   checkAppUpdate: () => Promise<AppUpdateCheck>
   installAppUpdate: (onProgress: (progress: AppUpdateProgress) => void) => Promise<AppUpdateInstallResult>

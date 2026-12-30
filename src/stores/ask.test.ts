@@ -22,6 +22,8 @@ const gateway = vi.hoisted(() => ({
   getSelectedAiTool: vi.fn(),
   selectAiTool: vi.fn(),
   loginAiTool: vi.fn(),
+  listProjectIntros: vi.fn(),
+  writeProjectIntro: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -106,6 +108,8 @@ beforeEach(() => {
   gateway.deleteAskRecord.mockResolvedValue({ ok: true })
   gateway.listAskRecords.mockResolvedValue({ ok: true, records: [] })
   gateway.selectAiTool.mockResolvedValue({ ok: true })
+  gateway.listProjectIntros.mockResolvedValue({ ok: true, intros: [] })
+  gateway.writeProjectIntro.mockReturnValue(new Promise(() => {}))
   serveTools(true, true, 'claude')
   listProjects('ds', 'ui', 'hydrant-desk')
   store().enter()
@@ -1091,5 +1095,112 @@ describe('看來源的原文', () => {
     expect(store().openId).toBe(id)
     expect(turns(id)).toHaveLength(2)
     expect(turn(id).status).toBe('done')
+  })
+})
+
+describe('送出問題時補介紹', () => {
+  const written = () => gateway.writeProjectIntro.mock.calls.map(call => call[0].path)
+  const stored = (...names: string[]) => ({ ok: true, intros: names.map(name => ({ path: `/${name}`, text: name, by: 'ai' })) })
+
+  it('沒有指定專案：全部都補，用那一題的工具與文字', async () => {
+    await submit()
+    expect(written()).toEqual(['/ds', '/ui', '/hydrant-desk'])
+    expect(gateway.writeProjectIntro.mock.calls[0]![0]).toEqual({ path: '/ds', tool: 'claude', sample: '標章怎麼申請？', replace: false })
+  })
+
+  it('都有介紹：只執行回答問題的 AI', async () => {
+    gateway.listProjectIntros.mockResolvedValue(stored('ds', 'ui', 'hydrant-desk'))
+    await submit()
+    expect(gateway.writeProjectIntro).not.toHaveBeenCalled()
+  })
+
+  it('指定專案：只補指定的；追問也會補', async () => {
+    store().chooseProjects(['/ds'])
+    await submit()
+    expect(written()).toEqual(['/ds'])
+    await runs[0]!.finish(DONE)
+    store().chooseProjects(['/ui'])
+    await followUp('再問')
+    expect(written()).toEqual(['/ds', '/ui'])
+  })
+
+  it('之後才加入的專案：加入時不執行，送出後補', async () => {
+    gateway.listProjectIntros.mockResolvedValue(stored('ds', 'ui', 'hydrant-desk'))
+    await submit()
+    listProjects('ds', 'ui', 'hydrant-desk', 'new')
+    await flushPromises()
+    expect(gateway.writeProjectIntro).not.toHaveBeenCalled()
+    store().newQuestion()
+    await submit()
+    expect(written()).toEqual(['/new'])
+  })
+
+  it('還沒登入：問題沒有送出，不補', async () => {
+    serveTools(false, false, null)
+    store().draft = '標章？'
+    await store().submit()
+    await flushPromises()
+    expect(gateway.listProjectIntros).not.toHaveBeenCalled()
+    expect(gateway.writeProjectIntro).not.toHaveBeenCalled()
+  })
+
+  it('打開 Ask 頁不觸發', async () => {
+    await store().load()
+    await flushPromises()
+    expect(gateway.listProjectIntros).not.toHaveBeenCalled()
+  })
+})
+
+describe('補介紹不影響正在問的問題', () => {
+  it('不等介紹，問題馬上開始查', async () => {
+    gateway.listProjectIntros.mockReturnValue(new Promise(() => {}))
+    const id = await submit()
+    expect(runs).toHaveLength(1)
+    expect(turn(id).status).toBe('running')
+  })
+
+  it.each([
+    ['停止', (id: string) => store().stop(id)],
+    ['刪除', (id: string) => store().remove(id)],
+    ['沒有回答成功', () => runs[0]!.finish(QUOTA)],
+  ])('那一題%s，介紹繼續寫', async (_, end) => {
+    const id = await submit()
+    await end(id)
+    await flushPromises()
+    expect(gateway.writeProjectIntro.mock.calls.map(call => call[1].aborted)).toEqual([false, false, false])
+  })
+
+  it('沒寫成：沒有提示，問題照常，側欄不因此顯示進行中', async () => {
+    gateway.writeProjectIntro.mockResolvedValue({ kind: 'failed', reason: 'network', toolFailed: true })
+    const id = await submit()
+    await runs[0]!.finish(DONE)
+    expect(toasts()).toEqual([])
+    expect(turn(id).status).toBe('done')
+    expect(store().sidebarStatus).toBeNull()
+    expect(gateway.checkAiTools).not.toHaveBeenCalled()
+  })
+
+  it('寫到一半又問一題：那一題馬上開始查，介紹仍最多寫 3 個、不重複寫', async () => {
+    listProjects('p1', 'p2', 'p3', 'p4', 'p5')
+    await submit()
+    store().newQuestion()
+    const id = await submit('第二題')
+    expect(runs).toHaveLength(2)
+    expect(turn(id).status).toBe('running')
+    expect(gateway.writeProjectIntro.mock.calls.map(call => call[0].path)).toEqual(['/p1', '/p2', '/p3'])
+  })
+
+  it('還在寫時，側欄不顯示進行中', async () => {
+    await submit()
+    await runs[0]!.finish(DONE)
+    expect(store().sidebarStatus).toBeNull()
+  })
+
+  it('補介紹出錯時問題照常', async () => {
+    gateway.listProjectIntros.mockRejectedValue(new Error('broken'))
+    const id = await submit()
+    await runs[0]!.finish(DONE)
+    expect(turn(id).status).toBe('done')
+    expect(toasts()).toEqual([])
   })
 })

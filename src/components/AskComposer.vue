@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
 import { lastTurn } from '../api/ask/records'
 import { useAskStore } from '../stores/ask'
+import { fitHeight } from '../utils/fit-height'
 import AiToolList from './AiToolList.vue'
 import AskProjectPicker from './AskProjectPicker.vue'
 
@@ -65,17 +66,14 @@ function onButtonClick(event: MouseEvent): void {
   focus()
 }
 
-function fitHeight(): void {
-  const element = input.value
-  if (!element)
-    return
-  element.style.height = 'auto'
-  element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT_PX)}px`
+function fitInput(): void {
+  if (input.value)
+    fitHeight(input.value, MAX_HEIGHT_PX)
 }
 
 watch([() => ask.draft, () => props.followUp], async () => {
   await nextTick()
-  fitHeight()
+  fitInput()
 })
 
 watch(() => props.followUp, (followUp) => {
@@ -94,7 +92,7 @@ watch(() => ask.listsTools, (shown) => {
 })
 
 onMounted(() => {
-  fitHeight()
+  fitInput()
   focus()
   // jsdom 沒有 ResizeObserver
   if (typeof ResizeObserver === 'undefined')

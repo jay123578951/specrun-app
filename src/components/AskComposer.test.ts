@@ -15,6 +15,7 @@ const gateway = vi.hoisted(() => ({
   checkAiTools: vi.fn(),
   getSelectedAiTool: vi.fn(),
   selectAiTool: vi.fn(),
+  listProjectIntros: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -32,6 +33,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   gateway.askQuestion.mockReturnValue(new Promise(() => {}))
   gateway.saveAskRecord.mockResolvedValue({ ok: true })
+  gateway.listProjectIntros.mockResolvedValue({ ok: true, intros: [] })
   gateway.selectAiTool.mockResolvedValue({ ok: true })
   serve(true, false, 'claude')
   useProjectsStore().projects = [askProject('ds', true), askProject('ui'), askProject('hydrant-desk')]
@@ -60,6 +62,19 @@ describe('輸入框', () => {
     expect(document.activeElement).toBe(input().element)
     expect(wrapper.get('[data-test="asked"]').text()).toBe('標章怎麼申請？')
     expect(useAskStore().draft).toBe('')
+  })
+
+  it('高度跟著文字變，最高 200px', async () => {
+    const { input } = page()
+    Object.defineProperty(input().element, 'scrollHeight', {
+      get: () => input().element.value.split('\n').length * 24,
+    })
+    await input().setValue('一\n二\n三')
+    await flushPromises()
+    expect(input().element.style.height).toBe('72px')
+    await input().setValue('一\n'.repeat(20))
+    await flushPromises()
+    expect(input().element.style.height).toBe('200px')
   })
 
   it.each([
@@ -225,7 +240,7 @@ describe('選擇要查的專案', () => {
     const focused = () => document.activeElement!.textContent
     expect(focused()).toContain('Auto')
     await press('ArrowUp')
-    expect(focused()).toContain('hydrant-desk')
+    expect(focused()).toContain('Edit project intros')
     await press('ArrowDown')
     await press('ArrowDown')
     expect(focused()).toContain('ds')

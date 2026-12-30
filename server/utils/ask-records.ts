@@ -6,7 +6,7 @@ import { deleteRecord, listRecords, saveRecord } from '../../src/api/ask/records
 import { configFilePath } from './app-config'
 import { isJson } from './git'
 
-const files: AskRecordFiles = {
+export const files: AskRecordFiles = {
   async list() {
     try {
       return await readdir(askFolder())

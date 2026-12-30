@@ -4,7 +4,7 @@ import { deleteRecord, listRecords, saveRecord } from '../ask/records'
 import { configDirPath } from './config-store'
 import { joinPath, makeDir, pathExists, readDir, readTextFile, removePath, renamePath, writeTextFile } from './shell'
 
-const files: AskRecordFiles = {
+export const files: AskRecordFiles = {
   async list() {
     const folder = await askFolder()
     return await pathExists(folder) ? (await readDir(folder)).map(entry => entry.name) : []

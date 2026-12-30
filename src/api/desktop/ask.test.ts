@@ -160,6 +160,115 @@ describe('桌面版提問', () => {
   })
 })
 
+describe('桌面版提問時使用介紹', () => {
+  let disk: Map<string, string>
+
+  beforeEach(() => {
+    disk = new Map()
+    t.write({
+      'real/CLAUDE.md': 'ds 的開發指令',
+      'real/README.md': 'ds 的 README',
+      'real/openspec/config.yaml': 'context: ds 的 context',
+      'real/openspec/roadmap/rest-api.md': '',
+      'real/package.json': '{"dependencies":{"vue":"1"}}',
+      'ui/CLAUDE.md': 'ui 的開發指令',
+    })
+    vi.doMock('./ask-records', () => ({ files: {
+      list: async () => [...disk.keys()],
+      read: async (name: string) => disk.get(name)!,
+      write: async (name: string, contents: string) => void disk.set(name, contents),
+      rename: async (from: string, to: string) => {
+        disk.set(to, disk.get(from)!)
+        disk.delete(from)
+      },
+      remove: async (name: string) => void disk.delete(name),
+    } }))
+  })
+
+  const store = (...intros: [string, string][]) => disk.set('intros.json', JSON.stringify({ version: 1, intros: intros.map(([path, text]) => ({ path, text, by: 'ai' })) }))
+  const sent = () => readWithAiTool.mock.calls.at(-1)![1].input
+  const blockOf = (name: string) => sent().split(/<block-\d+ name="project">\n/).find(part => part.startsWith(`Name: ${name}\n`))!.split(/\n<\/block-\d+>/)[0]!
+
+  it('有介紹：收到介紹、規格、開發項與套件，沒有收到任何檔案的開頭', async () => {
+    store([projects[0]!, '標章管理系統'])
+    await ask()
+    expect(blockOf('ds')).toBe(`Name: ds\nPath: ${join(t.root, 'real')}\nSpecs: badge\nRoadmap items: rest-api\nPackages: vue\nIntro: 標章管理系統`)
+  })
+
+  it('有的還沒有介紹：有的用介紹，沒有的用 CLAUDE.md 的開頭', async () => {
+    store([projects[0]!, '標章管理系統'])
+    await ask()
+    expect(blockOf('ds')).toContain('Intro: 標章管理系統')
+    expect(blockOf('ds')).not.toContain('The beginning of')
+    expect(blockOf('ui')).toContain('The beginning of CLAUDE.md:\nui 的開發指令')
+    expect(blockOf('ui')).not.toContain('Intro:')
+  })
+
+  it('每個專案拿到自己的介紹，跟存的順序無關', async () => {
+    store([projects[1]!, '元件展示'], [projects[0]!, '標章管理系統'])
+    await ask()
+    expect(blockOf('ds')).toContain('Intro: 標章管理系統')
+    expect(blockOf('ds')).not.toContain('元件展示')
+    expect(blockOf('ui')).toContain('Intro: 元件展示')
+    expect(blockOf('ui')).not.toContain('標章管理系統')
+  })
+
+  it('指定專案時只帶那一個的介紹', async () => {
+    store([projects[0]!, '標章管理系統'], [projects[1]!, '元件展示'])
+    await ask({ scope: [projects[1]!] })
+    expect(sent()).toContain('Intro: 元件展示')
+    expect(sent()).not.toContain('標章管理系統')
+  })
+
+  it('介紹改過之後，下一題用改過的', async () => {
+    store([projects[0]!, '舊的介紹'])
+    await ask()
+    const { saveProjectIntro } = await import('./ask')
+    expect(await saveProjectIntro(projects[0]!, '使用者改的介紹')).toEqual({ ok: true })
+    await ask()
+    expect(sent()).toContain('Intro: 使用者改的介紹')
+    expect(sent()).not.toContain('舊的介紹')
+  })
+
+  it.each([
+    ['內容不完整', '{"version":1,"intros":['],
+    ['version 不認得', '{"version":2,"intros":[]}'],
+  ])('介紹讀不到（%s）：提問照常，都當成沒有介紹，檔案沒有改變', async (_, contents) => {
+    disk.set('intros.json', contents)
+    expect((await ask()).result).toMatchObject({ kind: 'answered' })
+    expect(blockOf('ds')).toContain('The beginning of CLAUDE.md:\nds 的開發指令')
+    expect(blockOf('ui')).toContain('The beginning of CLAUDE.md:\nui 的開發指令')
+    expect(sent()).not.toContain('Intro:')
+    expect([...disk]).toEqual([['intros.json', contents]])
+  })
+})
+
+describe('桌面版寫介紹', () => {
+  it('授權那一個專案後執行，代號以 ask:intro: 開頭', async () => {
+    vi.doMock('./ask-records', () => ({ files: { list: async () => [], write: async () => {}, rename: async () => {}, remove: async () => {} } }))
+    readWithAiTool.mockResolvedValue({ kind: 'answered', text: '@intro\n系統' })
+    const { writeProjectIntro } = await import('./ask')
+    const result = await writeProjectIntro({ path: projects[1]!, tool: 'claude', sample: null, replace: false }, new AbortController().signal)
+    expect(result).toMatchObject({ kind: 'written', intro: { text: '系統' } })
+    expect(granted).toEqual([join(t.root, 'ui')])
+    expect(readWithAiTool.mock.calls[0]![1].folders).toEqual([join(t.root, 'ui')])
+    expect(readWithAiTool.mock.calls[0]![2]).toMatch(/^ask:intro:.+/)
+  })
+
+  it('停止時的訊號傳到執行 AI 的指令，每次執行的代號不重複', async () => {
+    vi.doMock('./ask-records', () => ({ files: { list: async () => [] } }))
+    readWithAiTool.mockResolvedValue({ kind: 'cancelled' })
+    const { writeProjectIntro } = await import('./ask')
+    const request = { path: projects[1]!, tool: 'claude', sample: null, replace: false } as const
+    const controller = new AbortController()
+    expect(await writeProjectIntro(request, controller.signal)).toEqual({ kind: 'cancelled' })
+    await writeProjectIntro(request, controller.signal)
+    const [first, second] = readWithAiTool.mock.calls
+    expect(first![4]).toBe(controller.signal)
+    expect(second![2]).not.toBe(first![2])
+  })
+})
+
 describe('桌面版讀來源', () => {
   async function read(path: string, project = projects[0]!) {
     const { readAskSource } = await import('./ask')

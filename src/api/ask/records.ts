@@ -21,24 +21,25 @@ export async function listRecords(files: AskRecordFiles): Promise<AskRecordsResu
 }
 
 export async function saveRecord(files: AskRecordFiles, value: unknown): Promise<AskRecordActionResult> {
-  let record: AskRecord
   try {
-    record = parseRecord(value)
-  }
-  catch (error) {
-    return { ok: false, message: `Could not save this question: ${describe(error)}` }
-  }
-
-  const name = fileNameOf(record.id)
-  const temp = `${name}.${Math.random().toString(36).slice(2, 10)}.tmp`
-  try {
-    await files.write(temp, `${JSON.stringify(record, null, 2)}\n`)
-    await files.rename(temp, name)
+    const record = parseRecord(value)
+    await replaceFile(files, fileNameOf(record.id), record)
     return { ok: true }
   }
   catch (error) {
-    await files.remove(temp).catch(() => {})
     return { ok: false, message: `Could not save this question: ${describe(error)}` }
+  }
+}
+
+export async function replaceFile(files: AskRecordFiles, name: string, value: unknown): Promise<void> {
+  const temp = `${name}.${Math.random().toString(36).slice(2, 10)}.tmp`
+  try {
+    await files.write(temp, `${JSON.stringify(value, null, 2)}\n`)
+    await files.rename(temp, name)
+  }
+  catch (error) {
+    await files.remove(temp).catch(() => {})
+    throw error
   }
 }
 

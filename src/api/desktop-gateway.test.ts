@@ -43,7 +43,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     const commitDraft = { draftCommitMessage: vi.fn() }
     const workflowFiles = { listWorkflowFiles: vi.fn(), updateWorkflowFiles: vi.fn() }
     const aiTools = { checkAiTools: vi.fn(), getSelectedAiTool: vi.fn(), selectAiTool: vi.fn(), loginAiTool: vi.fn(), cancelAiToolLogin: vi.fn() }
-    const ask = { askQuestion: vi.fn(), readAskSource: vi.fn() }
+    const ask = { askQuestion: vi.fn(), readAskSource: vi.fn(), listProjectIntros: vi.fn(), saveProjectIntro: vi.fn(), writeProjectIntro: vi.fn() }
     const askRecords = { listAskRecords: vi.fn(), saveAskRecord: vi.fn(), deleteAskRecord: vi.fn() }
     const appUpdate = { checkAppUpdate: vi.fn(), installAppUpdate: vi.fn(), restartApp: vi.fn() }
 
@@ -102,6 +102,9 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       saveAskRecord: vi.fn(),
       deleteAskRecord: vi.fn(),
       readAskSource: vi.fn(),
+      listProjectIntros: vi.fn(),
+      saveProjectIntro: vi.fn(),
+      writeProjectIntro: vi.fn(),
       checkAppUpdate: vi.fn(),
       installAppUpdate: vi.fn(),
       restartApp: vi.fn(),
@@ -180,6 +183,9 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       saveAskRecord: askRecords.saveAskRecord,
       deleteAskRecord: askRecords.deleteAskRecord,
       readAskSource: ask.readAskSource,
+      listProjectIntros: ask.listProjectIntros,
+      saveProjectIntro: ask.saveProjectIntro,
+      writeProjectIntro: ask.writeProjectIntro,
       checkAppUpdate: appUpdate.checkAppUpdate,
       installAppUpdate: appUpdate.installAppUpdate,
       restartApp: appUpdate.restartApp,

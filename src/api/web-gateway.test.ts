@@ -617,6 +617,28 @@ describe('webGateway 的問過的問題：請求與回應', () => {
     expect(await webGateway.deleteAskRecord(id)).toEqual({ ok: false, message: 'EACCES' })
   })
 
+  it('介紹：列出用 GET；儲存以 JSON 送出路徑與文字', async () => {
+    let fetchMock = respond('{"ok":true,"intros":[]}')
+    expect(await webGateway.listProjectIntros()).toEqual({ ok: true, intros: [] })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/ask/intros')
+
+    fetchMock = respond('{"ok":true}')
+    expect(await webGateway.saveProjectIntro('/w/ds', '介紹')).toEqual({ ok: true })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/ask/intros', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: '/w/ds', text: '介紹' }) })
+  })
+
+  it('請 AI 寫介紹：以 JSON 送出要求，停止時回 cancelled', async () => {
+    const request = { path: '/w/ds', tool: 'claude', sample: null, replace: true } as const
+    const controller = new AbortController()
+    const fetchMock = respond('\n\n{"kind":"cancelled"}\n')
+    expect(await webGateway.writeProjectIntro(request, controller.signal)).toEqual({ kind: 'cancelled' })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/ask/intros/write', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request), signal: controller.signal })
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('aborted')))
+    controller.abort()
+    expect(await webGateway.writeProjectIntro(request, controller.signal)).toEqual({ kind: 'cancelled' })
+  })
+
   it('讀來源時，路徑裡的符號不會變成別的參數；失敗的原因原樣交出', async () => {
     const fetchMock = respond('{"ok":false,"reason":"gone"}')
     expect(await webGateway.readAskSource('/w/a b', '文件/a&path=b#1+2.md')).toEqual({ ok: false, reason: 'gone' })
@@ -640,6 +662,9 @@ describe('webGateway 的問過的問題：請求與回應', () => {
       expect(result).toEqual({ ok: false, message: expect.stringContaining(reason) })
       expect(result).toEqual({ ok: false, message: expect.stringMatching(new RegExp(`^${prefix}`)) })
     }
+    expect(await webGateway.listProjectIntros()).toEqual({ ok: false, message: expect.stringMatching(new RegExp(`^Could not read the project intros: .*${reason}`)) })
+    expect(await webGateway.saveProjectIntro('/w', 'a')).toEqual({ ok: false, message: expect.stringMatching(new RegExp(`^Could not save this intro: .*${reason}`)) })
+    expect(await webGateway.writeProjectIntro({ path: '/w', tool: 'claude', sample: null, replace: false }, new AbortController().signal)).toEqual({ kind: 'failed', reason: expect.stringMatching(new RegExp(`^Could not reach the Specrun server: .*${reason}`)), toolFailed: false })
     const source = await webGateway.readAskSource('/w', 'a.md')
     expect(source).toEqual({ ok: false, reason: expect.stringMatching(/^Could not reach the Specrun server: /) })
     expect(source).toEqual({ ok: false, reason: expect.stringContaining(reason) })

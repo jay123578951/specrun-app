@@ -15,6 +15,7 @@ import AskTurn from './AskTurn.vue'
 const gateway = vi.hoisted(() => ({
   askQuestion: vi.fn(),
   saveAskRecord: vi.fn(),
+  listProjectIntros: vi.fn(),
   checkAiTools: vi.fn(),
   getSelectedAiTool: vi.fn(),
 }))
@@ -30,6 +31,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetAllMocks()
   gateway.saveAskRecord.mockResolvedValue({ ok: true })
+  gateway.listProjectIntros.mockResolvedValue({ ok: true, intros: [] })
   gateway.askQuestion.mockReturnValue(new Promise(() => {}))
   gateway.getSelectedAiTool.mockResolvedValue('codex')
 })

@@ -16,6 +16,8 @@ export const useAiToolsStore = defineStore('ai-tools', () => {
 
   const active = computed(() => selected.value ?? (statuses.value && activeAiTool(null, statuses.value)))
 
+  const ready = computed(() => active.value !== null && (!statuses.value || statuses.value[active.value].state === 'logged-in'))
+
   let checkSeq = 0
   let selectSeq = 0
   let checked: Promise<void> = Promise.resolve()
@@ -114,5 +116,5 @@ export const useAiToolsStore = defineStore('ai-tools', () => {
     }
   }
 
-  return { statuses, selected, checking, login, loginFailures, completedLogins, active, check, resolveActive, select, logIn, cancelLogin }
+  return { statuses, selected, checking, login, loginFailures, completedLogins, active, ready, check, resolveActive, select, logIn, cancelLogin }
 })

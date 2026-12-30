@@ -114,6 +114,20 @@ function waitForPids(count: number): Promise<number[]> {
 }
 
 describe('網頁版提問', () => {
+  it.each([
+    ['有介紹', (path: string) => JSON.stringify({ version: 1, intros: [{ path, text: '標章管理系統', by: 'ai' }] }), 'Intro: 標章管理系統', '開發指令'],
+    ['介紹讀不到', () => '{', '開發指令', 'Intro: '],
+  ])('%s：提問照常', async (_, contents, included, excluded) => {
+    write('ds/CLAUDE.md', '開發指令')
+    const { configFilePath } = await import('./app-config')
+    mkdirSync(join(dirname(configFilePath()), 'ask'), { recursive: true })
+    writeFileSync(join(dirname(configFilePath()), 'ask', 'intros.json'), contents(ds))
+    tools.claude(tools.print('out', answers('好')))
+    expect(await ask()).toMatchObject({ kind: 'answered' })
+    expect(tools.read('input')).toContain(included)
+    expect(tools.read('input')).not.toContain(excluded)
+  })
+
   it('動作在回答完成前就收到；回答寫出專案與來源；內容含全部專案的說明', async () => {
     const spec = join(ds, 'openspec/specs/badge/spec.md')
     tools.claude([

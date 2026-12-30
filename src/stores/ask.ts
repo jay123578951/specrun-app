@@ -8,6 +8,7 @@ import { lastTurn } from '../api/ask/records'
 import { projectNamesOf, secondsSince } from '../utils/ask-turn'
 import { useAiToolsStore } from './ai-tools'
 import { useChangesStore } from './changes'
+import { useProjectIntrosStore } from './project-intros'
 import { useProjectsStore } from './projects'
 
 export type AskHistory
@@ -73,11 +74,7 @@ export const useAskStore = defineStore('ask', () => {
       return 'running'
     return unseen.value.size > 0 ? 'unseen' : null
   })
-  const toolReady = computed(() => {
-    const { active, statuses } = aiTools
-    return active !== null && (!statuses || statuses[active].state === 'logged-in')
-  })
-  const listsTools = computed(() => lackingTool.value.has(openKey.value) && !toolReady.value)
+  const listsTools = computed(() => lackingTool.value.has(openKey.value) && !aiTools.ready)
 
   function recordOf(id: string): AskRecord | null {
     return records.value.find(record => record.id === id) ?? null
@@ -164,8 +161,14 @@ export const useAskStore = defineStore('ask', () => {
     chosenPaths.value.delete(key)
     const id = key === NEW_QUESTION ? crypto.randomUUID() : key
     void ask(id, { question, scope: asked, tool })
+    fillIntros(asked, tool, question)
     if (key === NEW_QUESTION)
       openId.value ??= id
+  }
+
+  function fillIntros(asked: AskScope, tool: AiToolId, question: string): void {
+    const paths = (asked === 'auto' ? listedProjects() : asked).map(project => project.path)
+    void useProjectIntrosStore().fill(paths, tool, question).catch(() => {})
   }
 
   async function findTool(key: string): Promise<AiToolId | null> {
@@ -232,7 +235,7 @@ export const useAskStore = defineStore('ask', () => {
   async function checkLogin(id: string): Promise<void> {
     await aiTools.check()
     const record = recordOf(id)
-    if (!toolReady.value && record && lastTurn(record).status === 'failed')
+    if (!aiTools.ready && record && lastTurn(record).status === 'failed')
       lackingTool.value.add(id)
   }
 

@@ -1,6 +1,6 @@
 import type { AiToolId, AiToolLoginResult } from './ai-tools'
 import type { AskLine } from './ask/ask'
-import type { AskRecordActionResult, AskRecordsResult, AskResult, AskSourceResult } from './ask/types'
+import type { AskRecordActionResult, AskRecordsResult, AskResult, AskSourceResult, ProjectIntroResult, ProjectIntrosResult } from './ask/types'
 import type { CommitDraftResult } from './commit/types'
 import type { GitActionResult, GitChangesResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitStateResult } from './git/types'
 import type {
@@ -648,6 +648,45 @@ export const webGateway: OpenSpecGateway = {
     catch (error) {
       return { ok: false, reason: `Could not reach the Specrun server: ${describe(error)}` }
     }
+  },
+
+  async writeProjectIntro(request, signal): Promise<ProjectIntroResult> {
+    try {
+      const res = await fetch('/api/ask/intros/write', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(request),
+        signal,
+      })
+      const result = await res.json() as ProjectIntroResult
+      if (typeof result?.kind !== 'string')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return signal.aborted ? { kind: 'cancelled' } : { kind: 'failed', reason: `Could not reach the Specrun server: ${describe(error)}`, toolFailed: false }
+    }
+  },
+
+  async listProjectIntros(): Promise<ProjectIntrosResult> {
+    try {
+      const res = await fetch('/api/ask/intros')
+      const result = await res.json() as ProjectIntrosResult
+      if (typeof result?.ok !== 'boolean')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { ok: false, message: `Could not read the project intros: ${describe(error)}` }
+    }
+  },
+
+  saveProjectIntro(path, text): Promise<AskRecordActionResult> {
+    return askRecordRequest(
+      '/api/ask/intros',
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, text }) },
+      'Could not save this intro',
+    )
   },
 
   checkAppUpdate(): Promise<AppUpdateCheck> {

@@ -38,6 +38,7 @@ const gateway = vi.hoisted(() => ({
   askQuestion: vi.fn(),
   listAskRecords: vi.fn(),
   saveAskRecord: vi.fn(),
+  listProjectIntros: vi.fn(),
   deleteAskRecord: vi.fn(),
   readAskSource: vi.fn(),
 }))
@@ -88,6 +89,7 @@ beforeEach(() => {
   gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '', items: [] })
   gateway.listAskRecords.mockResolvedValue({ ok: true, records: [] })
   gateway.saveAskRecord.mockResolvedValue({ ok: true })
+  gateway.listProjectIntros.mockResolvedValue({ ok: true, intros: [] })
   gateway.deleteAskRecord.mockResolvedValue({ ok: true })
   gateway.selectAiTool.mockResolvedValue({ ok: true })
   gateway.askQuestion.mockImplementation((request: AskRequest, _step: unknown, signal: AbortSignal) => new Promise<AskResult>(done => runs.push({
