@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { Turn } from '../api/ask/types'
+import type { AskRecord, Turn } from '../api/ask/types'
 import { computed, ref, watch } from 'vue'
 import { toolOf } from '../api/ai-tools'
 import { secondsSince } from '../utils/ask-turn'
 import AskAnswer from './AskAnswer.vue'
 import AskSteps from './AskSteps.vue'
 
-const props = defineProps<{ turn: Turn }>()
+const props = defineProps<{ turn: Turn, record: AskRecord, turnIndex: number }>()
 defineEmits<{ rendered: [] }>()
 
 const RECENT_STEPS = 5
@@ -100,6 +100,6 @@ const announcement = computed(() => {
       </div>
     </div>
 
-    <AskAnswer v-if="turn.status === 'done'" :answer="turn.answer" :answered-at="turn.askedAt + turn.seconds * 1000" @rendered="$emit('rendered')" />
+    <AskAnswer v-if="turn.status === 'done'" :answer="turn.answer" :answered-at="turn.askedAt + turn.seconds * 1000" :record="record" :turn-index="turnIndex" @rendered="$emit('rendered')" />
   </article>
 </template>

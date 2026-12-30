@@ -706,3 +706,41 @@ describe('webGateway：提問', () => {
     expect(await ask()).toEqual({ kind: 'failed', reason: `Could not reach the Specrun server: ${reason}`, toolFailed: false })
   })
 })
+
+describe('webGateway：終端機', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const open = { terminal: 'rex', tool: 'claude', project: '/w/ds', text: 'hello' } as const
+
+  it('清單用 GET；選擇與打開以 JSON 送出', async () => {
+    const fetchMock = vi.fn(async (url: string) => new Response(url === '/api/terminals' ? '{"terminals":["rex","terminal"],"selected":"rex"}' : '{"ok":true}'))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await webGateway.listTerminals()).toEqual({ terminals: ['rex', 'terminal'], selected: 'rex' })
+    expect(await webGateway.selectTerminal('rex')).toEqual({ ok: true })
+    expect(await webGateway.openInTerminal(open)).toEqual({ ok: true })
+    const post = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    expect(fetchMock.mock.calls).toEqual([['/api/terminals'], ['/api/terminals/select', post({ id: 'rex' })], ['/api/terminals/open', post(open)]])
+  })
+
+  it('連不到伺服器時只列 Terminal，選擇與打開寫出原因', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))
+    expect(await webGateway.listTerminals()).toEqual({ terminals: ['terminal'], selected: null })
+    expect(await webGateway.selectTerminal('rex')).toEqual({ ok: false, message: 'Could not switch the terminal: fetch failed' })
+    expect(await webGateway.openInTerminal(open)).toEqual({ ok: false, reason: 'Could not reach the Specrun server: fetch failed' })
+  })
+
+  it.each([
+    ['被伺服器擋掉', () => new Response('{"statusCode":403,"statusMessage":"Forbidden"}', { status: 403 })],
+    ['回的不是 JSON', () => new Response('<html></html>', { status: 502 })],
+  ])('%s時不當作成功', async (_, response) => {
+    vi.stubGlobal('fetch', vi.fn(async () => response()))
+    expect(await webGateway.listTerminals()).toEqual({ terminals: ['terminal'], selected: null })
+    expect(await webGateway.selectTerminal('rex')).toMatchObject({ ok: false, message: expect.stringContaining('Could not switch the terminal: ') })
+    expect(await webGateway.openInTerminal(open)).toMatchObject({ ok: false, reason: expect.stringContaining('Could not reach the Specrun server: ') })
+  })
+
+  it('伺服器回的原因原樣交給畫面', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":false,"reason":"Error: no session"}')))
+    expect(await webGateway.openInTerminal(open)).toEqual({ ok: false, reason: 'Error: no session' })
+  })
+})

@@ -1,4 +1,5 @@
 import type { AiToolId } from '../../src/api/ai-tools'
+import type { TerminalId } from '../../src/api/terminals'
 import type { AppConfig } from './app-config'
 import { realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
@@ -77,6 +78,16 @@ export async function selectAiTool(id: AiToolId): Promise<void> {
   catch {
     current.unsavedAiTool = id
   }
+}
+
+export async function selectedTerminal(): Promise<TerminalId | null> {
+  return (await state()).config.terminal ?? null
+}
+
+export async function selectTerminal(id: TerminalId): Promise<void> {
+  const current = await state()
+  current.config.terminal = id
+  await persist(current)
 }
 
 export async function heldConfig(): Promise<AppConfig> {

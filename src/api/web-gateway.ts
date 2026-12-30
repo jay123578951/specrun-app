@@ -3,6 +3,7 @@ import type { AskLine } from './ask/ask'
 import type { AskRecordActionResult, AskRecordsResult, AskResult, AskSourceResult, ProjectIntroResult, ProjectIntrosResult } from './ask/types'
 import type { CommitDraftResult } from './commit/types'
 import type { GitActionResult, GitChangesResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitStateResult } from './git/types'
+import type { OpenTerminalRequest, OpenTerminalResult, TerminalId } from './terminals'
 import type {
   AiToolsCheckResult,
   AiToolSelectResult,
@@ -35,6 +36,8 @@ import type {
   SpecListProbe,
   SpecListResult,
   TaskToggleInput,
+  TerminalListResult,
+  TerminalSelectResult,
   ToggleResult,
   WorkflowFilesListResult,
   WorkflowFilesUpdateResult,
@@ -588,6 +591,53 @@ export const webGateway: OpenSpecGateway = {
 
   async cancelAiToolLogin(): Promise<void> {
     await fetch('/api/ai-tools/cancel-login', { method: 'POST' }).catch(() => {})
+  },
+
+  async listTerminals(): Promise<TerminalListResult> {
+    try {
+      const res = await fetch('/api/terminals')
+      const result = await res.json() as TerminalListResult
+      if (!Array.isArray(result?.terminals))
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch {
+      return { terminals: ['terminal'], selected: null }
+    }
+  },
+
+  async selectTerminal(id: TerminalId): Promise<TerminalSelectResult> {
+    try {
+      const res = await fetch('/api/terminals/select', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id }),
+      })
+      const result = await res.json() as TerminalSelectResult
+      if (typeof result?.ok !== 'boolean')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { ok: false, message: `Could not switch the terminal: ${describe(error)}` }
+    }
+  },
+
+  async openInTerminal(request: OpenTerminalRequest): Promise<OpenTerminalResult> {
+    try {
+      const res = await fetch('/api/terminals/open', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(request),
+      })
+      const result = await res.json() as OpenTerminalResult
+      if (typeof result?.ok !== 'boolean')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { ok: false, reason: `Could not reach the Specrun server: ${describe(error)}` }
+    }
   },
 
   async askQuestion(request, onStep, signal): Promise<AskResult> {

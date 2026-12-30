@@ -3,6 +3,7 @@ import type { FoundStep } from './ask/events'
 import type { AskRecord, AskRecordActionResult, AskRecordsResult, AskRequest, AskResult, AskSourceResult, ProjectIntroRequest, ProjectIntroResult, ProjectIntrosResult } from './ask/types'
 import type { CommitDraftRequest, CommitDraftResult } from './commit/types'
 import type { GitActionResult, GitChangesResult, GitCommitRequest, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergeCommits, GitMergePreview, GitMergeRequest, GitPushRequest, GitStateOptions, GitStateResult } from './git/types'
+import type { OpenTerminalRequest, OpenTerminalResult, TerminalId } from './terminals'
 
 /** CLI `status` 的三值；進度語意由引擎（schema-aware）決定，App 不自行推導 */
 export type ChangeStatus = 'no-tasks' | 'in-progress' | 'complete'
@@ -371,6 +372,9 @@ export interface OpenSpecGateway {
   selectAiTool: (id: AiToolId) => Promise<AiToolSelectResult>
   loginAiTool: (id: AiToolId) => Promise<AiToolLoginResult>
   cancelAiToolLogin: () => Promise<void>
+  listTerminals: () => Promise<TerminalListResult>
+  selectTerminal: (id: TerminalId) => Promise<TerminalSelectResult>
+  openInTerminal: (request: OpenTerminalRequest) => Promise<OpenTerminalResult>
 
   askQuestion: (request: AskRequest, onStep: (step: FoundStep) => void, signal: AbortSignal) => Promise<AskResult>
   listAskRecords: () => Promise<AskRecordsResult>
@@ -385,6 +389,15 @@ export interface OpenSpecGateway {
   installAppUpdate: (onProgress: (progress: AppUpdateProgress) => void) => Promise<AppUpdateInstallResult>
   restartApp: () => Promise<void>
 }
+
+export interface TerminalListResult {
+  terminals: TerminalId[]
+  selected: TerminalId | null
+}
+
+export type TerminalSelectResult
+  = { ok: true }
+    | { ok: false, message: string }
 
 export type AiToolsCheckResult
   = { ok: true, statuses: AiToolStatuses, selected: AiToolId | null }

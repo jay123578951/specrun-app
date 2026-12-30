@@ -1,5 +1,7 @@
 import type { AiToolId } from './ai-tools'
+import type { TerminalId } from './terminals'
 import { isAiToolId } from './ai-tools'
+import { isTerminalId } from './terminals'
 
 /**
  * 應用程式設定檔的共用核心：欄位、內容解析、寫出格式、目錄與檔名。
@@ -22,6 +24,7 @@ export interface AppConfig {
    */
   openspecBin: string | null
   aiTool: AiToolId | null
+  terminal?: TerminalId
 }
 
 export const APP_FOLDER = 'specrun-app'
@@ -62,12 +65,15 @@ export function parseConfig(raw: string | null, fallback: AppConfig = emptyConfi
   const last = record.lastActivePath
   // 舊設定檔沒有 openspecBin 欄位——缺失與形狀不符同一種處理，回 null 即自動偵測，無需 migration
   const bin = record.openspecBin
-  return {
+  const config: AppConfig = {
     projects,
     lastActivePath: typeof last === 'string' && last ? last : null,
     openspecBin: typeof bin === 'string' && bin ? bin : null,
     aiTool: isAiToolId(record.aiTool) ? record.aiTool : null,
   }
+  if (isTerminalId(record.terminal))
+    config.terminal = record.terminal
+  return config
 }
 
 /** 寫出格式的唯一決定處：兩形態寫出的位元組必須逐一相同，否則互相覆寫時會在 git 上抖動 */

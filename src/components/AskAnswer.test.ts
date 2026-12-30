@@ -8,6 +8,7 @@ import { cleanSvg } from '../markdown/clean-svg'
 import { renderMarkdown } from '../markdown/render'
 import { useAskStore } from '../stores/ask'
 import { useChangesStore } from '../stores/changes'
+import { askRecord } from './ask-fixture'
 import AskAnswer from './AskAnswer.vue'
 
 const drawDiagram = vi.hoisted(() => vi.fn())
@@ -16,6 +17,8 @@ vi.mock('../markdown/diagram', () => ({ drawDiagram }))
 vi.mock('../utils/diagram-png', () => ({ copyDiagramImage }))
 
 enableAutoUnmount(afterEach)
+
+const ASKED = { record: askRecord('a', 'done'), turnIndex: 0 }
 
 const write = vi.fn()
 const writeText = vi.fn()
@@ -57,7 +60,7 @@ function diagramButtons(within: Pick<VueWrapper, 'findAll'>, selector = 'button'
 
 async function answered(body: string) {
   const answer: Answer = { projects: [], conclusion: '結論', body, sources: [] }
-  const wrapper = mount(AskAnswer, { props: { answer, answeredAt: 0 }, attachTo: document.body })
+  const wrapper = mount(AskAnswer, { props: { answer, answeredAt: 0, ...ASKED }, attachTo: document.body })
   await flushPromises()
   await new Promise(resolve => setTimeout(resolve))
   return { wrapper, toasts: () => useChangesStore().toasts.map(({ tone, message, detail }) => [tone, message, detail]) }
@@ -68,7 +71,7 @@ describe('回答裡的圖', () => {
     const { wrapper } = await answered(`前\n\n${diagram('flowchart')}\n\n後`)
     expect(wrapper.get('[data-test="diagram"]').element.firstElementChild!.localName).toBe('svg')
     expect(diagramButtons(wrapper, 'figure button').map(each => each.text() || each.attributes('aria-label'))).toEqual(['Copy image', 'Copy Mermaid', 'Enlarge diagram'])
-    expect([...wrapper.element.children].map(each => each.localName)).toEqual(['div', 'div', 'figure', 'div', 'button'])
+    expect([...wrapper.element.children].map(each => each.localName)).toEqual(['div', 'div', 'figure', 'div', 'div'])
     expect(wrapper.emitted('rendered')!.length).toBeGreaterThanOrEqual(4)
   })
 
@@ -209,7 +212,7 @@ describe('圖的其他情況', () => {
 
   it('沒有照格式的回答，裡面的圖照樣畫', async () => {
     const answer: Answer = { projects: [], conclusion: '', body: `直接講\n\n${diagram('flowchart')}`, sources: [] }
-    const wrapper = mount(AskAnswer, { props: { answer, answeredAt: 0 } })
+    const wrapper = mount(AskAnswer, { props: { answer, answeredAt: 0, ...ASKED } })
     await flushPromises()
     expect(wrapper.find('[data-test="diagram"] svg').exists()).toBe(true)
   })
@@ -249,7 +252,7 @@ describe('來源的按鈕', () => {
 
   function sources() {
     const openSource = vi.spyOn(useAskStore(), 'openSource').mockResolvedValue()
-    const wrapper = mount(AskAnswer, { props: { answer, answeredAt: 4321 }, attachTo: document.body })
+    const wrapper = mount(AskAnswer, { props: { answer, answeredAt: 4321, ...ASKED }, attachTo: document.body })
     const rows = () => wrapper.findAll('[data-test="sources"] li')
     return { wrapper, openSource, rows }
   }

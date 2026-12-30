@@ -45,6 +45,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     const aiTools = { checkAiTools: vi.fn(), getSelectedAiTool: vi.fn(), selectAiTool: vi.fn(), loginAiTool: vi.fn(), cancelAiToolLogin: vi.fn() }
     const ask = { askQuestion: vi.fn(), readAskSource: vi.fn(), listProjectIntros: vi.fn(), saveProjectIntro: vi.fn(), writeProjectIntro: vi.fn() }
     const askRecords = { listAskRecords: vi.fn(), saveAskRecord: vi.fn(), deleteAskRecord: vi.fn() }
+    const terminals = { listTerminals: vi.fn(), selectTerminal: vi.fn(), openInTerminal: vi.fn() }
     const appUpdate = { checkAppUpdate: vi.fn(), installAppUpdate: vi.fn(), restartApp: vi.fn() }
 
     // web 形態的每一個方法都給獨立的假函式，逐一比對時才能斷言「不是這一個」；
@@ -97,6 +98,9 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       selectAiTool: vi.fn(),
       loginAiTool: vi.fn(),
       cancelAiToolLogin: vi.fn(),
+      listTerminals: vi.fn(),
+      selectTerminal: vi.fn(),
+      openInTerminal: vi.fn(),
       askQuestion: vi.fn(),
       listAskRecords: vi.fn(),
       saveAskRecord: vi.fn(),
@@ -126,6 +130,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     vi.doMock('./desktop/workflow-files', () => workflowFiles)
     vi.doMock('./desktop/ai-tools', () => aiTools)
     vi.doMock('./desktop/ask', () => ask)
+    vi.doMock('./desktop/terminals', () => terminals)
     vi.doMock('./desktop/ask-records', () => askRecords)
     vi.doMock('./desktop/app-update', () => appUpdate)
     // watch.ts 一 import 就會接線 projects.ts 的訂閱出口，這裡整支模組替換掉，不連真的
@@ -178,6 +183,9 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       selectAiTool: aiTools.selectAiTool,
       loginAiTool: aiTools.loginAiTool,
       cancelAiToolLogin: aiTools.cancelAiToolLogin,
+      listTerminals: terminals.listTerminals,
+      selectTerminal: terminals.selectTerminal,
+      openInTerminal: terminals.openInTerminal,
       askQuestion: ask.askQuestion,
       listAskRecords: askRecords.listAskRecords,
       saveAskRecord: askRecords.saveAskRecord,

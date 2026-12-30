@@ -93,7 +93,7 @@ async function stopOnAbort<T>(runId: string, signal: AbortSignal, running: Promi
   }
 }
 
-async function spawnTool({ program, args, env }: AiToolCommand, cwd: string, timeoutMs: number, runId?: string, input?: string, onLine?: (line: string) => void): Promise<LoginRun> {
+export async function spawnTool({ program, args, env }: AiToolCommand, cwd: string, timeoutMs: number, runId?: string, input?: string, onLine?: (line: string) => void): Promise<LoginRun> {
   const maxOutputBytes = onLine ? AI_TOOL_READ_OUTPUT_BYTES : MAX_OUTPUT_BYTES
   const outcome = await spawnBin(program, args, cwd, { timeoutMs, maxOutputBytes, outputGraceMs: OUTPUT_GRACE_MS }, env, runId, input, onLine)
   if (!outcome.ok)

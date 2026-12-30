@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Answer, Source, SourceNote } from '../api/ask/types'
+import type { Answer, AskRecord, Source, SourceNote } from '../api/ask/types'
 import { computed, useId, useTemplateRef } from 'vue'
 import { describeFile } from '../api/ask/places'
 import { splitDiagrams } from '../markdown/split-diagrams'
@@ -7,9 +7,10 @@ import { useAskStore } from '../stores/ask'
 import { answerForPeople, copyRich } from '../utils/copy-answer'
 import { toastCopy } from '../utils/copy-toast'
 import AskDiagram from './AskDiagram.vue'
+import AskHandoff from './AskHandoff.vue'
 import MarkdownView from './MarkdownView.vue'
 
-const props = defineProps<{ answer: Answer, answeredAt: number }>()
+const props = defineProps<{ answer: Answer, answeredAt: number, record: AskRecord, turnIndex: number }>()
 defineEmits<{ rendered: [] }>()
 
 const ask = useAskStore()
@@ -111,9 +112,12 @@ function openSource(event: MouseEvent, source: Source, note: SourceNote | undefi
       </ul>
     </section>
 
-    <button type="button" class="btn mb-[18px] mt-[14px]" title="Copy the answer to share with people" data-test="copy-answer" @click="copyAnswer">
-      <span class="i-lucide-copy h-[14px] w-[14px]" aria-hidden="true" />
-      Copy answer
-    </button>
+    <div class="mb-[18px] mt-[14px] flex flex-wrap items-center gap-[8px]">
+      <button type="button" class="btn" title="Copy the answer to share with people" data-test="copy-answer" @click="copyAnswer">
+        <span class="i-lucide-copy h-[14px] w-[14px]" aria-hidden="true" />
+        Copy answer
+      </button>
+      <AskHandoff :record="record" :turn-index="turnIndex" />
+    </div>
   </div>
 </template>

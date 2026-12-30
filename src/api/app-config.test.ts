@@ -63,6 +63,21 @@ describe('parseConfig 的 aiTool', () => {
   })
 })
 
+describe('parseConfig 的 terminal', () => {
+  it.each(['rex', 'ghostty', 'iterm', 'terminal'] as const)('記得選了 %s', (terminal) => {
+    expect(parseConfig(serializeConfig({ ...emptyConfig(), terminal }))).toEqual({ ...emptyConfig(), terminal })
+  })
+
+  it('沒有欄位或認不得的值當作沒選過，寫回時不帶這一欄', () => {
+    for (const terminal of [undefined, null, '', 'kitty', 1, ['rex']]) {
+      const config = parseConfig(JSON.stringify({ projects: ['/a'], terminal }))
+      expect(config.terminal).toBeUndefined()
+      expect(config.projects).toEqual(['/a'])
+      expect(serializeConfig(config)).not.toContain('terminal')
+    }
+  })
+})
+
 describe('serializeConfig', () => {
   it('兩格縮排、結尾一個換行——桌面與 web 寫出的位元組必須逐一相同', () => {
     const text = serializeConfig({ projects: ['/a'], lastActivePath: '/a', openspecBin: null, aiTool: null })

@@ -16,6 +16,7 @@ import { addProject, listProjects, removeProject, reorderProjects, switchProject
 import { getChangeDetail, getSpecContent, listChanges, listSpecs } from './desktop/reads'
 import { listRoadmap } from './desktop/roadmap'
 import { toggleTask } from './desktop/tasks'
+import { listTerminals, openInTerminal, selectTerminal } from './desktop/terminals'
 import { subscribeToChanges } from './desktop/watch'
 import { listWorkflowFiles, updateWorkflowFiles } from './desktop/workflow-files'
 
@@ -85,6 +86,10 @@ export const desktopGateway: OpenSpecGateway = {
   selectAiTool,
   loginAiTool,
   cancelAiToolLogin,
+
+  listTerminals,
+  selectTerminal,
+  openInTerminal,
 
   askQuestion,
   listAskRecords,

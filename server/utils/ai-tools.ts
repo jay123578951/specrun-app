@@ -114,7 +114,7 @@ function hostIn(cwd: string): Pick<AiToolHost, 'viaLoginShell' | 'run'> {
   }
 }
 
-function run(...command: Parameters<AiToolHost['run']>): Promise<LoginRun> {
+export function run(...command: Parameters<AiToolHost['run']>): Promise<LoginRun> {
   return runIn(homedir(), ...command)
 }
 

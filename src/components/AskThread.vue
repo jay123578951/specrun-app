@@ -2,6 +2,7 @@
 import type { AskRecord } from '../api/ask/types'
 import { onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useAskStore } from '../stores/ask'
+import { useTerminalHandoffStore } from '../stores/terminal-handoff'
 import { useKeptScroll } from '../utils/kept-scroll'
 import AskTurn from './AskTurn.vue'
 
@@ -31,6 +32,7 @@ function onRendered(index: number): void {
 }
 
 onMounted(scrollToLastQuestion)
+onMounted(useTerminalHandoffStore().load)
 watch(() => props.record.turns.length, () => {
   userTookOver.value = false
   scrollToLastQuestion()
@@ -53,6 +55,8 @@ watch(() => props.record.turns.length, () => {
       v-for="(turn, index) in record.turns"
       :key="index"
       :turn="turn"
+      :record="record"
+      :turn-index="index"
       :class="[index > 0 && 'mt-[18px]', index === record.turns.length - 1 && 'min-h-full']"
       @rendered="onRendered(index)"
     />
