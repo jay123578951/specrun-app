@@ -326,6 +326,33 @@ describe('progress', () => {
       expect(titles()).toEqual(['S2', 'S3', 'S4', 'S5'])
     })
 
+    it('名稱以日期開頭的被封存、再搬回進行中：維持展開', async () => {
+      const name = '2026-05-28-typhoon-layer'
+      const repo = (dirs: string[]) => ready({ ...onDev, openArchives: dirs.map(dir => ({ dir, stage: 'unpushed' as const })), archiveDirs: dirs })
+      useProjectsStore().currentPath = '/p'
+      gateway.getGitState.mockResolvedValue(repo([]))
+      await useGitStore().refresh('/p')
+      gateway.getChangeDetail.mockImplementation(withTasks([LONG]))
+      gateway.getArchivedDetail.mockImplementation(withTasks([LONG]))
+      const page = await open(name)
+      await page.button('1 section done')!.trigger('click')
+      await page.button('2 more sections')!.trigger('click')
+
+      gateway.getGitState.mockResolvedValue(repo([name]))
+      useChangesStore().changes = []
+      useDetailStore().reselect()
+      await flushPromises()
+      expect([useDetailStore().changeName, useDetailStore().source]).toEqual(['typhoon-layer', 'archived'])
+      expect(page.titles()).toHaveLength(7)
+
+      useChangesStore().changes = [active(name)]
+      gateway.getGitState.mockResolvedValue(repo([]))
+      await useGitStore().refresh('/p')
+      await flushPromises()
+      expect([useDetailStore().changeName, useDetailStore().source]).toEqual([name, 'active'])
+      expect(page.titles()).toHaveLength(7)
+    })
+
     it('restore 之後是同一筆：維持展開', async () => {
       useChangesStore().parked = [parked('x')]
       const { titles } = await expanded(true)

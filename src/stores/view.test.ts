@@ -125,6 +125,19 @@ describe('view store：openOn／pendingOpen', () => {
     expect(changes.toasts).toEqual([])
   })
 
+  it('目標名稱以日期開頭、封存清單已經讀到：打開它的封存', () => {
+    const view = useViewStore()
+    view.show('specs')
+    useChangesStore().firstLoadPending = false
+    useChangesStore().archived = [{ ...archivedItem('2026-05-28-typhoon-layer'), name: 'typhoon-layer', stage: 'unpushed' }]
+
+    view.openOn('changes', '2026-05-28-typhoon-layer')
+
+    const detail = useDetailStore()
+    expect([detail.changeName, detail.source, detail.archiveDir]).toEqual(['typhoon-layer', 'archived', '2026-05-28-typhoon-layer'])
+    expect(useChangesStore().toasts).toEqual([])
+  })
+
   it('目標在 Changes 的 active／parked 清單中都找不到：照平常打開第一筆，並留下 toast', () => {
     const changes = useChangesStore()
     changes.firstLoadPending = false
@@ -331,16 +344,16 @@ describe('view store：連結指向剛封存、封存清單還沒回來的 chang
     gateway.listArchived.mockReturnValue(new Promise(resolve => list = resolve))
   })
 
-  async function clicked() {
+  async function clicked(folder = dir, target = 'add-report') {
     useProjectsStore().currentPath = '/p'
-    gateway.getGitState.mockResolvedValue({ kind: 'ready', state: { openArchives: [{ dir, stage: 'uncommitted' }], archiveDirs: [dir] } })
+    gateway.getGitState.mockResolvedValue({ kind: 'ready', state: { openArchives: [{ dir: folder, stage: 'uncommitted' }], archiveDirs: [folder] } })
     await useChangesStore().load()
     await useDetailStore().show('b')
     await useGitStore().refresh('/p')
     void useChangesStore().loadArchived(useGitStore().stateOf('/p'))
     useViewStore().show('specs')
 
-    useViewStore().openOn('changes', 'add-report')
+    useViewStore().openOn('changes', target)
     await flushPromises()
     await useChangesStore().loadSilently()
     await useDetailStore().syncWithChanges()
@@ -360,6 +373,17 @@ describe('view store：連結指向剛封存、封存清單還沒回來的 chang
 
     expect(shown()).toEqual(['change', 'add-report', 'archived'])
     expect(useViewStore().pendingOpen).toBeNull()
+    expect(useChangesStore().toasts).toEqual([])
+  })
+
+  it('名稱以日期開頭：清單回來後打開它的封存', async () => {
+    const dated = '2026-05-28-typhoon-layer'
+    await clicked(dated, dated)
+
+    list({ ok: true, targetPath: '/p', items: [{ ...archivedItem(dated), name: 'typhoon-layer' }] })
+    await flushPromises()
+
+    expect(shown()).toEqual(['change', 'typhoon-layer', 'archived'])
     expect(useChangesStore().toasts).toEqual([])
   })
 

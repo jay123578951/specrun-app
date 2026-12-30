@@ -79,8 +79,8 @@ function showAllLeft(event: MouseEvent): void {
     void nextTick(() => list.value?.focus())
 }
 
-watch(() => [detail.changeName, detail.isParked] as const, ([name], [previousName]) => {
-  const restored = name === previousName && !changes.parked.some(item => item.name === name)
+watch(() => [detail.switchCount, detail.isParked] as const, ([count], [previousCount]) => {
+  const restored = count === previousCount && !changes.parked.some(item => item.name === detail.changeName)
   if (restored)
     return
   showsDone.value = false

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
-import { splitDatePrefix } from '../api/normalize-archived'
+import { isArchiveOf } from '../api/normalize-archived'
 import { useChangesStore } from './changes'
 import { useDetailStore } from './detail'
 import { useGitStore } from './git'
@@ -154,7 +154,7 @@ export const useViewStore = defineStore('view', () => {
       void useDetailStore().show(id, true)
       return true
     }
-    const archived = store.archived.find(item => item.name === id)
+    const archived = store.archived.find(item => isArchiveOf(item.dir, id))
     if (archived) {
       void useDetailStore().showArchived(archived)
       return true
@@ -166,14 +166,14 @@ export const useViewStore = defineStore('view', () => {
   function awaitArchivedList(target: PendingOpen): boolean {
     const store = useChangesStore()
     const named = (item: { name: string }) => item.name === target.id
-    if (store.visibleChanges.some(named) || store.visibleParked.some(named) || store.archived.some(named))
+    if (store.visibleChanges.some(named) || store.visibleParked.some(named) || store.archived.some(item => isArchiveOf(item.dir, target.id)))
       return false
     if (awaited.value?.target === target)
       return !awaited.value.settled
 
     const git = useGitStore().stateOf(useProjectsStore().currentPath)
     const listing = git?.kind === 'ready'
-      && git.state.openArchives?.some(item => splitDatePrefix(item.dir).name === target.id)
+      && git.state.openArchives?.some(item => isArchiveOf(item.dir, target.id))
     if (!listing || store.archivedUnsupported)
       return false
 

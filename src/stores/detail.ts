@@ -6,7 +6,7 @@ import type { OpenArchiveSummary } from './changes'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { gateway } from '../api'
-import { splitDatePrefix } from '../api/normalize-archived'
+import { isArchiveOf, splitDatePrefix } from '../api/normalize-archived'
 import { isCheckedLine, isTaskLine, lineTextAt, lineTexts, toggleTaskLines } from '../utils/task-line'
 import { currentSection, taskSections } from '../utils/task-sections'
 import { ARCHIVED_WAIT_MS, useChangesStore } from './changes'
@@ -36,6 +36,7 @@ export const useDetailStore = defineStore('detail', () => {
   const archiveDir = ref<string | null>(null)
   const isParked = computed(() => source.value === 'parked')
   const openCount = ref(0)
+  const switchCount = ref(0)
   const vanish = shallowRef<Vanish | null>(null)
   const resuming = ref(false)
   let resumeSeq = 0
@@ -226,7 +227,7 @@ export const useDetailStore = defineStore('detail', () => {
   }
 
   function sameNameArchives(name: string): string[] | null {
-    return repo()?.archiveDirs?.filter(dir => splitDatePrefix(dir).name === name) ?? null
+    return repo()?.archiveDirs?.filter(dir => isArchiveOf(dir, name)) ?? null
   }
 
   function noteArchives(name: string): void {
@@ -254,6 +255,8 @@ export const useDetailStore = defineStore('detail', () => {
   function begin(name: string, from: typeof source.value): void {
     cancelWaits()
     openCount.value++
+    if (name !== changeName.value)
+      switchCount.value++
     changeName.value = name
     source.value = from
     archiveDir.value = null
@@ -410,7 +413,7 @@ export const useDetailStore = defineStore('detail', () => {
     }
 
     if (isActive) {
-      becomeActive()
+      becomeActive(name)
       return
     }
 
@@ -433,7 +436,7 @@ export const useDetailStore = defineStore('detail', () => {
     const open = repo()?.openArchives?.map(item => item.dir)
     const active = changes.changes.find(change => change.name !== changes.moving?.name)
     const archived = changes.archived.find(item =>
-      item.dir !== gone.dir && item.name !== gone.name && (!open || open.includes(item.dir)))
+      item.dir !== gone.dir && !(gone.name && isArchiveOf(item.dir, gone.name)) && (!open || open.includes(item.dir)))
 
     if (useViewStore().currentView === 'changes') {
       if (archived && (!active || (archived.lastModified ?? 0) > active.lastModified)) {
@@ -506,10 +509,12 @@ export const useDetailStore = defineStore('detail', () => {
     const seen = lastListed.value
     cancelWaits()
     source.value = 'archived'
+    const { name: shownName, archivedAt } = splitDatePrefix(dir)
+    changeName.value = shownName
     unlistedArchive.value = {
       dir,
-      name,
-      archivedAt: splitDatePrefix(dir).archivedAt,
+      name: shownName,
+      archivedAt,
       completedTasks: seen?.completedTasks ?? 0,
       totalTasks: seen?.totalTasks ?? 0,
       status: seen?.status ?? 'no-tasks',
@@ -522,8 +527,9 @@ export const useDetailStore = defineStore('detail', () => {
       void leavePushed(dir)
   }
 
-  function becomeActive(): void {
+  function becomeActive(name: string): void {
     cancelWaits()
+    changeName.value = name
     source.value = 'active'
     archiveDir.value = null
     archivedSnapshot.value = null
@@ -548,9 +554,10 @@ export const useDetailStore = defineStore('detail', () => {
         void leavePushed(dir)
       return
     }
-    const isActive = () => changes.changes.some(change => change.name === name)
-    if (isActive()) {
-      becomeActive()
+    const activeName = () => [dir, name].find(each => changes.changes.some(change => change.name === each))
+    const active = activeName()
+    if (active) {
+      becomeActive(active)
       return
     }
     if (lookingBack)
@@ -565,8 +572,9 @@ export const useDetailStore = defineStore('detail', () => {
       lookingBack = null
       if (changes.changesLandSeq === landed)
         return
-      if (isActive())
-        becomeActive()
+      const active = activeName()
+      if (active)
+        becomeActive(active)
       else
         openLatest({ dir })
     })
@@ -864,6 +872,7 @@ export const useDetailStore = defineStore('detail', () => {
     archiveDir,
     isParked,
     openCount,
+    switchCount,
     currentChange,
     currentArchived,
     entryCount,

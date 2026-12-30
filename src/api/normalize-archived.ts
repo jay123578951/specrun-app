@@ -99,6 +99,11 @@ export function splitDatePrefix(dir: string): { name: string, archivedAt: string
   return { name: match[2]!, archivedAt: match[1]! }
 }
 
+// OpenSpec 封存時在 change 名稱前面加日期；名稱本來就以日期開頭時不加，資料夾名稱跟 change 一樣
+export function isArchiveOf(dir: string, change: string): boolean {
+  return dir === change || splitDatePrefix(dir).name === change
+}
+
 /**
  * 形狀對不代表日期存在：`2026-02-31` 會被 Date 靜靜捲成 3/3。
  * 原樣轉回來才算數——排序依日期，讓錯的日期混進來只會讓順序讀起來像壞掉。

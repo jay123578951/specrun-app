@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, watch } from 'vue'
+import { splitDatePrefix } from '../api/normalize-archived'
 import ArtifactBody from '../components/ArtifactBody.vue'
 import ChangeSwitcher from '../components/ChangeSwitcher.vue'
 import { useChangesStore } from './changes'
@@ -999,7 +1000,8 @@ describe('detail store：還沒推的封存', () => {
   interface Archive { name: string, at: number, stage: 'uncommitted' | 'unpushed' | null }
   let world: { active: [string, number][], archives: Archive[], parked: string[] }
 
-  const DIR = (name: string) => `2026-12-26-${name}`
+  const DATED = '2026-05-28-typhoon-layer'
+  const DIR = (name: string) => name === DATED ? name : `2026-12-26-${name}`
   const gitNow = () => ({
     kind: 'ready',
     state: {
@@ -1029,7 +1031,7 @@ describe('detail store：還沒推的封存', () => {
     gateway.listArchived.mockImplementation(async () => ({
       ok: true,
       targetPath: '/p',
-      items: world.archives.map(({ name, at }) => ({ dir: DIR(name), name, archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: at })),
+      items: world.archives.map(({ name, at }) => ({ dir: DIR(name), name: splitDatePrefix(name).name, archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: at })),
     }))
     gateway.getChangeDetail.mockImplementation(async (name: string) => ({
       ok: true,
@@ -1918,6 +1920,55 @@ describe('detail store：還沒推的封存', () => {
     await vi.advanceTimersByTimeAsync(5000)
 
     expect(after()).toEqual(expected)
+  })
+
+  describe('名稱以日期開頭的 change', () => {
+    beforeEach(() => {
+      world.active = [[DATED, 2], ['fix-login', 1]]
+    })
+
+    it.each(['git', 'list'] as const)('封存（%s 先回來）：同一筆、同分頁，名稱去掉日期', async (first) => {
+      await reading(DATED)
+      const store = useDetailStore()
+      const [names, opened] = [recordNames(), store.openCount]
+      archive(DATED)
+      await notify({ first })
+
+      expect([shown(), names, store.openCount, store.currentTab]).toEqual([['typhoon-layer', 'archived'], ['typhoon-layer'], opened, 'tasks'])
+      expect([store.archiveDir, store.currentArchived?.name]).toEqual([DATED, 'typhoon-layer'])
+    })
+
+    it('推上去：提示不帶日期', async () => {
+      await reading(DATED)
+      archive(DATED, 'unpushed')
+      await notify()
+      push()
+      await notify()
+
+      expect([shown(), toasts()]).toEqual([['fix-login', 'active'], ['typhoon-layer pushed']])
+    })
+
+    it.each(['git', 'list'] as const)('搬回進行中（%s 先回來）：名稱恢復完整、可以勾選', async (first) => {
+      await reading(DATED)
+      archive(DATED, 'unpushed')
+      await notify()
+      world.archives = []
+      world.active = [[DATED, 2], ['fix-login', 1]]
+      const names = recordNames()
+      await notify({ first })
+
+      expect([shown(), names, useDetailStore().tasksEditable]).toEqual([[DATED, 'active'], [DATED], true])
+    })
+
+    it('刪除、另有一筆同名的舊封存是最近修改的：不打開那筆舊封存', async () => {
+      world.archives = [{ name: DATED, at: 9, stage: 'unpushed' }]
+      await reading(DATED)
+      world.active = [['fix-login', 1]]
+      await notify()
+      await vi.advanceTimersByTimeAsync(1500)
+
+      expect([shown(), useDetailStore().error]).toEqual([['fix-login', 'active'], null])
+    })
   })
 
   describe('git 改列為 commit 過之後讀不到 git：仍列在 Archived, not pushed', () => {

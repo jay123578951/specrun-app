@@ -1,7 +1,7 @@
 import type { AskFileHost } from './places'
 import type { AskSourceResult } from './types'
 import { isInside, toRelative } from '../desktop/paths'
-import { splitDatePrefix } from '../normalize-archived'
+import { isArchiveOf, splitDatePrefix } from '../normalize-archived'
 import { APP_DIR, PARKED_DIR } from '../parked-folder'
 import { projectDisplayNames } from '../project-display-names'
 import { isSecretInProject } from './read-limits'
@@ -97,11 +97,10 @@ async function locate(host: SourceFileHost, root: string, path: string): Promise
   return null
 }
 
-// OpenSpec 封存時在 change 名稱前面加日期；名稱本來就以日期開頭時不加，資料夾名稱跟 change 一樣
 function archivesOf(change: string, names: string[]): string[] {
   const dateOf = (name: string) => splitDatePrefix(name).archivedAt ?? ''
   return names
-    .filter(name => name === change || splitDatePrefix(name).name === change)
+    .filter(name => isArchiveOf(name, change))
     .sort((a, b) => dateOf(b).localeCompare(dateOf(a)))
 }
 

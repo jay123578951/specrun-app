@@ -89,6 +89,10 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 
 正在看的那一筆被刪除或 Park 之後，主區 SHALL 換到進行中與還沒推的封存之中最近修改的一筆；一筆都沒有時 SHALL 顯示「沒有進行中的 change」。封存的資料夾消失時（例如切到沒有它的分支），SHALL 照刪除處理；被搬回進行中時 SHALL 留在同一筆，變成可以勾選任務。正在看的 Parked 被 Restore 之後 SHALL 留在同一筆，變成可以勾選任務。搬移還沒完成時 SHALL 停在原本那一筆，搬移失敗時 MUST NOT 換掉。
 
+名稱本來就以日期開頭的 change，openspec 封存時不會再加一次日期，封存資料夾與 change 同名。這種資料夾 SHALL 同樣認作它的封存，本文件裡的「封存」與「同名的封存」都包含它；封存後畫面上的名稱去掉日期，搬回進行中後 SHALL 恢復完整名稱。
+
+封存的資料夾被搬回進行中時，SHALL 先認與封存資料夾同名的 change，沒有才認去掉日期後同名的。一般的封存沒有去掉日期就搬回時，同樣 SHALL 留在同一筆，名稱為搬回後的資料夾名稱。
+
 #### Scenario: 封存
 - **WHEN** 使用者看著 `add-report`，外部工具封存了它，另有 `fix-login` 進行中
 - **THEN** 主區仍是 `add-report`，分頁與捲動位置不變，名稱旁標示 `Archived`，Park 按鈕消失，中途沒有出現 `fix-login`
@@ -152,6 +156,18 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 #### Scenario: 替補的不是同名的舊封存
 - **WHEN** 使用者看著的 `add-report` 被刪除，另有一筆同名、還沒推的舊封存是最近修改的
 - **THEN** 主區換到其他 change 之中最近修改的一筆，不打開那筆舊封存
+
+#### Scenario: 名稱以日期開頭的 change 被封存
+- **WHEN** 使用者看著 `2026-05-28-typhoon-layer`，外部工具封存了它，另有 `fix-login` 進行中
+- **THEN** 主區仍是同一筆，分頁與捲動位置不變，名稱變成 `typhoon-layer`，旁邊標示 `Archived`，中途沒有出現 `fix-login`
+
+#### Scenario: 名稱以日期開頭的 change 搬回進行中
+- **WHEN** 使用者看著還沒推的封存 `typhoon-layer`，它的資料夾 `2026-05-28-typhoon-layer` 被搬回進行中
+- **THEN** 主區仍是同一筆，名稱變回 `2026-05-28-typhoon-layer`，任務可以勾選
+
+#### Scenario: 連結指的 change 剛被封存
+- **WHEN** 使用者點 Roadmap 裡指向 `2026-05-28-typhoon-layer` 的連結，它剛被封存、還沒推
+- **THEN** Changes 頁打開那一筆封存，不出現找不到的提示
 
 ### Requirement: 標題列
 主區最上面 SHALL 為一排，MUST NOT 隨內容捲動。左邊由左到右為名稱、切換按鈕、分頁；右邊為批次勾選（有的時候）、複製名稱、Park 或 Restore（封存的沒有）、右欄的開關。MUST NOT 顯示頁名。內容區 MUST NOT 在內文上方重複名稱。分頁依 `artifact-view` 列出，包含 `specs`。
