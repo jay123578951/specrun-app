@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { findCitedLines } from '../../src/api/ask/cited-lines'
 import { createFakeTools, isAlive, WAIT } from '../../src/api/commit/fake-tools'
 import { webGateway } from '../../src/api/web-gateway'
 
@@ -126,11 +127,23 @@ describe('網頁版提問', () => {
       tools.put('go', '')
     })).toEqual({
       kind: 'answered',
-      answer: { projects: [{ path: ds, name: 'ds' }], conclusion: '分兩步。', body: '', sources: [{ project: { path: ds, name: 'ds' }, path: 'openspec/specs/badge/spec.md', name: 'badge', notes: [{ text: '流程', line: 1 }] }] },
+      answer: { projects: [{ path: ds, name: 'ds' }], conclusion: '分兩步。', body: '', sources: [{ project: { path: ds, name: 'ds' }, path: 'openspec/specs/badge/spec.md', name: 'badge', notes: [{ text: '流程', line: 1, mark: expect.any(String) }] }] },
     })
     expect(steps).toEqual([{ kind: 'read', project: 'ds', label: 'badge spec' }])
     for (const part of ['標章怎麼申請？', `Path: ${ds}`, `Path: ${ui}`, '畫面元件'])
       expect(tools.read('input')).toContain(part)
+  }, 15_000)
+
+  it('檔案開頭有 BOM 時，回答當時記下的第一行跟打開來源時比對得上', async () => {
+    write('ds/a.md', '\uFEFF第一行\r\n第二行\n')
+    tools.claude(tools.print('out', answers(`@answer\n好\n@sources\n${join(ds, 'a.md')}:1 | 開頭`)))
+    const result = await ask()
+    const { readAskSource } = await import('./ask')
+    const source = await readAskSource(ds, 'a.md')
+    if (result.kind !== 'answered' || !source.ok)
+      throw new Error('讀不到')
+    expect(source.text).toBe('第一行\r\n第二行\n')
+    expect(findCitedLines(source.text, result.answer.sources[0]!.notes[0]!)).toEqual({ kind: 'found', start: 1, end: 1 })
   }, 15_000)
 
   it('指定一個專案時，只讓 AI 讀那一個，內容裡也沒有其他專案', async () => {

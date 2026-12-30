@@ -16,6 +16,7 @@ const props = defineProps<{
   roadmap?: RoadmapRenderOptions
   itemName?: string
   offline?: boolean
+  sourceLines?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -47,9 +48,9 @@ function indexOfSameTask(text: string, before: string[], after: string[]): numbe
   return isUnique(before) && isUnique(after) ? after.indexOf(text) : -1
 }
 
-watch([() => props.source, () => props.interactive, () => props.roadmap, () => props.itemName, () => props.offline], async ([source, interactive, roadmap, itemName, offline]) => {
+watch([() => props.source, () => props.interactive, () => props.roadmap, () => props.itemName, () => props.offline, () => props.sourceLines], async ([source, interactive, roadmap, itemName, offline, sourceLines]) => {
   const mine = ++seq
-  const rendered = await renderMarkdown(source, { interactive, roadmap, itemName, offline })
+  const rendered = await renderMarkdown(source, { interactive, roadmap, itemName, offline, sourceLines })
   if (mine !== seq)
     return
 

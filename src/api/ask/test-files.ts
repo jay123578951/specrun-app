@@ -22,7 +22,11 @@ export function createTestFiles(): TestFiles {
       openProject: resolve,
       realPath: resolve,
       isFile: async path => (await stat(path)).isFile(),
-      readText: path => readFile(path, 'utf8'),
+      async stat(path) {
+        const found = await stat(path)
+        return { isFile: found.isFile(), size: found.size, modifiedAt: found.mtimeMs }
+      },
+      readText: async path => new TextDecoder().decode(await readFile(path)),
       listFolder: async path => (await readdir(path, { withFileTypes: true })).map(entry => ({ name: entry.name, isDirectory: entry.isDirectory(), isFile: entry.isFile() })),
     },
     write(files) {

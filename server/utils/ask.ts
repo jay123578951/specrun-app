@@ -1,8 +1,10 @@
 import type { AskHost, AskLine } from '../../src/api/ask/ask'
-import type { AskRequest } from '../../src/api/ask/types'
+import type { AskRequest, AskSourceResult } from '../../src/api/ask/types'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { answerQuestion } from '../../src/api/ask/ask'
+import { readSourceFile } from '../../src/api/ask/source-file'
 import { readWithAiTool } from './ai-tools'
+import { INVALID_REQUEST } from './git'
 import { projectEntries } from './project-state'
 
 const KEEP_ALIVE_MS = 20_000
@@ -12,7 +14,12 @@ const host: AskHost = {
   openProject: resolvePath,
   realPath: resolvePath,
   isFile: async path => (await stat(path)).isFile(),
-  readText: path => readFile(path, 'utf8'),
+  async stat(path) {
+    const found = await stat(path)
+    return { isFile: found.isFile(), size: found.size, modifiedAt: found.mtimeMs }
+  },
+  // `readFile(path, 'utf8')` 會留下檔案開頭的 BOM，`TextDecoder` 會去掉
+  readText: async path => new TextDecoder().decode(await readFile(path)),
   listFolder: async path => (await readdir(path, { withFileTypes: true })).map(entry => ({ name: entry.name, isDirectory: entry.isDirectory(), isFile: entry.isFile() })),
   read: readWithAiTool,
 }
@@ -35,6 +42,16 @@ export function streamAnswer(request: AskRequest, signal: AbortSignal): Readable
       clearInterval(timer)
     },
   })
+}
+
+export async function readAskSource(project: unknown, path: unknown): Promise<AskSourceResult> {
+  if (typeof project !== 'string' || typeof path !== 'string')
+    return { ok: false, reason: INVALID_REQUEST }
+  return readSourceFile({
+    ...host,
+    resolve: file => realpath(file),
+    readBytes: file => readFile(file),
+  }, project, path)
 }
 
 export function lineOf(line: AskLine): string {

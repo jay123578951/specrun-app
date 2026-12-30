@@ -315,3 +315,22 @@ describe('非 Ask 頁不畫圖', () => {
     expect(html).not.toContain('<svg')
   })
 })
+
+describe('sourceLines 選項', () => {
+  const lines = (html: string) => [...html.matchAll(/<([\w-]+)(?: class="[^"]*")? data-lines="(\d+-\d+)"/g)].map(([, tag, range]) => `${tag} ${range}`)
+
+  it('標題、段落、巢狀清單、表格帶上行號，清單項目不含結尾空行', async () => {
+    const source = '# t\n\np1\np2\n\n- a\n  - b\n- c\n\n| h |\n|---|\n| 1 |\n\n---\n'
+    expect(lines(await renderMarkdown(source, { sourceLines: true }))).toEqual(['h1 1-1', 'p 3-4', 'li 6-7', 'li 7-7', 'li 8-8', 'tr 10-10', 'tr 12-12', 'hr 14-14'])
+  })
+
+  it('有上色與沒上色的程式碼區塊、引言', async () => {
+    const source = '```ts\nconst a = 1\n```\n\n```\nx\n```\n\n    y\n\n> q\n'
+    const html = await renderMarkdown(source, { sourceLines: true })
+    expect(lines(html)).toEqual(['pre 1-3', 'pre 5-7', 'pre 9-9', 'blockquote 11-11', 'p 11-11'])
+  })
+
+  it('不打開時沒有 data-lines', async () => {
+    expect(await renderMarkdown('# t\n\n```ts\na\n```')).not.toContain('data-lines')
+  })
+})

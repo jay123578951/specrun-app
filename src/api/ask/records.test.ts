@@ -22,7 +22,7 @@ const done: Turn = {
     conclusion: '結論',
     body: '| a | b |\n|---|---|',
     sources: [
-      { project: ds, path: 'src/a.ts', name: 'a.ts', notes: [{ text: '說明', line: 3, endLine: 9 }, { text: '另一段' }] },
+      { project: ds, path: 'src/a.ts', name: 'a.ts', notes: [{ text: '說明', line: 3, endLine: 9, mark: '2gosa7pa2gv' }, { text: '另一段', line: 12 }] },
       { project: water, path: 'openspec/specs/x/spec.md', name: 'x', notes: [] },
     ],
   },
@@ -157,6 +157,7 @@ describe('紀錄的讀寫', () => {
     ['沒有指定任何專案', record => ({ ...record, turns: [{ ...record.turns[0], scope: [] }] })],
     ['第二個動作壞掉', record => ({ ...record, turns: [{ ...record.turns[0], steps: [record.turns[0].steps[0], { kind: 'read' }] }] })],
     ['來源的說明壞掉', record => ({ ...record, turns: [{ ...record.turns[0], answer: { ...record.turns[0].answer, sources: [{ project: ds, path: 'a', name: 'a', notes: ['x'] }] } }] })],
+    ['引用內容的代碼不是文字', record => ({ ...record, turns: [{ ...record.turns[0], answer: { ...record.turns[0].answer, sources: [{ project: ds, path: 'a', name: 'a', notes: [{ text: '', line: 1, mark: 1 }] }] } }] })],
   ])('三題之中一題%s：列出另外兩題，檔案留著', async (_, damage) => {
     for (const id of IDS)
       await saveRecord(files, recordOf(id))

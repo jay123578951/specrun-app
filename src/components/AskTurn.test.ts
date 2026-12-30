@@ -112,14 +112,14 @@ describe('回答', () => {
     ],
   }
 
-  it('依序為專案、結論、補充內容、來源；圖片不載入，連結與來源不能點', async () => {
+  it('依序為專案、結論、補充內容、來源；圖片不載入，連結不能點，來源能點', async () => {
     const { wrapper, words } = await opened(askRecord('a', 'done', { answer }))
     expect(words('[data-test="answer-projects"]')).toBe('ds')
     expect(words('article').split('Claude Code').at(-1)).toMatch(/^ ?ds ?分兩步。 ?圖 連結 ?Sources/)
     expect(wrapper.find('article img').exists()).toBe(false)
     expect(wrapper.find('article a').exists()).toBe(false)
     expect(wrapper.findAll('[data-test="sources"] li').map(each => each.text().replace(/\s+/g, ' '))).toEqual(['badge審核退回ds', 'submit.tsLines 2–5ds'])
-    expect(wrapper.find('[data-test="sources"] button').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="sources"] button').map(each => each.text())).toEqual(['badge', '審核', '退回', 'submit.ts', 'Lines 2–5'])
   })
 
   it('沒照格式：整段文字照樣顯示，沒有專案與 Sources', async () => {

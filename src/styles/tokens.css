@@ -23,7 +23,7 @@
   --sr-surface: #222226; /* Settings */
   --sr-surface-hover: #2a2a2e; /* 行內動作 hover */
   --sr-skeleton: #26262a;
-  --sr-selected: #35353b; /* 詳情開啟中的清單項 */
+  --sr-selected: #35353b; /* 詳情開啟中的清單項、看來源原文時引用的範圍 */
   --sr-line: #3a3a40; /* 保留的線條 */
   --sr-dialog: #212125;
   --sr-reason: #19191c;

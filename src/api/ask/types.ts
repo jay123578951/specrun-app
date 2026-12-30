@@ -16,6 +16,7 @@ export interface SourceNote {
   text: string
   line?: number
   endLine?: number
+  mark?: string
 }
 
 export interface Source {
@@ -78,6 +79,10 @@ export type AskResult
 export type AskRecordsResult
   = { ok: true, records: AskRecord[] }
     | { ok: false, message: string }
+
+export type AskSourceResult
+  = { ok: true, path: string, fullPath: string, text: string, modifiedAt: number }
+    | { ok: false, reason: string }
 
 export type AskRecordActionResult
   = { ok: true }

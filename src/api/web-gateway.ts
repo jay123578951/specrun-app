@@ -1,6 +1,6 @@
 import type { AiToolId, AiToolLoginResult } from './ai-tools'
 import type { AskLine } from './ask/ask'
-import type { AskRecordActionResult, AskRecordsResult, AskResult } from './ask/types'
+import type { AskRecordActionResult, AskRecordsResult, AskResult, AskSourceResult } from './ask/types'
 import type { CommitDraftResult } from './commit/types'
 import type { GitActionResult, GitChangesResult, GitCommitResult, GitFetchResult, GitHistoryResult, GitMergePreview, GitStateResult } from './git/types'
 import type {
@@ -635,6 +635,19 @@ export const webGateway: OpenSpecGateway = {
 
   deleteAskRecord(id): Promise<AskRecordActionResult> {
     return askRecordRequest(`/api/ask/records/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Could not delete this question')
+  },
+
+  async readAskSource(projectPath, path): Promise<AskSourceResult> {
+    try {
+      const res = await fetch(`/api/ask/source?project=${encodeURIComponent(projectPath)}&path=${encodeURIComponent(path)}`)
+      const result = await res.json() as AskSourceResult
+      if (typeof result?.ok !== 'boolean')
+        throw new TypeError(`Unexpected response: ${res.status}`)
+      return result
+    }
+    catch (error) {
+      return { ok: false, reason: `Could not reach the Specrun server: ${describe(error)}` }
+    }
   },
 
   checkAppUpdate(): Promise<AppUpdateCheck> {

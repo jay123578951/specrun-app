@@ -2,6 +2,7 @@ import type { ParkUnavailableReason } from '../../src/api/types'
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
+import { APP_DIR, PARKED_DIR } from '../../src/api/parked-folder'
 
 /**
  * parked change 的儲存層（design D1／D2）：一切都在 `<repo>/.git/specrun-app/` 底下。
@@ -13,8 +14,6 @@ import process from 'node:process'
  * 獨立成純模組（不依賴 Nitro auto-import），vitest 才能直接 import 測試。
  */
 
-const APP_DIR = 'specrun-app'
-const PARKED_DIR = 'parked'
 const METADATA_FILE = 'parked.json'
 
 export type GitDirOutcome

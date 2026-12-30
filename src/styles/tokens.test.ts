@@ -92,6 +92,15 @@ describe('tokens.css 色票', () => {
     expectReadable('placeholder', ['composer'])
   })
 
+  it('看來源原文的標示上：完成任務的行內 code、一般行內 code、行號都不低於 4.5:1', () => {
+    const alpha = Number(tokensCss.match(/--sr-control-row:\s*rgb\(255 255 255 \/ ([\d.]+)\)/)![1])
+    const under = token('selected')
+    const over = (channel: number) => 255 * alpha + channel * (1 - alpha)
+    const chip = { r: over(under.r), g: over(under.g), b: over(under.b) }
+    expectReadable('text-3', ['selected'])
+    expect(contrast(token('code-text'), chip)).toBeGreaterThanOrEqual(4.5)
+  })
+
   it('error 在 bg、panel、surface 上不低於 4.5:1', () => {
     expectReadable('error', ['bg', 'panel', 'surface'])
   })

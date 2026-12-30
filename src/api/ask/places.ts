@@ -16,6 +16,7 @@ export interface AskFileHost {
   openProject: (path: string) => Promise<string | null>
   realPath: (path: string) => Promise<string | null>
   isFile: (path: string) => Promise<boolean>
+  stat: (path: string) => Promise<{ isFile: boolean, size: number, modifiedAt: number }>
   readText: (path: string) => Promise<string>
   listFolder: (path: string) => Promise<FolderEntry[]>
 }

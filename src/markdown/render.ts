@@ -69,6 +69,7 @@ async function createMarkdownIt(interactive: boolean): Promise<Md> {
     applyTaskInteractivity(md)
   applyLinkPolicy(md)
   applyOfflineImages(md)
+  applySourceLines(md)
   // roadmap 的兩支規則一律套用（唯讀／可互動兩個實例皆是）：兩者都只在 `env` 帶對應 key
   // 時才動作，不傳 roadmap 選項時退回原本輸出，兩個實例套用與否不影響任何既有呼叫端（design D4）
   applyRoadmapRefs(md)
@@ -90,6 +91,7 @@ export interface RenderOptions {
   roadmap?: RoadmapRenderOptions
   itemName?: string
   offline?: boolean
+  sourceLines?: boolean
 }
 
 export async function renderMarkdown(source: string, options: RenderOptions = {}): Promise<string> {
@@ -97,6 +99,7 @@ export async function renderMarkdown(source: string, options: RenderOptions = {}
   const env = {
     ...(options.roadmap && { resolveRoadmapRef: options.roadmap.resolveRef, roadmapSplitTable: options.roadmap.splitTable === true }),
     ...(options.offline && { offline: true }),
+    ...(options.sourceLines && { sourceLines: true }),
   }
   const tokens = md.parse(source, env)
   if (options.itemName !== undefined && startsWithRepeatedTitle(tokens, options.itemName))
@@ -202,6 +205,42 @@ function applyOfflineImages(md: Md): void {
   md.renderer.rules.image = (tokens, idx, options, env, self) => isOffline(env)
     ? md.utils.escapeHtml(self.renderInlineAsText(tokens[idx]!.children ?? [], options, env))
     : fallback(tokens, idx, options, env, self)
+}
+
+const LINED_TOKENS = new Set(['heading_open', 'paragraph_open', 'list_item_open', 'tr_open', 'blockquote_open', 'hr', 'fence', 'code_block'])
+
+function applySourceLines(md: Md): void {
+  md.core.ruler.push('specrun-source-lines', (state) => {
+    if ((state.env as { sourceLines?: boolean }).sourceLines !== true)
+      return true
+
+    const lines = state.src.split('\n')
+    for (const token of state.tokens) {
+      if (!token.map || !LINED_TOKENS.has(token.type))
+        continue
+      const [start] = token.map
+      let [, end] = token.map
+      // markdown-it 給清單項目等區塊的 `map` 會含結尾的空行
+      while (end > start + 1 && !lines[end - 1]?.trim())
+        end--
+      const range = `${start + 1}-${end}`
+      // markdown-it 的 `fence` 規則把 `attrs` 寫在 `<code>` 上，有上色時整個不寫
+      if (token.type === 'fence' || token.type === 'code_block')
+        token.meta = { lines: range }
+      else
+        token.attrSet('data-lines', range)
+    }
+    return true
+  })
+
+  for (const name of ['fence', 'code_block']) {
+    const fallback = md.renderer.rules[name]!
+    md.renderer.rules[name] = (tokens, idx, options, env, self) => {
+      const html = fallback(tokens, idx, options, env, self)
+      const range = (tokens[idx]!.meta as { lines?: string } | null)?.lines
+      return range ? html.replace('<pre', `<pre data-lines="${range}"`) : html
+    }
+  }
 }
 
 /** `renderMarkdown` 透過 `env` 傳給兩支 roadmap 規則的資料（design D4）；不傳等同 `{}` */

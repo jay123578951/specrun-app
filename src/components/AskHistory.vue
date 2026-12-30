@@ -96,7 +96,7 @@ useFocusFallback(list, [confirming, () => ask.records.length, () => ask.history.
             role="group"
             aria-label="Delete this question"
             data-test="confirm"
-            @keydown.esc="cancel(row.id)"
+            @keydown.esc.stop="cancel(row.id)"
           >
             <p class="truncate text-ui-count text-text" :title="row.question">
               {{ row.question }}

@@ -1,6 +1,6 @@
 import type { AiToolId } from '../api/ai-tools'
 import type { FoundStep } from '../api/ask/events'
-import type { AskProject, AskRecord, AskRecordActionResult, AskResult, AskScope, EarlierTurn, Turn } from '../api/ask/types'
+import type { AskProject, AskRecord, AskRecordActionResult, AskResult, AskScope, AskSourceResult, EarlierTurn, Source, SourceNote, Turn } from '../api/ask/types'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { gateway } from '../api'
@@ -14,6 +14,19 @@ export type AskHistory
   = { kind: 'loading' }
     | { kind: 'ready' }
     | { kind: 'failed', reason: string }
+
+export type AskSourceContent
+  = { kind: 'loading' }
+    | ({ kind: 'shown' } & Omit<Extract<AskSourceResult, { ok: true }>, 'ok'>)
+    | { kind: 'failed', reason: string }
+
+export interface AskSourceView {
+  source: Source
+  note: SourceNote | undefined
+  answeredAt: number
+  tab: 'answer' | 'source'
+  content: AskSourceContent
+}
 
 type Asked = Pick<Turn, 'question' | 'scope' | 'tool'>
 
@@ -36,10 +49,12 @@ export const useAskStore = defineStore('ask', () => {
   const starting = ref(new Set<string>())
   const lackingTool = ref(new Set<string>())
   const composerHeight = ref(0)
+  const viewed = ref<AskSourceView | null>(null)
 
   const running = new Map<string, AbortController>()
   const writes = new Map<string, Promise<AskRecordActionResult>>()
   const removed = new Set<string>()
+  let reads = 0
 
   const opened = computed(() => openId.value === null ? null : recordOf(openId.value))
   const openKey = computed(() => openId.value ?? NEW_QUESTION)
@@ -91,6 +106,7 @@ export const useAskStore = defineStore('ask', () => {
 
   function leave(): void {
     onPage.value = false
+    closeSource()
   }
 
   function open(id: string): void {
@@ -105,6 +121,32 @@ export const useAskStore = defineStore('ask', () => {
 
   function chooseProjects(paths: string[]): void {
     chosenPaths.value.set(openKey.value, paths)
+  }
+
+  async function openSource(source: Source, note: SourceNote | undefined, answeredAt: number): Promise<void> {
+    const read = ++reads
+    viewed.value = { source, note, answeredAt, tab: 'source', content: { kind: 'loading' } }
+    const result = await gateway.readAskSource(source.project.path, source.path)
+      .catch(error => ({ ok: false as const, reason: messageOf(error) }))
+    if (read !== reads)
+      return
+    if (result.ok) {
+      const { ok, ...file } = result
+      viewed.value!.content = { kind: 'shown', ...file }
+    }
+    else {
+      viewed.value!.content = { kind: 'failed', reason: result.reason }
+    }
+  }
+
+  function showTab(tab: AskSourceView['tab']): void {
+    if (viewed.value)
+      viewed.value.tab = tab
+  }
+
+  function closeSource(): void {
+    reads++
+    viewed.value = null
   }
 
   async function submit(): Promise<void> {
@@ -247,12 +289,14 @@ export const useAskStore = defineStore('ask', () => {
     return next
   }
 
+  watch(openId, closeSource, { flush: 'sync' })
+
   watch([onPage, openId], () => {
     if (onPage.value && openId.value !== null)
       unseen.value.delete(openId.value)
   }, { flush: 'sync' })
 
-  return { records, history, openId, opened, draft, scope, sending, unseen, sidebarStatus, listsTools, composerHeight, load, enter, leave, open, newQuestion, chooseProjects, submit, stop, remove }
+  return { records, history, openId, opened, draft, scope, sending, unseen, sidebarStatus, listsTools, composerHeight, source: viewed, load, enter, leave, open, newQuestion, chooseProjects, openSource, showTab, closeSource, submit, stop, remove }
 })
 
 function earlierTurnsOf(turns: Turn[]): EarlierTurn[] {

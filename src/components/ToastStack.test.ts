@@ -452,6 +452,37 @@ describe('ask 頁打開一題時', () => {
   })
 })
 
+describe('ask 頁看原文時', () => {
+  const source = { project: { path: '/ds', name: 'ds' }, path: 'a.ts', name: 'a.ts', notes: [] }
+
+  it('看原文用一般的位置，切回 Answer 回到輸入框上方，收掉原文也是', async () => {
+    const { stack } = open()
+    const ask = useAskStore()
+    useViewStore().currentView = 'ask'
+    ask.openId = 'a'
+    ask.composerHeight = 120
+    const show = async (tab: 'answer' | 'source') => {
+      ask.showTab(tab)
+      await nextTick()
+      return stack().style.bottom
+    }
+    const reading = () => ask.source = { source, note: undefined, answeredAt: 0, tab: 'source', content: { kind: 'loading' } }
+
+    reading()
+    await nextTick()
+    expect(stack().style.bottom).toBe('')
+    const css = await generate([...stack().classList])
+    expect(resolve(css, stack()).bottom).toBe('28px')
+
+    expect(await show('answer')).toBe('136px')
+    expect(await show('source')).toBe('')
+
+    ask.closeSource()
+    await nextTick()
+    expect(stack().style.bottom).toBe('136px')
+  })
+})
+
 describe('輸入框的高度傳到提示', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

@@ -160,11 +160,12 @@ function parseSource(value: unknown): Source {
 }
 
 function parseNote(value: unknown): SourceNote {
-  const { text, line, endLine } = toObject(value)
+  const { text, line, endLine, mark } = toObject(value)
   return {
     text: toText(text),
     ...(line !== undefined && { line: toCount(line) }),
     ...(endLine !== undefined && { endLine: toCount(endLine) }),
+    ...(mark !== undefined && { mark: toText(mark) }),
   }
 }
 

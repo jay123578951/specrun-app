@@ -1,5 +1,5 @@
 const BLOCKS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR', 'DIV'])
-const KEPT_ATTRIBUTES = new Set(['colspan', 'rowspan'])
+const KEPT_ATTRIBUTES = new Set(['colspan', 'rowspan', 'start'])
 
 function diagramNote(text: string): string {
   return /\p{Script=Han}/u.test(text) && !/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)
@@ -8,11 +8,13 @@ function diagramNote(text: string): string {
 }
 
 function textOfList(list: Element, depth: number): string {
-  return [...list.children].map((item) => {
+  const start = Number(list.getAttribute('start') ?? 1)
+  return [...list.children].map((item, index) => {
+    const marker = list.tagName === 'OL' ? `${start + index}.` : '•'
     const own = item.cloneNode(true) as Element
     own.querySelectorAll(':scope > ul, :scope > ol').forEach(nested => nested.remove())
     const nested = [...item.querySelectorAll(':scope > ul, :scope > ol')].map(each => textOfList(each, depth + 1))
-    return [`${'  '.repeat(depth)}• ${textOf(own)}`, ...nested].join('\n')
+    return [`${'  '.repeat(depth)}${marker} ${textOf(own)}`, ...nested].join('\n')
   }).join('\n')
 }
 

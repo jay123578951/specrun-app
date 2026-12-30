@@ -106,9 +106,13 @@ export function allowDirListing(path: string): Promise<boolean> {
 }
 
 /** fs plugin 的 read_text_file 回傳位元組（ArrayBuffer 或 number 陣列），解碼由呼叫端做 */
-export async function readTextFile(path: string): Promise<string> {
+export async function readFileBytes(path: string): Promise<Uint8Array> {
   const bytes = await invoke<ArrayBuffer | number[]>('plugin:fs|read_text_file', { path })
-  return new TextDecoder().decode(bytes instanceof ArrayBuffer ? bytes : Uint8Array.from(bytes))
+  return bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : Uint8Array.from(bytes)
+}
+
+export async function readTextFile(path: string): Promise<string> {
+  return new TextDecoder().decode(await readFileBytes(path))
 }
 
 /** fs plugin 的 `open` 預設以唯讀開檔並回傳 Resource id，用完要交給 closeResource */
@@ -175,6 +179,7 @@ export function readDir(path: string): Promise<DirEntry[]> {
  */
 export interface FileStat {
   isDirectory: boolean
+  isFile: boolean
   birthtime: number | null
   mtime: number | null
   size: number

@@ -1,9 +1,10 @@
 import type { AiToolAnswer, ReadRequest } from '../ai-tools'
 import type { TestFiles } from '../ask/test-files'
 import type { AskRequest } from '../ask/types'
-import { readFileSync, realpathSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { findCitedLines } from '../ask/cited-lines'
 import { createTestFiles } from '../ask/test-files'
 
 const ID = '11111111-1111-4111-8111-111111111111'
@@ -23,16 +24,30 @@ beforeEach(() => {
   current = projects[0]!
   vi.resetModules()
   readWithAiTool.mockReset().mockResolvedValue({ kind: 'answered', text: '好' })
-  const inScope = (path: string) => granted.some(folder => `${path}/`.startsWith(`${folder}/`)) && !/\/\.[^/]*/.test(path.slice(t.root.length))
+  const inScope = (path: string) => granted.some(folder => `${path}/`.startsWith(`${folder}/`)) && !/\/\.(?!git(?:\/|$))/.test(path.slice(t.root.length))
   const guarded = <T>(read: (path: string) => T) => async (path: string) => {
     if (!inScope(path))
       throw new Error(`forbidden path: ${path}`)
     return read(path)
   }
   vi.doMock('./shell', () => ({
-    canonicalPath: async (path: string) => realpathSync(path),
+    // Tauri 的指令失敗時 reject 的是字串，內容是 Rust `std::io::Error` 的寫法
+    canonicalPath: async (path: string) => {
+      try {
+        return realpathSync(path)
+      }
+      catch {
+        // eslint-disable-next-line no-throw-literal
+        throw `could not resolve \`${path}\`: No such file or directory (os error 2)`
+      }
+    },
     allowDirListing: async (path: string) => statSync(path).isDirectory(),
-    readTextFile: guarded(path => readFileSync(path, 'utf8')),
+    readTextFile: guarded(path => new TextDecoder().decode(readFileSync(path))),
+    readFileBytes: guarded(path => new Uint8Array(readFileSync(path))),
+    statPath: guarded((path) => {
+      const found = statSync(path)
+      return { isFile: found.isFile(), isDirectory: found.isDirectory(), size: found.size, mtime: 1_758_000_000_000 }
+    }),
     readDir: guarded(path => t.host.listFolder(path)),
   }))
   vi.doMock('./ai-tools', () => ({ readWithAiTool }))
@@ -142,5 +157,77 @@ describe('桌面版提問', () => {
   it('回答失敗時交出原因，並標明是工具那邊失敗', async () => {
     readWithAiTool.mockResolvedValue({ kind: 'failed', reason: 'You have hit your limit.' })
     expect((await ask()).result).toEqual({ kind: 'failed', reason: 'You have hit your limit.', toolFailed: true })
+  })
+})
+
+describe('桌面版讀來源', () => {
+  async function read(path: string, project = projects[0]!) {
+    const { readAskSource } = await import('./ask')
+    return readAskSource(project, path)
+  }
+
+  it('先取得專案的授權再讀；檔名含中文與空白', async () => {
+    t.write({ 'real/文件/審核 規則.md': '三十天' })
+    expect(await read('文件/審核 規則.md')).toEqual({
+      ok: true,
+      path: '文件/審核 規則.md',
+      fullPath: join(t.root, 'real/文件/審核 規則.md'),
+      text: '三十天',
+      modifiedAt: 1_758_000_000_000,
+    })
+    expect(granted).toEqual([join(t.root, 'real')])
+  })
+
+  it('專案不在清單時沒有取得授權', async () => {
+    expect(await read('a.md', join(t.root, 'other'))).toEqual({ ok: false, reason: expect.stringContaining('other is no longer in the project list') })
+    expect(granted).toEqual([])
+  })
+
+  it('`.` 開頭的資料夾讀不到時寫出沒有權限', async () => {
+    expect(await read('.github/ci.yml')).toEqual({ ok: false, reason: 'Specrun does not have permission to read this file.' })
+  })
+
+  it('檔案開頭有 BOM 時，回答當時記下的第一行跟打開來源時比對得上', async () => {
+    t.write({ 'real/a.md': '\uFEFF第一行\n第二行\n' })
+    readWithAiTool.mockResolvedValue({ kind: 'answered', text: `@answer\n好\n@sources\n${t.root}/ds/a.md:1 | 開頭` })
+    const { result } = await ask()
+    const source = await read('a.md')
+    if (result.kind !== 'answered' || !source.ok)
+      throw new Error('讀不到')
+    expect(source.text).toBe('第一行\n第二行\n')
+    expect(findCitedLines(source.text, result.answer.sources[0]!.notes[0]!)).toEqual({ kind: 'found', start: 1, end: 1 })
+  })
+  it('封存與 Park 之後找得到同一個 change 的文件，回答當時引用的行照樣比對得上', async () => {
+    const files = ['proposal.md', 'design.md']
+    t.write(Object.fromEntries(files.map(name => [`real/openspec/changes/add-ask/${name}`, `# ${name}\n引用的一行\n`])))
+    readWithAiTool.mockResolvedValue({ kind: 'answered', text: `@answer\n好\n@sources\n${files.map(name => `${t.root}/ds/openspec/changes/add-ask/${name}:2 | 依據`).join('\n')}` })
+    const { result } = await ask()
+    if (result.kind !== 'answered')
+      throw new Error('沒有回答')
+    expect(result.answer.sources).toHaveLength(2)
+
+    let from = join(t.root, 'real/openspec/changes/add-ask')
+    for (const place of ['openspec/changes/archive/2026-12-30-add-ask', '.git/specrun-app/parked/add-ask']) {
+      const to = join(t.root, 'real', place)
+      mkdirSync(dirname(to), { recursive: true })
+      renameSync(from, to)
+      from = to
+      for (const source of result.answer.sources) {
+        const found = await read(source.path)
+        if (!found.ok)
+          throw new Error(found.reason)
+        expect(found.path).toBe(`${place}/${source.path.split('/').at(-1)}`)
+        expect(findCitedLines(found.text, source.notes[0]!)).toEqual({ kind: 'found', start: 2, end: 2 })
+      }
+    }
+  })
+
+  it('刪掉的檔案寫出找不到，其他來源照樣能讀', async () => {
+    t.write({ 'real/openspec/roadmap/ask.md': '開發項' })
+    rmSync(join(t.root, 'real/openspec/roadmap/ask.md'))
+    const missing = { ok: false, reason: 'Could not find this file. It may have been moved or removed.' }
+    expect(await read('openspec/roadmap/ask.md')).toEqual(missing)
+    expect(await read('openspec/changes/gone/proposal.md')).toEqual(missing)
+    expect(await read('openspec/specs/badge/spec.md')).toMatchObject({ ok: true, text: '# 標章' })
   })
 })

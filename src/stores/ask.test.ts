@@ -2,7 +2,7 @@
 import type { AiToolId, AiToolStatuses } from '../api/ai-tools'
 import type { FoundStep } from '../api/ask/events'
 import type { AskRecordFiles } from '../api/ask/records'
-import type { AskRecord, AskRequest, AskResult } from '../api/ask/types'
+import type { AskRecord, AskRequest, AskResult, AskSourceResult, Source } from '../api/ask/types'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +17,7 @@ const gateway = vi.hoisted(() => ({
   listAskRecords: vi.fn(),
   saveAskRecord: vi.fn(),
   deleteAskRecord: vi.fn(),
+  readAskSource: vi.fn(),
   checkAiTools: vi.fn(),
   getSelectedAiTool: vi.fn(),
   selectAiTool: vi.fn(),
@@ -891,5 +892,204 @@ describe('重開 App', () => {
     store().open(id)
     await followUp('三')
     expect(runs[2]!.request.earlier.map(({ question, answer }) => [question, answer])).toEqual([['一', '分兩步。'], ['二', null]])
+  })
+})
+
+describe('看來源的原文', () => {
+  const badge: Source = { project: { path: '/ds', name: 'ds' }, path: 'openspec/specs/badge/spec.md', name: 'badge-application', notes: [{ text: '審核規則', line: 3 }, { text: '退回', line: 9 }] }
+  const code: Source = { project: { path: '/ds', name: 'ds' }, path: 'src/submit.ts', name: 'submit.ts', notes: [] }
+  const file = (path: string) => ({ path, fullPath: `/ds/${path}`, text: `# ${path}`, modifiedAt: NOW })
+  const read = (path: string): AskSourceResult => ({ ok: true, ...file(path) })
+  const openBadge = () => store().openSource(badge, badge.notes[0], NOW)
+
+  async function answered(): Promise<string> {
+    const id = await submit()
+    await runs.at(-1)!.finish(DONE)
+    return id
+  }
+
+  beforeEach(async () => {
+    gateway.readAskSource.mockImplementation(async (_project: string, path: string) => read(path))
+    await answered()
+  })
+
+  it('打開來源：先是讀取中，讀到後顯示檔案，停在來源的分頁', async () => {
+    const finish = hold<AskSourceResult>(gateway.readAskSource)
+    void openBadge()
+    expect(store().source).toEqual({ source: badge, note: badge.notes[0], answeredAt: NOW, tab: 'source', content: { kind: 'loading' } })
+    await finish(read(badge.path))
+    expect(store().source!.content).toEqual({ kind: 'shown', ...file(badge.path) })
+    expect(gateway.readAskSource).toHaveBeenCalledWith('/ds', badge.path)
+  })
+
+  it('讀不到時寫出原因', async () => {
+    gateway.readAskSource.mockResolvedValueOnce({ ok: false, reason: 'Could not find this file.' })
+    await openBadge()
+    expect(store().source!.content).toEqual({ kind: 'failed', reason: 'Could not find this file.' })
+  })
+
+  it('同一個檔案的另一個引用、重按同一個來源：換成那一個引用並重讀', async () => {
+    await openBadge()
+    await store().openSource(badge, badge.notes[1], NOW)
+    expect(store().source!.note).toEqual(badge.notes[1])
+    const finish = hold<AskSourceResult>(gateway.readAskSource)
+    void store().openSource(badge, badge.notes[1], NOW)
+    expect(store().source!.content).toEqual({ kind: 'loading' })
+    await finish({ ok: true, ...file(badge.path), text: '改過的內容' })
+    expect(store().source!.content).toMatchObject({ kind: 'shown', text: '改過的內容' })
+    expect(gateway.readAskSource).toHaveBeenCalledTimes(3)
+  })
+
+  it('換一個來源：取代原本的', async () => {
+    await openBadge()
+    store().showTab('answer')
+    await store().openSource(code, undefined, NOW)
+    expect(store().source).toMatchObject({ source: code, note: undefined, tab: 'source', content: file(code.path) })
+  })
+
+  it('很快按了兩個來源：第一個晚到的內容不蓋掉第二個', async () => {
+    const first = hold<AskSourceResult>(gateway.readAskSource)
+    void openBadge()
+    store().showTab('answer')
+    await store().openSource(code, undefined, NOW)
+    await first(read(badge.path))
+    expect(store().source).toMatchObject({ source: code, content: file(code.path) })
+  })
+
+  it('來回切換：分頁與讀到的內容都留著，不重讀', async () => {
+    await openBadge()
+    store().showTab('answer')
+    expect(store().source!.tab).toBe('answer')
+    store().showTab('source')
+    expect(store().source).toMatchObject({ tab: 'source', content: { kind: 'shown' } })
+    expect(gateway.readAskSource).toHaveBeenCalledTimes(1)
+  })
+
+  it('收掉之後才讀完：丟掉', async () => {
+    const finish = hold<AskSourceResult>(gateway.readAskSource)
+    void openBadge()
+    store().closeSource()
+    await finish(read(badge.path))
+    expect(store().source).toBeNull()
+  })
+
+  it('看原文時追問與回答完成：畫面仍是原文，沒有送出的字留著', async () => {
+    await followUp('退回之後呢？')
+    await openBadge()
+    store().draft = '還沒送出'
+    await runs.at(-1)!.finish(DONE)
+    expect(store().source).toMatchObject({ tab: 'source', content: { kind: 'shown' } })
+    expect(store().draft).toBe('還沒送出')
+  })
+
+  it('換到別題、New question、離開 Ask 頁、刪除這一題時收掉；點目前這一題不收', async () => {
+    const first = store().openId!
+    store().newQuestion()
+    const second = await answered()
+
+    await openBadge()
+    store().open(second)
+    expect(store().source).not.toBeNull()
+    store().open(first)
+    expect(store().source).toBeNull()
+
+    await openBadge()
+    store().newQuestion()
+    expect(store().source).toBeNull()
+
+    store().open(first)
+    await openBadge()
+    store().leave()
+    expect(store().source).toBeNull()
+
+    await openBadge()
+    await store().remove(first)
+    expect(store().source).toBeNull()
+  })
+
+  it('刪除別題時原文不受影響', async () => {
+    const first = store().openId!
+    store().newQuestion()
+    await answered()
+    await openBadge()
+    await store().remove(first)
+    expect(store().source).toMatchObject({ source: badge, content: { kind: 'shown' } })
+  })
+
+  it('讀取時丟出錯誤：寫出錯誤訊息，不停在讀取中', async () => {
+    gateway.readAskSource.mockRejectedValueOnce(new Error('連不到伺服器'))
+    await openBadge()
+    expect(store().source!.content).toEqual({ kind: 'failed', reason: '連不到伺服器' })
+  })
+
+  it('第一個先讀完、第二個還在讀：仍是第二個的讀取中', async () => {
+    const first = hold<AskSourceResult>(gateway.readAskSource)
+    const second = hold<AskSourceResult>(gateway.readAskSource)
+    void openBadge()
+    void store().openSource(code, undefined, NOW)
+    await first(read(badge.path))
+    expect(store().source).toMatchObject({ source: code, content: { kind: 'loading' } })
+    await second(read(code.path))
+    expect(store().source!.content).toEqual({ kind: 'shown', ...file(code.path) })
+  })
+
+  it('讀取中切回 Answer：讀完後不跳回來源的分頁', async () => {
+    const finish = hold<AskSourceResult>(gateway.readAskSource)
+    void openBadge()
+    store().showTab('answer')
+    await finish(read(badge.path))
+    expect(store().source).toMatchObject({ tab: 'answer', content: { kind: 'shown' } })
+  })
+
+  it('讀取中換到別題或離開 Ask 頁：晚到的內容與失敗都丟掉', async () => {
+    const first = store().openId!
+    store().newQuestion()
+    await answered()
+
+    const success = hold<AskSourceResult>(gateway.readAskSource)
+    void openBadge()
+    store().open(first)
+    await success(read(badge.path))
+    expect(store().source).toBeNull()
+
+    const failure = hold<AskSourceResult>(gateway.readAskSource)
+    void openBadge()
+    store().leave()
+    await failure({ ok: false, reason: 'Could not find this file.' })
+    expect(store().source).toBeNull()
+
+    store().enter()
+    expect(store().source).toBeNull()
+  })
+
+  it('沒有打開來源時切分頁：不會長出來源的分頁', () => {
+    store().showTab('source')
+    expect(store().source).toBeNull()
+  })
+
+  it('打開、切換、收掉原文：還沒送出的字留著，紀錄不重存', async () => {
+    store().draft = '打到一半'
+    const writes = saved.length
+    await openBadge()
+    store().showTab('answer')
+    store().showTab('source')
+    store().closeSource()
+    await flushPromises()
+    expect(store().draft).toBe('打到一半')
+    expect(saved).toHaveLength(writes)
+  })
+
+  it('來源分頁留著時送出追問、答完：分頁不變，回答照樣寫進這一題', async () => {
+    const id = store().openId!
+    await openBadge()
+    store().showTab('answer')
+    await followUp('退回之後呢？')
+    expect(store().source).toMatchObject({ source: badge, tab: 'answer' })
+    store().showTab('source')
+    await runs.at(-1)!.finish(DONE)
+    expect(store().source).toMatchObject({ source: badge, tab: 'source', content: { kind: 'shown' } })
+    expect(store().openId).toBe(id)
+    expect(turns(id)).toHaveLength(2)
+    expect(turn(id).status).toBe('done')
   })
 })

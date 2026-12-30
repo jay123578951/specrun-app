@@ -1,9 +1,12 @@
 import type { TestFiles } from './test-files'
+import type { Source } from './types'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AI_TOOLS } from '../ai-tools'
 import { parseAnswer } from './answer'
+import { findCitedLines } from './cited-lines'
+import { MAX_SOURCE_BYTES } from './source-file'
 import { createTestFiles } from './test-files'
 
 let t: TestFiles
@@ -147,6 +150,108 @@ describe('來源', () => {
     [':12:5-14:2', { line: 12, endLine: 14 }],
   ])('行號 %s', async (suffix, lines) => {
     expect((await sourcesOf(`${at('ds/src/submit.ts')}${suffix} | x`))[0]!.notes).toEqual([{ text: 'x', ...lines }])
+  })
+
+  it('引用的內容記成代碼：一行、範圍、超過檔案結尾的收到最後一行、整段空白不記', async () => {
+    t.write({ 'ds/src/a.ts': 'one\ntwo\nthree\n\n \n' })
+    const file = at('ds/src/a.ts')
+    const [{ notes }] = await sourcesOf(`${file}:2 | 一行`, `${file}:1-3 | 範圍`, `${file}:3-99 | 超過`, `${file}:4-5 | 空白`) as [Source]
+    const mark = expect.any(String)
+    expect(notes).toStrictEqual([
+      { text: '一行', line: 2, mark },
+      { text: '範圍', line: 1, endLine: 3, mark },
+      { text: '超過', line: 3, endLine: 5, mark },
+      { text: '空白', line: 4, endLine: 5 },
+    ])
+  })
+
+  it('每個引用記的是自己那幾行：檔案改過後各自找得到或算改過，不保存原文', async () => {
+    t.write({ 'ds/src/a.ts': 'alpha()\nbravo()\ncharlie()\ndelta()\n' })
+    const file = at('ds/src/a.ts')
+    const sources = await sourcesOf(`${file}:2 | 一`, `${file}:3-4 | 二`)
+    expect(JSON.stringify(sources)).not.toMatch(/alpha|bravo|charlie|delta/)
+
+    const edited = 'new()\nalpha()\nbravo()\ncharlie()\nchanged()\n'
+    expect(sources[0]!.notes.map(note => findCitedLines(edited, note))).toEqual([
+      { kind: 'found', start: 3, end: 3 },
+      { kind: 'changed', near: 3 },
+    ])
+  })
+
+  it('不能列出的檔案與超出檔案的行號：不讀前者的內容，後者照樣列出、不記代碼', async () => {
+    t.write({ 'ds/.env': 'KEY=1\n', 'other/b.ts': 'x\n', 'ds/src/a.ts': 'one\n' })
+    t.link('ds/plain.txt', 'ds/.env')
+    t.link('ds/out.ts', 'other/b.ts')
+    const readText = vi.spyOn(t.host, 'readText')
+    expect(await sourcesOf(...['ds/.env', 'ds/plain.txt', 'ds/out.ts', 'other/b.ts'].map(path => `${at(path)}:1 | x`))).toEqual([])
+    expect(readText).not.toHaveBeenCalled()
+    expect((await sourcesOf(`${at('ds/src/a.ts')}:9 | x`))[0]!.notes).toStrictEqual([{ text: 'x', line: 9 }])
+  })
+
+  it('讀不到內容時來源照樣留著，沒有行號時不讀檔', async () => {
+    const readText = vi.spyOn(t.host, 'readText').mockRejectedValue(new Error('EACCES'))
+    expect((await sourcesOf(`${at('ds/src/submit.ts')} | x`))[0]!.notes).toStrictEqual([{ text: 'x' }])
+    expect(readText).not.toHaveBeenCalled()
+    expect((await sourcesOf(`${at('ds/src/submit.ts')}:3 | x`))[0]!.notes).toStrictEqual([{ text: 'x', line: 3 }])
+    expect(readText).toHaveBeenCalledOnce()
+  })
+
+  it('超過 2 MB 的來源照樣列出，不讀內容、不記代碼；剛好 2 MB 仍記', async () => {
+    const head = 'one\n'
+    t.write({
+      'ds/full.md': head + 'a'.repeat(MAX_SOURCE_BYTES - head.length),
+      'ds/over.md': head + 'a'.repeat(MAX_SOURCE_BYTES - head.length + 1),
+      'ds/wide.md': head + '字'.repeat(Math.ceil(MAX_SOURCE_BYTES / 3)),
+    })
+    const readText = vi.spyOn(t.host, 'readText')
+    const sources = await sourcesOf(...['over.md', 'wide.md', 'full.md'].map(name => `${at(`ds/${name}`)}:1 | x`))
+
+    expect(sources.map(source => source.path)).toEqual(['over.md', 'wide.md', 'full.md'])
+    expect(sources.map(source => source.notes)).toStrictEqual([
+      [{ text: 'x', line: 1 }],
+      [{ text: 'x', line: 1 }],
+      [{ text: 'x', line: 1, mark: expect.any(String) }],
+    ])
+    expect(readText.mock.calls).toEqual([[at('ds/full.md')]])
+  })
+
+  it('查不到大小時來源照樣留著，不讀內容、不記代碼', async () => {
+    t.write({ 'ds/a.ts': 'one\n', 'ds/b.ts': 'two\n' })
+    vi.spyOn(t.host, 'stat').mockRejectedValue(new Error('EACCES'))
+    const readText = vi.spyOn(t.host, 'readText')
+    const sources = await sourcesOf(`${at('ds/a.ts')}:1 | a`, `${at('ds/b.ts')}:1 | b`)
+
+    expect(sources.map(source => [source.path, source.notes])).toStrictEqual([
+      ['a.ts', [{ text: 'a', line: 1 }]],
+      ['b.ts', [{ text: 'b', line: 1 }]],
+    ])
+    expect(readText).not.toHaveBeenCalled()
+  })
+
+  it('同一個檔案的好幾個引用只讀一次，每個引用都記自己那幾行；下一次回答重新讀', async () => {
+    const original = 'alpha\nbravo\ncharlie\ndelta\n'
+    t.write({ 'ds/a.ts': original, 'ds/b.ts': original })
+    t.link('ds/alias.ts', 'ds/a.ts')
+    const readText = vi.spyOn(t.host, 'readText')
+    const lines = [
+      `${at('ds/a.ts')}:1 | 一`,
+      `${at('ds/a.ts')}:2-3 | 二`,
+      `${at('ds/alias.ts')}:4 | 三`,
+      `${at('ds/b.ts')}:2 | 四`,
+    ]
+    const sources = await sourcesOf(...lines)
+
+    expect(readText.mock.calls.map(([path]) => path).sort()).toEqual([at('ds/a.ts'), at('ds/b.ts')])
+    const notes = sources.flatMap(source => source.notes)
+    expect(notes.map(note => findCitedLines(original, note))).toEqual([
+      { kind: 'found', start: 1, end: 1 },
+      { kind: 'found', start: 2, end: 3 },
+      { kind: 'found', start: 4, end: 4 },
+      { kind: 'found', start: 2, end: 2 },
+    ])
+
+    await sourcesOf(...lines)
+    expect(readText).toHaveBeenCalledTimes(4)
   })
 
   it('路徑有空白與中文', async () => {

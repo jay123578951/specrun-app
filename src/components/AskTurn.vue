@@ -100,6 +100,6 @@ const announcement = computed(() => {
       </div>
     </div>
 
-    <AskAnswer v-if="turn.status === 'done'" :answer="turn.answer" @rendered="$emit('rendered')" />
+    <AskAnswer v-if="turn.status === 'done'" :answer="turn.answer" :answered-at="turn.askedAt + turn.seconds * 1000" @rendered="$emit('rendered')" />
   </article>
 </template>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { AiToolId, AiToolLoginResult, AiToolStatuses } from '../api/ai-tools'
-import type { AskRecord, AskRequest, AskResult } from '../api/ask/types'
+import type { AskRecord, AskRequest, AskResult, AskSourceResult, Source } from '../api/ask/types'
 import type { ProjectEntry } from '../api/types'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -39,6 +39,7 @@ const gateway = vi.hoisted(() => ({
   listAskRecords: vi.fn(),
   saveAskRecord: vi.fn(),
   deleteAskRecord: vi.fn(),
+  readAskSource: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
 
@@ -453,5 +454,404 @@ describe('在清單裡登入', () => {
     expect(toolList()).toBeNull()
     expect(input().element.value).toBe('標章怎麼申請？')
     expect(runs).toHaveLength(0)
+  })
+})
+
+const SPEC_PATH = 'openspec/specs/badge/spec.md'
+const CODE_PATH = 'src/submit.ts'
+const FILES: Record<string, string> = {
+  [SPEC_PATH]: '# 標章\n\n審核規則\n\n退回\n',
+  [CODE_PATH]: 'a\nb\nc\n',
+}
+const SOURCES: Source[] = [
+  { project: { path: '/ds', name: 'ds' }, path: SPEC_PATH, name: 'badge', notes: [{ text: '審核規則', line: 3 }, { text: '退回', line: 5 }] },
+  { project: { path: '/ds', name: 'ds' }, path: CODE_PATH, name: 'submit.ts', notes: [{ text: '', line: 2 }] },
+]
+const CITING = { projects: [], conclusion: '分兩步。', body: '', sources: SOURCES }
+
+function fileAt(path: string): AskSourceResult {
+  return { ok: true, path, fullPath: `/ds/${path}`, text: FILES[path]!, modifiedAt: 0 }
+}
+
+describe('看原文', () => {
+  let observer: MutationObserver
+  const positions = new WeakMap<Element, number>()
+
+  const isHidden = (element: Element) => {
+    for (let each: Element | null = element; each; each = each.parentElement) {
+      if ((each as HTMLElement).style.display === 'none')
+        return true
+    }
+    return false
+  }
+
+  beforeEach(() => {
+    gateway.readAskSource.mockImplementation(async (_: string, path: string) => fileAt(path))
+    // jsdom 不排版。瀏覽器裡 `display: none` 的元素讀到 0、寫入無效，這裡照做，重新出現時從頭開始
+    vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function (this: Element) {
+      return isHidden(this) ? 0 : positions.get(this) ?? 0
+    })
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function (this: Element, value: number) {
+      if (!isHidden(this))
+        positions.set(this, value)
+    })
+    observer = new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        const element = target as HTMLElement
+        if (element.style.display !== 'none')
+          continue
+        for (const each of [element, ...element.querySelectorAll('*')])
+          positions.delete(each)
+      }
+    })
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style'] })
+  })
+
+  afterEach(() => {
+    observer.disconnect()
+    vi.restoreAllMocks()
+  })
+
+  async function opened(...records: AskRecord[]) {
+    const page = await start(...(records.length > 0 ? records : [askRecord('a', 'done', { answer: CITING })]))
+    await page.goAsk()
+    await page.click(page.row('a').get('[data-test="question"]'))
+    const { wrapper } = page
+    const button = (test: 'source-name' | 'source-note', text: string) => wrapper.findAll<HTMLButtonElement>(`[data-test="${test}"]`).find(each => each.text() === text)!
+    const press = async (test: 'source-name' | 'source-note', text: string) => {
+      const target = button(test, text)
+      target.element.focus()
+      await page.click(target)
+    }
+    const tabs = () => wrapper.findAll<HTMLButtonElement>('[role="tab"]')
+    const selected = () => tabs().filter(each => each.attributes('aria-selected') === 'true').map(each => each.text())
+    const tab = (name: 'answer' | 'source') => page.click(wrapper.get(`#ask-tab-${name}`))
+    const thread = () => wrapper.get<HTMLElement>('[aria-label="Question and answer"]').element
+    const source = () => wrapper.get<HTMLElement>('[aria-label="Source file"]').element
+    const reading = () => wrapper.find('#ask-panel-source').exists() && !isHidden(wrapper.get('#ask-panel-source').element)
+    const key = async (name: string, on: Element = document.activeElement!) => {
+      const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })
+      on.dispatchEvent(event)
+      await flushPromises()
+      return event
+    }
+    return { ...page, button, press, tabs, selected, tab, thread, source, reading, key }
+  }
+
+  it('打開來源：右邊是原文與兩個分頁，左邊的清單不變，回答與輸入框藏起來但沒有移除', async () => {
+    const page = await opened(askRecord('a', 'done', { answer: CITING }), askRecord('b', 'done'))
+    const list = () => page.wrapper.findAll('[data-record]').map(each => each.text())
+    const before = list()
+    expect(page.tabs()).toHaveLength(0)
+
+    await page.press('source-name', 'badge')
+
+    expect(gateway.readAskSource).toHaveBeenCalledExactlyOnceWith('/ds', SPEC_PATH)
+    expect(page.tabs().map(each => each.text())).toEqual(['Answer', 'badge'])
+    expect(page.selected()).toEqual(['badge'])
+    expect(page.source().querySelector('h1')!.textContent).toBe('標章')
+    expect(list()).toEqual(before)
+    expect(page.input().isVisible()).toBe(false)
+    expect(isHidden(page.thread())).toBe(true)
+  })
+
+  it('回答區：有分頁時是指向 Answer 分頁的 tabpanel，沒有分頁時是 region', async () => {
+    const page = await opened()
+    const panel = () => ({ role: page.thread().getAttribute('role'), labelledby: page.thread().getAttribute('aria-labelledby') })
+    const plain = { role: 'region', labelledby: null }
+    const tabbed = { role: 'tabpanel', labelledby: 'ask-tab-answer' }
+    expect(panel()).toEqual(plain)
+
+    await page.press('source-name', 'badge')
+    expect(panel()).toEqual(tabbed)
+    expect(document.getElementById('ask-tab-answer')!.textContent!.trim()).toBe('Answer')
+    await page.tab('answer')
+    expect(panel()).toEqual(tabbed)
+
+    await page.tab('source')
+    await page.key('Escape')
+    expect(panel()).toEqual(plain)
+  })
+
+  it('換一個來源：第二個分頁換掉，沒有第三個', async () => {
+    const page = await opened()
+    await page.press('source-name', 'badge')
+    await page.tab('answer')
+    await page.press('source-name', 'submit.ts')
+
+    expect(page.tabs().map(each => each.text())).toEqual(['Answer', 'submit.ts'])
+    expect(page.selected()).toEqual(['submit.ts'])
+    expect(page.wrapper.findAll('#ask-panel-source')).toHaveLength(1)
+    expect(page.source().querySelector('[data-test="code"]')!.textContent).toBe(FILES[CODE_PATH])
+    expect(page.source().querySelector('.md-body')).toBeNull()
+  })
+
+  it('很快按了兩個來源：第一個晚到的內容不蓋掉第二個', async () => {
+    const reads: ((result: AskSourceResult) => void)[] = []
+    gateway.readAskSource.mockImplementation(() => new Promise(done => reads.push(done)))
+    const page = await opened()
+    await page.press('source-name', 'badge')
+    await page.tab('answer')
+    await page.press('source-name', 'submit.ts')
+
+    reads[1]!(fileAt(CODE_PATH))
+    await flushPromises()
+    reads[0]!(fileAt(SPEC_PATH))
+    await flushPromises()
+
+    expect(page.source().querySelector('[data-test="code"]')!.textContent).toBe(FILES[CODE_PATH])
+    expect(page.source().querySelector('.md-body')).toBeNull()
+  })
+
+  it('一個來源打不開：切回 Answer 後其他來源照樣能打開', async () => {
+    gateway.readAskSource.mockResolvedValueOnce({ ok: false, reason: 'This file could not be found.' })
+    const page = await opened()
+    await page.press('source-name', 'badge')
+    expect(page.source().textContent).toContain('This file could not be found.')
+    expect(page.source().textContent).toContain(SPEC_PATH)
+
+    await page.tab('answer')
+    expect(page.thread().textContent).toContain('分兩步。')
+    await page.press('source-name', 'submit.ts')
+    expect(page.source().querySelector('[data-test="code"]')!.textContent).toBe(FILES[CODE_PATH])
+  })
+
+  it('回答切到原文再切回來：回答停在原本捲動的位置', async () => {
+    const page = await opened()
+    page.thread().scrollTop = 120
+    await page.press('source-name', 'badge')
+    await page.tab('answer')
+    expect(page.thread().scrollTop).toBe(120)
+
+    page.thread().scrollTop = 340
+    await page.tab('source')
+    await page.tab('answer')
+    expect(page.thread().scrollTop).toBe(340)
+  })
+
+  it('原文切到回答再切回來：原文停在原本捲動的位置', async () => {
+    const page = await opened()
+    await page.press('source-name', 'submit.ts')
+    page.source().scrollTop = 210
+    await page.tab('answer')
+    await page.tab('source')
+    expect(page.source().scrollTop).toBe(210)
+  })
+
+  it.each(['Escape', '關閉鈕'])('用%s收掉原文後，回答停在原本的位置', async (how) => {
+    const page = await opened()
+    page.thread().scrollTop = 120
+    await page.press('source-name', 'badge')
+    if (how === 'Escape')
+      await page.key('Escape')
+    else
+      await page.click(page.wrapper.get('[data-test="close-source"]'))
+    expect(page.thread().scrollTop).toBe(120)
+  })
+
+  it('還在讀取就切回回答：讀完後切到原文才捲到引用處', async () => {
+    let finish!: (result: AskSourceResult) => void
+    gateway.readAskSource.mockReturnValue(new Promise(done => finish = done))
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(30)
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(1000)
+    const page = await opened()
+    await page.press('source-name', 'submit.ts')
+    await page.tab('answer')
+    finish(fileAt(CODE_PATH))
+    await flushPromises()
+    expect(page.reading()).toBe(false)
+
+    await page.tab('source')
+
+    expect(page.source().scrollTop).toBeCloseTo(4 + 21 - 10)
+  })
+
+  it('看原文時追問的回答完成：畫面仍是原文，切回看得到新回答，捲動位置照舊', async () => {
+    const page = await opened()
+    await page.send('追問')
+    page.thread().scrollTop = 77
+    await page.press('source-name', 'badge')
+
+    await runs[0]!.finish({ kind: 'answered', answer: { projects: [], conclusion: '新的回答。', body: '', sources: [] } })
+
+    expect(page.reading()).toBe(true)
+    expect(page.selected()).toEqual(['badge'])
+    expect(useChangesStore().toasts).toEqual([])
+    await page.tab('answer')
+    expect(page.thread().textContent).toContain('新的回答。')
+    expect(page.thread().scrollTop).toBe(77)
+  })
+
+  it('還沒送出的文字留著', async () => {
+    const page = await opened()
+    await page.input().setValue('打到一半')
+    await page.press('source-name', 'badge')
+    await page.key('Escape')
+    expect(page.input().isVisible()).toBe(true)
+    expect(page.input().element.value).toBe('打到一半')
+  })
+
+  it('左右鍵切換分頁，焦點跟著走，只有目前的分頁在 Tab 順序裡', async () => {
+    const page = await opened()
+    await page.press('source-name', 'badge')
+    const [answer, file] = page.tabs().map(each => each.element)
+    file!.focus()
+
+    await page.key('ArrowLeft')
+    expect(page.selected()).toEqual(['Answer'])
+    expect(document.activeElement).toBe(answer)
+    expect(page.tabs().map(each => each.attributes('tabindex'))).toEqual(['0', '-1'])
+    expect(page.reading()).toBe(false)
+
+    await page.key('ArrowRight')
+    expect(page.selected()).toEqual(['badge'])
+    expect(document.activeElement).toBe(file)
+    expect(page.tabs().map(each => each.attributes('tabindex'))).toEqual(['-1', '0'])
+    expect(page.reading()).toBe(true)
+  })
+
+  it('分頁指向各自的內容，名稱太長時截斷、滑鼠移上去看得到全名', async () => {
+    const name = 'a-very-long-capability-name-'.repeat(6)
+    const answer = { ...CITING, sources: [{ ...SOURCES[0]!, name }] }
+    const page = await opened(askRecord('a', 'done', { answer }))
+    await page.press('source-name', name)
+    const file = page.wrapper.get('#ask-tab-source')
+
+    for (const tab of page.tabs())
+      expect(document.getElementById(tab.attributes('aria-controls')!)).not.toBeNull()
+    expect(file.attributes('title')).toBe(name)
+    const label = file.get('span')
+    const css = await generate([...file.classes(), ...label.classes()])
+    expect(resolve(css, label.element)['text-overflow']).toBe('ellipsis')
+    expect(resolve(css, file.element)['max-width']).toBe('260px')
+  })
+
+  it.each([['source-name', 'submit.ts'], ['source-note', '退回']] as const)('按 Esc：收掉分頁，焦點回到剛才按的 %s「%s」', async (test, text) => {
+    const page = await opened()
+    await page.press(test, text)
+    const pressed = page.button(test, text).element
+    expect(document.activeElement).toBe(page.source())
+
+    await page.key('Escape')
+
+    expect(page.tabs()).toHaveLength(0)
+    expect(page.wrapper.find('#ask-panel-source').exists()).toBe(false)
+    expect(document.activeElement).toBe(pressed)
+  })
+
+  it('滑鼠按來源（按鈕沒有先拿到焦點）再按關閉鈕：焦點一樣回到那個來源', async () => {
+    const page = await opened()
+    const pressed = page.button('source-note', '退回')
+    await page.click(pressed)
+    await page.click(page.wrapper.get('[data-test="close-source"]'))
+    expect(page.tabs()).toHaveLength(0)
+    expect(document.activeElement).toBe(pressed.element)
+  })
+
+  it('換過來源後按 Esc：焦點回到最後按的那個', async () => {
+    const page = await opened()
+    await page.press('source-name', 'badge')
+    await page.tab('answer')
+    await page.press('source-name', 'submit.ts')
+    await page.key('Escape')
+    expect(document.activeElement).toBe(page.button('source-name', 'submit.ts').element)
+  })
+
+  it('停在 Answer 分頁時按 Esc：來源的分頁留著', async () => {
+    const page = await opened()
+    await page.press('source-name', 'badge')
+    await page.tab('answer')
+    await page.key('Escape', page.thread())
+    expect(page.tabs()).toHaveLength(2)
+  })
+
+  it('settings 開著時按 Esc：只有 Settings 關閉，原文還在', async () => {
+    const page = await opened()
+    await page.press('source-name', 'badge')
+    await openAiSettings()
+    const dialog = document.querySelector('[role="dialog"]')!
+
+    await page.key('Escape', dialog.contains(document.activeElement) ? document.activeElement! : dialog)
+
+    expect(useSettingsStore().isOpen).toBe(false)
+    expect(page.tabs()).toHaveLength(2)
+    expect(page.reading()).toBe(true)
+  })
+
+  it('彈窗開著時按 Esc：原文還在', async () => {
+    const page = await opened()
+    await page.press('source-name', 'badge')
+    useChangesStore().notify('Refresh failed.', 'why')
+    await flushPromises()
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+    document.querySelector<HTMLButtonElement>('[data-toast-id] [data-test="details"]')!.click()
+    await flushPromises()
+    const inside = document.querySelector<HTMLButtonElement>('dialog [data-test="close"]')!
+    inside.focus()
+
+    const event = await page.key('Escape')
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(page.reading()).toBe(true)
+  })
+
+  it('輸入法組字中的 Esc 不收掉原文', async () => {
+    const page = await opened()
+    await page.press('source-name', 'badge')
+    page.source().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }))
+    await flushPromises()
+    expect(page.reading()).toBe(true)
+  })
+
+  it('只用鍵盤走完：來源、分頁、原文、關閉鈕與複製都停得到', async () => {
+    const page = await opened()
+    const stops = (element: Element) => {
+      expect(element.getAttribute('tabindex')).not.toBe('-1')
+      expect((element as HTMLButtonElement).disabled).not.toBe(true)
+      ;(element as HTMLElement).focus()
+      expect(document.activeElement).toBe(element)
+    }
+    for (const each of page.wrapper.findAll('[data-test="source-name"], [data-test="source-note"]')) {
+      expect(each.element.localName).toBe('button')
+      stops(each.element)
+    }
+    await page.press('source-name', 'badge')
+    expect(document.activeElement).toBe(page.source())
+    stops(page.wrapper.get('#ask-tab-source').element)
+    stops(page.wrapper.get('[aria-label="Close source"]').element)
+    stops(page.wrapper.get('[aria-label="Copy file path"]').element)
+    stops(page.source())
+  })
+
+  it.each([
+    ['換到別題', (page: Awaited<ReturnType<typeof opened>>) => page.click(page.row('b').get('[data-test="question"]'))],
+    ['按 New question', (page: Awaited<ReturnType<typeof opened>>) => page.newQuestion()],
+    ['離開 Ask 頁再回來', async (page: Awaited<ReturnType<typeof opened>>) => {
+      await page.leave()
+      await page.goAsk()
+    }],
+    ['刪除這一題', async (page: Awaited<ReturnType<typeof opened>>) => {
+      await page.click(page.row('a').get('[data-test="delete"]'))
+      await page.click(page.row('a').get('[data-test="confirm-delete"]'))
+    }],
+  ])('%s：收掉原文', async (_, away) => {
+    const page = await opened(askRecord('a', 'done', { answer: CITING }), askRecord('b', 'done'))
+    await page.press('source-name', 'badge')
+    await away(page)
+    expect(page.tabs()).toHaveLength(0)
+    expect(page.wrapper.find('#ask-panel-source').exists()).toBe(false)
+    expect(page.input().isVisible()).toBe(true)
+  })
+
+  it('引用的內容改寫了但沒打開來源：回答與來源清單沒有任何提醒', async () => {
+    const answer = { ...CITING, sources: [{ ...SOURCES[1]!, notes: [{ text: '', line: 2, mark: 'stale' }] }] }
+    const page = await opened(askRecord('a', 'done', { answer }))
+    expect(gateway.readAskSource).not.toHaveBeenCalled()
+    expect(page.thread().textContent).not.toMatch(/changed/i)
   })
 })

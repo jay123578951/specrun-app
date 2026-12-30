@@ -3,14 +3,16 @@ import type { Answer, Source, SourceNote } from '../api/ask/types'
 import { computed, useId, useTemplateRef } from 'vue'
 import { describeFile } from '../api/ask/places'
 import { splitDiagrams } from '../markdown/split-diagrams'
+import { useAskStore } from '../stores/ask'
 import { answerForPeople, copyRich } from '../utils/copy-answer'
 import { toastCopy } from '../utils/copy-toast'
 import AskDiagram from './AskDiagram.vue'
 import MarkdownView from './MarkdownView.vue'
 
-const props = defineProps<{ answer: Answer }>()
+const props = defineProps<{ answer: Answer, answeredAt: number }>()
 defineEmits<{ rendered: [] }>()
 
+const ask = useAskStore()
 const root = useTemplateRef<HTMLElement>('root')
 const sourcesId = useId()
 const parts = computed(() => splitDiagrams(props.answer.body))
@@ -33,6 +35,20 @@ function iconOf({ path }: Source): string {
 
 function noteText({ text, line, endLine }: SourceNote): string {
   return text || (endLine ? `Lines ${line}–${endLine}` : `Line ${line}`)
+}
+
+function notesOf({ notes }: Source): SourceNote[] {
+  return notes.filter(note => note.text || note.line !== undefined)
+}
+
+function isShown(source: Source, note: SourceNote): boolean {
+  return ask.source?.source === source && ask.source.note === note
+}
+
+function openSource(event: MouseEvent, source: Source, note: SourceNote | undefined): void {
+  // WebKit 用滑鼠點按鈕不會把焦點給它；關掉原文時要回到這顆
+  (event.currentTarget as HTMLElement).focus({ preventScroll: true })
+  void ask.openSource(source, note, props.answeredAt)
 }
 </script>
 
@@ -66,16 +82,29 @@ function noteText({ text, line, endLine }: SourceNote): string {
           :key="`${source.project.path}/${source.path}`"
           class="grid grid-cols-[fit-content(45%)_minmax(0,1fr)_fit-content(30%)] items-baseline gap-x-[14px] py-[5px] text-ui-count"
         >
-          <span class="min-w-0 flex items-center gap-[9px] text-text" :title="source.path">
+          <button
+            type="button"
+            class="group relative min-w-0 flex items-center gap-[9px] rounded text-left text-accent-bright kbd-focus before:absolute before:inset-x-0 before:content-[''] before:-inset-y-[5px]"
+            :title="source.path"
+            data-test="source-name"
+            @click="openSource($event, source, source.notes[0])"
+          >
             <span class="h-[14px] w-[14px] shrink-0 text-ring-muted" :class="iconOf(source)" aria-hidden="true" />
-            <span class="truncate">{{ source.name }}</span>
-          </span>
+            <span class="truncate underline-offset-[3px] group-hover:underline group-active:text-accent">{{ source.name }}</span>
+          </button>
           <span class="min-w-0 flex flex-wrap gap-[4px]">
-            <span
-              v-for="(note, index) in source.notes"
+            <button
+              v-for="(note, index) in notesOf(source)"
               :key="index"
-              class="[--sr-control:var(--sr-control-tag)] rounded bg-control px-[9px] py-[2px] text-ui-menu text-text-2 [overflow-wrap:anywhere]"
-            >{{ noteText(note) }}</span>
+              type="button"
+              class="[--sr-control:var(--sr-control-tag)] rounded px-[9px] py-[2px] text-left text-ui-menu transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] [overflow-wrap:anywhere] kbd-focus"
+              :class="isShown(source, note) ? 'bg-accent text-bright' : 'bg-control text-text-2 hover:bg-control-hover hover:text-bright active:bg-control-active'"
+              :aria-current="isShown(source, note) || undefined"
+              data-test="source-note"
+              @click="openSource($event, source, note)"
+            >
+              {{ noteText(note) }}
+            </button>
           </span>
           <span class="truncate text-ui-tag text-text-3" :title="source.project.path">{{ source.project.name }}</span>
         </li>

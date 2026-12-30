@@ -410,6 +410,27 @@
   max-width: none;
 }
 
+.md-body.ask-source {
+  max-width: none;
+  padding-bottom: 40vh;
+  font-size: 14.5px;
+  line-height: 1.75;
+}
+
+.md-body.ask-source code[data-on-cited] {
+  background-color: var(--sr-control-row);
+}
+
+.md-body.ask-source .task-list-item:has(> .task-list-item-checkbox:checked) code[data-on-cited],
+.md-body.ask-source .task-list-item:has(> p > .task-list-item-checkbox:checked) code[data-on-cited] {
+  background-color: transparent;
+}
+
+.md-body.ask-source :is(hr, blockquote)[data-on-cited],
+.md-body.ask-source tr[data-on-cited] > :is(th, td) {
+  border-color: var(--sr-link-line);
+}
+
 .md-body.ask-lead {
   font-size: 18px;
   font-weight: 500;

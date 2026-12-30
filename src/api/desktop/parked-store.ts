@@ -1,5 +1,6 @@
 import type { ParkUnavailableReason } from '../types'
 import type { DirEntry } from './shell'
+import { APP_DIR, PARKED_DIR } from '../parked-folder'
 import { join, parentDir } from './paths'
 import { makeDir, readDir, readTextFile, removePath, renamePath, statPath, writeTextFile } from './shell'
 
@@ -13,8 +14,6 @@ import { makeDir, readDir, readTextFile, removePath, renamePath, statPath, write
  * metadata 自然被忽略）、metadata 讀壞不 crash（一律降級成空表，parkedAt 顯示未知）。
  */
 
-const APP_DIR = 'specrun-app'
-const PARKED_DIR = 'parked'
 const METADATA_FILE = 'parked.json'
 const GIT_ENTRY = '.git'
 

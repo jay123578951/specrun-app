@@ -22,7 +22,7 @@ const besideDetails = computed(() => view.asideVisible && !settings.isOpen)
 const projects = useProjectsStore()
 const ask = useAskStore()
 const COMPOSER_GAP_PX = 16
-const aboveComposer = computed(() => view.currentView === 'ask' && ask.openId !== null && !settings.isOpen)
+const aboveComposer = computed(() => view.currentView === 'ask' && ask.openId !== null && ask.source?.tab !== 'source' && !settings.isOpen)
 const bottom = computed(() => aboveComposer.value ? `${ask.composerHeight + COMPOSER_GAP_PX}px` : undefined)
 const opened = shallowRef<InstanceType<typeof ErrorDetails>['$props']>()
 

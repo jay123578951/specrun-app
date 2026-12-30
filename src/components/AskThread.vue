@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { AskRecord } from '../api/ask/types'
 import { onMounted, ref, useTemplateRef, watch } from 'vue'
+import { useAskStore } from '../stores/ask'
+import { useKeptScroll } from '../utils/kept-scroll'
 import AskTurn from './AskTurn.vue'
 
 const props = defineProps<{ record: AskRecord }>()
@@ -11,7 +13,14 @@ const region = useTemplateRef<HTMLElement>('region')
 
 const userTookOver = ref(false)
 
+const ask = useAskStore()
+const isHidden = () => ask.source?.tab === 'source'
+useKeptScroll(region, isHidden)
+
 function scrollToLastQuestion(): void {
+  // `display: none` 的元素 `offsetTop` 一律是 0
+  if (isHidden())
+    return
   const last = region.value!.lastElementChild as HTMLElement
   region.value!.scrollTop = last.offsetTop - ABOVE_QUESTION_PX
 }

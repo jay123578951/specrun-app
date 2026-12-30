@@ -1,18 +1,24 @@
 import type { AskFileHost, AskFolder } from './places'
 import type { Answer, AskProject, Source, SourceNote } from './types'
 import { ZERO_WIDTH_SPACE } from '../ai-tools'
+import { markNote } from './cited-lines'
 import { describeFile, placeOf } from './places'
 import { DOLLAR_MARK } from './prompt'
 import { isSecretInProject } from './read-limits'
+import { MAX_SOURCE_BYTES } from './source-file'
 
 type Mark = 'projects' | 'answer' | 'body' | 'sources'
 
 type Sections = Record<Mark, string>
 
+type SourceHost = Pick<AskFileHost, 'realPath' | 'isFile' | 'stat' | 'readText'>
+
+type ReadContent = (path: string) => Promise<string | null>
+
 const MARK = /^@(projects|answer|body|sources)(?=[ \t:]|$)/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
-export async function parseAnswer(host: Pick<AskFileHost, 'realPath' | 'isFile'>, projects: AskFolder[], text: string): Promise<Answer> {
+export async function parseAnswer(host: SourceHost, projects: AskFolder[], text: string): Promise<Answer> {
   const plain = text.replaceAll(ZERO_WIDTH_SPACE, '').replaceAll(DOLLAR_MARK, '$')
   const sections = splitSections(plain)
   if (!sections || !(sections.answer || sections.body))
@@ -79,8 +85,14 @@ function projectsIn(section: string, projects: AskFolder[]): AskProject[] {
   return [...new Set(named)].map(({ path, name }) => ({ path, name }))
 }
 
-async function sourcesIn(host: Pick<AskFileHost, 'realPath' | 'isFile'>, section: string, projects: AskFolder[]): Promise<Source[]> {
-  const found = await Promise.all(listItems(section).map(line => readSource(host, line, projects).catch(() => null)))
+async function sourcesIn(host: SourceHost, section: string, projects: AskFolder[]): Promise<Source[]> {
+  const contents = new Map<string, Promise<string | null>>()
+  const readOnce: ReadContent = (path) => {
+    const content = contents.get(path) ?? contentToMark(host, path)
+    contents.set(path, content)
+    return content
+  }
+  const found = await Promise.all(listItems(section).map(line => readSource(host, line, projects, readOnce).catch(() => null)))
   const sources = new Map<string, Source>()
   for (const source of found) {
     if (!source)
@@ -95,7 +107,17 @@ async function sourcesIn(host: Pick<AskFileHost, 'realPath' | 'isFile'>, section
   return [...sources.values()]
 }
 
-async function readSource(host: Pick<AskFileHost, 'realPath' | 'isFile'>, line: string, projects: AskFolder[]): Promise<Source | null> {
+async function contentToMark(host: SourceHost, path: string): Promise<string | null> {
+  try {
+    const { size } = await host.stat(path)
+    return size > MAX_SOURCE_BYTES ? null : await host.readText(path)
+  }
+  catch {
+    return null
+  }
+}
+
+async function readSource(host: SourceHost, line: string, projects: AskFolder[], readContent: ReadContent): Promise<Source | null> {
   const [location = '', ...rest] = line.split('|')
   const { path, ...lines } = splitLines(location.trim())
   if (!path.startsWith('/'))
@@ -105,12 +127,13 @@ async function readSource(host: Pick<AskFileHost, 'realPath' | 'isFile'>, line: 
   const place = real === null ? null : placeOf(projects, real)
   if (!place || isSecretInProject(place.path) || (written && isSecretInProject(written.path)) || !(await host.isFile(real!)))
     return null
-  const text = rest.join('|').trim()
+  const note: SourceNote = { text: rest.join('|').trim(), ...lines }
+  const content = lines.line ? await readContent(real!) : null
   return {
     project: { path: place.project.path, name: place.project.name },
     path: place.path,
     name: describeFile(place.path).name,
-    notes: text || lines.line ? [{ text, ...lines }] : [],
+    notes: note.text || lines.line ? [content === null ? note : markNote(note, content)] : [],
   }
 }
 

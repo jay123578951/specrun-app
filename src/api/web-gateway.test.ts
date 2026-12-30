@@ -617,11 +617,19 @@ describe('webGateway 的問過的問題：請求與回應', () => {
     expect(await webGateway.deleteAskRecord(id)).toEqual({ ok: false, message: 'EACCES' })
   })
 
+  it('讀來源時，路徑裡的符號不會變成別的參數；失敗的原因原樣交出', async () => {
+    const fetchMock = respond('{"ok":false,"reason":"gone"}')
+    expect(await webGateway.readAskSource('/w/a b', '文件/a&path=b#1+2.md')).toEqual({ ok: false, reason: 'gone' })
+    const url = new URL(fetchMock.mock.calls[0]![0], 'http://localhost')
+    expect(url.pathname).toBe('/api/ask/source')
+    expect([...url.searchParams]).toEqual([['project', '/w/a b'], ['path', '文件/a&path=b#1+2.md']])
+  })
+
   it.each([
     ['回應形狀不對', () => respond('{"statusMessage":"Server Error"}', 500), 'Unexpected response: 500'],
     ['回應不是 JSON', () => respond('<html>', 502), 'JSON'],
     ['連不到伺服器', () => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed'))), 'fetch failed'],
-  ])('%s：三個方法都回失敗與原因', async (_, stub, reason) => {
+  ])('%s：每個方法都回失敗與原因', async (_, stub, reason) => {
     stub()
     const results = [
       [await webGateway.listAskRecords(), 'Could not read the saved questions: '],
@@ -632,6 +640,9 @@ describe('webGateway 的問過的問題：請求與回應', () => {
       expect(result).toEqual({ ok: false, message: expect.stringContaining(reason) })
       expect(result).toEqual({ ok: false, message: expect.stringMatching(new RegExp(`^${prefix}`)) })
     }
+    const source = await webGateway.readAskSource('/w', 'a.md')
+    expect(source).toEqual({ ok: false, reason: expect.stringMatching(/^Could not reach the Specrun server: /) })
+    expect(source).toEqual({ ok: false, reason: expect.stringContaining(reason) })
   })
 })
 
