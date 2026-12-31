@@ -8,32 +8,62 @@ OpenSpec 相容的桌面 spec 管理 App。引擎完全外包 [openspec CLI](htt
 
 ## 安裝
 
-**需要 Apple 晶片（M 系列）的 Mac。** 目前只發行這一種版本，Intel Mac 下載後點開會跳出「無法在這台 Mac 上開啟」的提示。
+**需要 Apple 晶片（M 系列）的 Mac。** 目前只發行這一種版本。在 Intel Mac 上，安裝指令會說明原因後停下，用安裝檔裝好的 App 打不開。
+
+安裝有兩種方式。建議用安裝指令，裝完不用到系統設定放行。
+
+### 用安裝指令
+
+打開「終端機」，貼上這一行後按 Enter：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jay123578951/specrun-app/main/install.sh | sh
+```
+
+想先看它會做什麼，可以打開 [install.sh](install.sh) 讀完再執行。
+
+它會做這些事：
+
+- 把最新版的 Specrun 裝進「應用程式」資料夾，然後打開它
+- 電腦上沒有 [openspec CLI](https://github.com/Fission-AI/OpenSpec) 的話，一起裝好。Specrun 要靠它才讀得到 change 清單。已經有的話不會更動它
+- openspec CLI 要用 npm 安裝。沒有 Node、版本太舊或安裝失敗時，Specrun 照樣裝好，畫面會說明原因，並列出之後要自己執行的指令
+
+已經裝過 Specrun 也可以執行，它會換成最新版，你的設定與已加入的專案不受影響。Specrun 開著時它不會關掉視窗，裝完後要自己關掉再打開才是新版。
+
+你的帳號不能寫入「應用程式」資料夾時，系統會跳出視窗要求輸入管理者密碼。
+
+### 用安裝檔
 
 1. 到 [Releases](https://github.com/jay123578951/specrun-app/releases) 頁面下載最新的 `Specrun_x.x.x_aarch64.dmg`
-2. 開啟 dmg，把 `Specrun.app` 拖進「應用程式」資料夾
-3. 另外安裝 [openspec CLI](https://github.com/Fission-AI/OpenSpec)：`npm install -g @fission-ai/openspec@latest`（也支援 pnpm、yarn、bun、nix，見該專案的安裝說明）。Specrun 本身不含這個 CLI，開啟後要靠它才讀得到 change 清單
-4. 從「應用程式」資料夾第一次點開 `Specrun.app`——這一步會被系統擋下，往下看
+2. 開啟 dmg，把 `Specrun.app` 拖進「應用程式」資料夾。0.8.0 與更早的安裝檔裡，名稱是小寫的 `specrun.app`
+3. 另外安裝 [openspec CLI](https://github.com/Fission-AI/OpenSpec)：`npm install -g --engine-strict @fission-ai/openspec@latest`（也支援 pnpm、yarn、bun、nix，見該專案的安裝說明）。Node 版本太舊時，這行指令會停下並說明原因，更新 Node 後再執行一次。Specrun 本身不含這個 CLI，開啟後要靠它才讀得到 change 清單
+4. 從「應用程式」資料夾點開 `Specrun.app`。第一次會被 macOS 擋下
+5. 照你下載的版本放行。版本號寫在 dmg 的檔名裡
 
-### 第一次開啟看到「已損毀，應將其丟到垃圾桶」
+#### 比 0.8.0 新的版本
 
-這句話會讓人以為檔案下載壞了，但它不是真的損毀——這個 App 沒有經過 Apple 的簽章與公證，macOS 擋下從網路下載的這類 App 時，用的就是這句嚇人的提示。
+下面引號裡的文字是 macOS 15 繁體中文版顯示的。
 
-開終端機執行這一行，把 macOS 替下載檔案蓋上的標記拿掉：
+1. 跳出「未打開「Specrun」」時，按「完成」。比較醒目的按鈕是「丟到垃圾桶」，不要按
+2. 打開「系統設定 → 隱私權與安全性」，往下捲，按「強制打開」
+3. 跳出「要打開「Specrun」嗎？」時，按「強制打開」。這裡比較醒目的按鈕也是「丟到垃圾桶」，不要按
+4. 放行過程中系統會要求輸入密碼，照著輸入
+
+App 打開就完成了。之後再點開不會被擋。
+
+#### 0.8.0 與更早的版本
+
+macOS 會顯示「已損毀，應將其丟到垃圾桶」。檔案沒有壞，不要丟掉。原因是這幾版的 App 只有一部分有簽名，macOS 檢查時對不起來。這種情況下「隱私權與安全性」裡不會出現「強制打開」。
+
+0.8.0 與更早的版本要開終端機執行這一行，把 macOS 替下載檔案加上的標記拿掉：
 
 ```sh
 xattr -d com.apple.quarantine /Applications/Specrun.app
 ```
 
-**執行成功時，畫面上不會出現任何訊息。** 游標直接跳回下一行就是做完了，不要以為沒生效。接著回到「應用程式」資料夾再點一次 `Specrun.app`，這次就會正常開啟。
+**執行成功時，畫面上不會出現任何訊息。** 游標直接跳回下一行就是做完了。接著回到「應用程式」資料夾再點一次 `Specrun.app`，這次就會正常開啟。
 
-如果看到 `No such xattr`，代表你指到的那份 App 身上沒有這個標記——多半是拖曳進「應用程式」時卡在「已有同名項目」的提示、實際沒有換成新下載的那份。把舊的丟到垃圾桶，重新拖一次再試。
-
-### 為什麼「隱私權與安全性」裡找不到「強制打開」
-
-那個按鈕只出現在另一種情況：App 有開發者簽章、只是沒送 Apple 公證，系統認得出是誰做的，才讓你自己承擔風險放行。Specrun 連開發者簽章都沒有，macOS 把它歸類成「檔案本身壞掉」，這一類不提供覆寫的選項，所以那個面板裡不會有 Specrun 的紀錄，捲到底也找不到。
-
-同理，macOS 15 之後 Finder 裡右鍵點 App 再選「打開」這條路也已經失效，不必嘗試。目前唯一的方式就是上面那行指令。
+用 0.8.0 與更早的版本執行 `xattr` 時，如果看到 `No such xattr`，代表那份 App 身上沒有這個標記。多半是拖進「應用程式」時跳出「已有同名項目」的提示，實際沒有換成新下載的那份。把舊的丟到垃圾桶，重新拖一次再試。
 
 ## 更新
 
@@ -44,7 +74,7 @@ xattr -d com.apple.quarantine /Applications/Specrun.app
 
 想先看這版改了什麼，打開 Settings，在 `Updates` 分頁最上面的 Specrun 那一行按 `What's new`。
 
-更新後不用再執行 `xattr`，那一行只有手動下載 dmg 安裝時才需要。你的設定與已加入的專案不受影響。
+在 App 裡更新不會被 macOS 擋下，不用再放行一次。你的設定與已加入的專案不受影響。
 
 舊版的 App 名稱是小寫的 `specrun`。用上面的方式更新，「應用程式」資料夾裡的檔名會維持小寫的 `specrun.app`，因為更新是把新版換進原本的位置。App 本身是新版，畫面與選單列顯示的是 `Specrun`。
 
@@ -56,10 +86,12 @@ xattr -d com.apple.quarantine /Applications/Specrun.app
 
 0.7.1 與更早的版本沒有更新功能，要照這裡手動換成新版。
 
+最快的做法是執行「[用安裝指令](#用安裝指令)」那一行，它會換成最新版，不用再到系統設定放行。想用安裝檔的話，照下面的步驟：
+
 1. 關掉 Specrun
 2. 到 [Releases](https://github.com/jay123578951/specrun-app/releases) 頁面下載新版的 dmg
 3. 開啟 dmg，把 `Specrun.app` 拖進「應用程式」資料夾。系統詢問時選「取代」。選「保留兩者」的話，舊版不會被換掉，還會多出一份 `Specrun 2.app`
-4. 再執行一次 `xattr -d com.apple.quarantine /Applications/Specrun.app`。新下載的這份一樣會被系統擋下
+4. 從「應用程式」資料夾點開 `Specrun.app`。新下載的這份一樣會被 macOS 擋下，照「[用安裝檔](#用安裝檔)」第 5 步放行
 5. 退出 dmg，把下載資料夾裡的 dmg 丟到垃圾桶。macOS 不會自動刪安裝檔，不丟的話每更新一次就多留一份
 
 你的設定與已加入的專案不受影響，新版會接著用。
@@ -126,10 +158,15 @@ security add-generic-password -a "$USER" -s specrun-updater -w
 
 先確認舊網址仍會轉到新網址。App 查新版的網址寫死在每一份已安裝的 App 裡，舊網址失效的話，已安裝的人就收不到更新。
 
-改名或搬家時要一起改兩處網址：
+安裝指令的網址也要確認。別人可能早就把那一行抄走了。
+
+改名或搬家時要一起改這幾處網址：
 
 - `src-tauri/tauri.conf.json` 的查詢網址
 - `src/components/SettingsAppUpdate.vue` 的發佈頁網址，`What's new` 與 `Download manually` 開的就是它
+- `install.sh` 的下載網址
+- 這份 README 裡安裝指令的網址
+- [specrun](https://github.com/jay123578951/specrun) 那個 repo 的 README 裡安裝指令的網址
 
 ## 檢查
 

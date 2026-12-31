@@ -2,7 +2,7 @@ import type { GitHubRelease, ReleaseAsset, ReleaseFacts } from './release.ts'
 import { Buffer } from 'node:buffer'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -236,6 +236,27 @@ if (step === 'app' && state.fail !== 'no-output') {
 }
 `
 
+const FAKE_HDIUTIL = `${FAKE_COMMON}
+if (args[0] === 'attach') {
+  if (state.fail === 'attach') fail('hdiutil: attach failed')
+  const app = path.join(args[args.indexOf('-mountpoint') + 1], 'Specrun.app')
+  fs.mkdirSync(app, { recursive: true })
+  fs.writeFileSync(path.join(app, 'source'), 'dmg')
+}
+`
+
+const FAKE_TAR = `${FAKE_COMMON}
+if (state.fail === 'extract') fail('tar: Error opening archive')
+const app = path.join(args[args.indexOf('-C') + 1], 'Specrun.app')
+fs.mkdirSync(app, { recursive: true })
+fs.writeFileSync(path.join(app, 'source'), 'archive')
+`
+
+const FAKE_CODESIGN = `${FAKE_COMMON}
+const source = fs.readFileSync(path.join(args.at(-1), 'source'), 'utf8')
+if (state.unsealed?.includes(source)) fail('code has no resources but signature indicates they must be present')
+`
+
 const FAKE_GH = `${FAKE_COMMON}
 const asset = (file) => {
   const content = fs.readFileSync(file)
@@ -286,6 +307,7 @@ interface FakeState {
   signature: string
   fail?: string
   noPassword?: boolean
+  unsealed?: ('dmg' | 'archive')[]
 }
 
 describe('整條流程', { timeout: 30_000 }, () => {
@@ -338,6 +360,9 @@ describe('整條流程', { timeout: 30_000 }, () => {
     writeFileSync(join(root, 'fake-fetch.mjs'), FAKE_FETCH)
     writeExecutable(join(root, 'bin/security'), FAKE_SECURITY)
     writeExecutable(join(root, 'bin/gh'), FAKE_GH)
+    writeExecutable(join(root, 'bin/hdiutil'), FAKE_HDIUTIL)
+    writeExecutable(join(root, 'bin/tar'), FAKE_TAR)
+    writeExecutable(join(root, 'bin/codesign'), FAKE_CODESIGN)
     writeExecutable(join(project, 'node_modules/.bin/tauri'), FAKE_TAURI)
     writeFileSync(statePath(), JSON.stringify({ calls: [], releases: [], nextId: 100, archive: '更新檔', signature: signArchive('更新檔') } satisfies FakeState))
 
@@ -460,6 +485,67 @@ describe('整條流程', { timeout: 30_000 }, () => {
     expect(code).toBe(1)
     expect(output).toContain('公開金鑰對不上')
     expect(ghWrites).toEqual([])
+  })
+
+  it('dmg 與更新檔裡的 App 都完整時檢查兩份，並卸載 dmg', () => {
+    const { code, state } = runRelease('--package-only', notesPath)
+    expect(code).toBe(0)
+    expect(state.calls.filter(c => c.command === 'codesign').map(c => c.args.slice(0, 3))).toEqual(Array.from({ length: 2 }, () => ['--verify', '--deep', '--strict']))
+    expect(state.calls.filter(c => c.command === 'hdiutil').map(c => c.args[0])).toEqual(['attach', 'detach'])
+  })
+
+  it('檢查的是要上傳的 dmg 與更新檔解出來的 App，完成後卸載同一個掛載點並清掉暫存資料夾', () => {
+    const { code, state } = runRelease('--package-only', notesPath)
+    expect(code).toBe(0)
+    const argsOf = (command: string) => state.calls.filter(c => c.command === command).map(c => c.args)
+    const [attach, detach] = argsOf('hdiutil')
+    const [extract] = argsOf('tar')
+    const mounted = attach[attach.indexOf('-mountpoint') + 1]
+    const extracted = extract[extract.indexOf('-C') + 1]
+    expect(attach).toContain(realpathSync(bundlePath('dmg/Specrun_0.8.0_aarch64.dmg')))
+    expect(extract).toContain(realpathSync(bundlePath('macos/Specrun.app.tar.gz')))
+    expect(argsOf('codesign').map(args => args.at(-1))).toEqual([join(mounted, 'Specrun.app'), join(extracted, 'Specrun.app')])
+    expect(detach[1]).toBe(mounted)
+    expect(existsSync(mounted)).toBe(false)
+    expect(existsSync(extracted)).toBe(false)
+  })
+
+  it('兩份 App 簽名都不完整時兩個檔案都列出來', () => {
+    setState({ unsealed: ['dmg', 'archive'] })
+    const { code, output, ghWrites } = runRelease(notesPath)
+    expect(code).toBe(1)
+    expect(output).toContain('- Specrun_0.8.0_aarch64.dmg：')
+    expect(output).toContain('- Specrun.app.tar.gz：')
+    expect(ghWrites).toEqual([])
+  })
+
+  it.each([
+    ['dmg 掛載不起來', 'attach', 'hdiutil attach'],
+    ['更新檔解不開', 'extract', 'tar -xzf'],
+  ])('%s，檢查做不成時中止，沒有上傳', (_, fail, message) => {
+    setState({ fail })
+    const { code, output, ghWrites } = runRelease(notesPath)
+    expect(code).toBe(1)
+    expect(output).toContain(message)
+    expect(ghWrites).toEqual([])
+    expect(existsSync(bundlePath('latest.json'))).toBe(false)
+  })
+
+  it.each([
+    ['dmg', 'Specrun_0.8.0_aarch64.dmg', 'Specrun.app.tar.gz'],
+    ['archive', 'Specrun.app.tar.gz', 'Specrun_0.8.0_aarch64.dmg'],
+  ] as const)('只有 %s 裡的 App 簽名不完整時指出是哪個檔案，沒有上傳', (source, named, other) => {
+    setState({ unsealed: [source] })
+    for (const args of [[notesPath], ['--package-only', notesPath]]) {
+      const { code, output, ghWrites } = runRelease(...args)
+      expect(code).toBe(1)
+      expect(output).toContain('簽名不完整')
+      expect(output).toContain(`- ${named}：`)
+      expect(output).not.toContain(other)
+      expect(ghWrites).toEqual([])
+    }
+    const hdiutil = readState().calls.filter(c => c.command === 'hdiutil').map(c => c.args[0])
+    expect(hdiutil).toEqual(['attach', 'detach', 'attach', 'detach'])
   })
 
   it('tauri.conf.json 以外的打包設定只在簽名那一步帶入，編譯那一步不打包', () => {

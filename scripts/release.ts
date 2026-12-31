@@ -2,8 +2,8 @@ import type { SpawnSyncOptions } from 'node:child_process'
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
 import { createHash, createPublicKey, verify } from 'node:crypto'
-import { accessSync, constants, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -297,6 +297,31 @@ function buildAndSign(keyPath: string, password: string): void {
     throw new Error('打包或簽名失敗，原因見上方訊息')
 }
 
+function findUnsealedApps(dmg: string, archive: string): string[] {
+  const workDir = mkdtempSync(join(tmpdir(), 'specrun-release-'))
+  const mounted = join(workDir, 'dmg')
+  const extracted = join(workDir, 'archive')
+  const check = (file: string, dir: string) => {
+    const result = run('codesign', ['--verify', '--deep', '--strict', join(dir, 'Specrun.app')])
+    return result.ok ? [] : [`${basename(file)}：${result.stderr.trim()}`]
+  }
+  try {
+    mkdirSync(mounted)
+    mkdirSync(extracted)
+    runOrThrow('tar', ['-xzf', archive, '-C', extracted])
+    runOrThrow('hdiutil', ['attach', dmg, '-nobrowse', '-readonly', '-mountpoint', mounted])
+    try {
+      return [...check(dmg, mounted), ...check(archive, extracted)]
+    }
+    finally {
+      runOrThrow('hdiutil', ['detach', mounted, '-force'])
+    }
+  }
+  finally {
+    rmSync(workDir, { recursive: true, force: true })
+  }
+}
+
 function describeFile(path: string): LocalFile {
   const content = readFileSync(path)
   return { name: basename(path), size: content.length, sha256: createHash('sha256').update(content).digest('hex') }
@@ -373,6 +398,9 @@ async function main(): Promise<void> {
   const signatureText = readFileSync(signature, 'utf8')
   if (!isSignedBy(updater.pubkey, signatureText, readFileSync(archive)))
     throw new Error('更新檔的簽名和 tauri.conf.json 的公開金鑰對不上，已安裝的 App 會拒絕這次更新')
+  const unsealed = findUnsealedApps(dmg, archive)
+  if (unsealed.length)
+    throw new Error(`這些檔案裡的 App 簽名不完整，沒有上傳：\n${unsealed.map(line => `  - ${line}`).join('\n')}`)
   writeFileSync(latestJson, `${JSON.stringify(buildLatestJson({ version, notes, signature: signatureText, repo, archiveName: basename(archive) }), null, 2)}\n`)
 
   if (packageOnly) {
