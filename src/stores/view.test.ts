@@ -441,6 +441,48 @@ describe('view store：右欄的收起', () => {
     expect(restarted().detailsCollapsed).toBe(false)
   })
 
+  it('git 卡片在中間：No active changes，收起過 Details 也一樣；此時沒有右欄', () => {
+    const view = useViewStore()
+    useProjectsStore().currentPath = '/p'
+    expect(view.gitCentered).toBe(false)
+    useChangesStore().firstLoadPending = false
+    view.toggleDetails()
+    expect([view.gitCentered, view.asideVisible]).toEqual([true, false])
+    view.show('specs')
+    expect(view.gitCentered).toBe(false)
+  })
+
+  it.each(['read-failed', 'not-a-repo', 'not-installed'] as const)('git 是 %s 時卡片是否在中間', (kind) => {
+    useProjectsStore().currentPath = '/p'
+    useChangesStore().firstLoadPending = false
+    useGitStore().entries['/p'] = { state: kind === 'read-failed' ? { kind, output: 'x' } : { kind }, running: null, failure: null }
+    expect(useViewStore().gitCentered).toBe(kind === 'read-failed')
+  })
+
+  it('openspec 無法執行：卡片不在中間', () => {
+    useProjectsStore().currentPath = '/p'
+    useChangesStore().firstLoadPending = false
+    useChangesStore().blockingError = { kind: 'cli-unavailable', message: 'x' }
+    expect(useViewStore().gitCentered).toBe(false)
+  })
+
+  it('打開著一筆 change：卡片不在中間，右欄收起與否都一樣', async () => {
+    const view = useViewStore()
+    useProjectsStore().currentPath = '/p'
+    useChangesStore().firstLoadPending = false
+    await useDetailStore().show('x')
+    expect([view.gitCentered, view.asideVisible]).toEqual([false, true])
+    view.toggleDetails()
+    expect([view.gitCentered, view.asideVisible]).toEqual([false, false])
+  })
+
+  it.each(['not-openspec-project', 'call-failed'] as const)('清單讀取失敗（%s）：沒有卡片也沒有右欄', (kind) => {
+    useProjectsStore().currentPath = '/p'
+    useChangesStore().firstLoadPending = false
+    useChangesStore().blockingError = { kind, message: 'x' }
+    expect([useViewStore().gitCentered, useViewStore().asideVisible]).toEqual([false, false])
+  })
+
   it('右欄看得到：在 Changes 頁、打開著一筆、沒有收起', async () => {
     const view = useViewStore()
     expect(view.asideVisible).toBe(false)

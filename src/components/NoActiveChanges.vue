@@ -7,7 +7,6 @@ import { useNow } from '../utils/now'
 import { splitName } from '../utils/split-name'
 import { describeTime, formatAbsoluteTime } from '../utils/time'
 import ParkButton from './ParkButton.vue'
-import StateNotice from './StateNotice.vue'
 import StatusIcon from './StatusIcon.vue'
 
 const changes = useChangesStore()
@@ -35,13 +34,6 @@ function timeOf({ parkedAt }: ParkedSummary) {
 
 <template>
   <div>
-    <StateNotice
-      class="mt-[-30px] !py-0"
-      icon="i-lucide-inbox"
-      title="No active changes"
-      body="Create one with the openspec CLI and it shows up here."
-    />
-
     <section v-if="rows.length" class="mx-auto mt-[35px] w-[min(620px,70vw,100%-32px)]" aria-labelledby="parked-heading">
       <h2 id="parked-heading" class="px-[12px] pb-[6px] text-ui-sm text-text-3">
         Parked

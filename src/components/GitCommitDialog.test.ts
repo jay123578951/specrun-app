@@ -528,6 +528,17 @@ describe('還不能用 AI 的時候', () => {
     expect(message().element.value).toBe('feat: one')
   })
 
+  it('焦點在 Log in 上、打過字後登入完成：清單留著，焦點留在清單裡', async () => {
+    await open()
+    await message().setValue('mine')
+    toolRow('claude').get<HTMLElement>('button').element.focus()
+    const finish = await loginDone('claude')
+    await finish()
+    expect(find('write-again').exists()).toBe(true)
+    expect(toolRow('claude').find('button').exists()).toBe(false)
+    expect(document.activeElement).toBe(tools().element)
+  })
+
   it('打過字後關閉：按鈕為 Review', async () => {
     const wrapper = await open()
     await message().setValue('mine')

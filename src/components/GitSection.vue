@@ -78,6 +78,13 @@ const buttons = computed(() => actions.value.map((action) => {
   }
 }))
 
+const buttonPadding = computed(() => {
+  const tight = running.value && buttons.value.length === 3
+  if (viewStore.gitCentered)
+    return tight ? '!px-[8px]' : '!pl-[10px] !pr-[12px]'
+  return ['!pl-[10px] !pr-[12px]', tight ? 'max-[1180px]:!px-[8px]' : 'max-[1180px]:!px-[11px]']
+})
+
 // WebKit 按按鈕不會把焦點移過去；彈窗關閉要回到打開它的按鈕，所以先記下來
 let opener: HTMLElement | null = null
 
@@ -297,7 +304,7 @@ onUnmounted(() => {
         Show details
       </button>
 
-      <div v-if="shownFailure" class="mt-[12px] flex items-start gap-[9px] leading-[1.45] max-[1180px]:gap-[8px]" data-test="failure">
+      <div v-if="shownFailure" class="mt-[12px] flex items-start gap-[9px] leading-[1.45]" :class="viewStore.gitCentered ? '' : 'max-[1180px]:gap-[8px]'" data-test="failure">
         <span class="i-lucide-triangle-alert mt-[3px] h-[14px] w-[14px] shrink-0 text-error" aria-hidden="true" />
         <div class="min-w-0 flex-1">
           <div role="alert">
@@ -339,34 +346,32 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <div v-if="buttons.length > 0 || blocked" class="mt-[12px] flex items-center gap-[6px] max-[1180px]:gap-[4px]" data-test="actions">
+      <div v-if="buttons.length > 0 || blocked" class="mt-[12px] flex items-center gap-[6px]" :class="viewStore.gitCentered ? '' : 'max-[1180px]:gap-[4px]'" data-test="actions">
         <!-- 動作進行中用 aria-disabled：原生 disabled 會讓焦點掉到 body -->
         <button
           v-for="button in buttons"
           :key="button.action"
           type="button"
-          class="btn shrink-0 !h-[30px] !pl-[10px] !pr-[12px]"
-          :class="[
-            running ? '!cursor-not-allowed opacity-55 active:!scale-100' : '',
-            running && buttons.length === 3 ? 'max-[1180px]:!px-[8px]' : 'max-[1180px]:!px-[11px]',
-          ]"
+          class="btn shrink-0 !h-[30px]"
+          :class="[running ? '!cursor-not-allowed opacity-55 active:!scale-100' : '', buttonPadding]"
           :aria-disabled="running ? true : undefined"
           :aria-busy="button.busy ? true : undefined"
           :data-test="button.action"
           @click="press($event, button.action)"
         >
-          <span class="h-[14px] w-[14px] shrink-0" :class="[button.icon, button.busy ? '' : 'max-[1180px]:!hidden']" aria-hidden="true" />
+          <span class="h-[14px] w-[14px] shrink-0" :class="[button.icon, button.busy || viewStore.gitCentered ? '' : 'max-[1180px]:!hidden']" aria-hidden="true" />
           {{ button.label }}
         </button>
         <button
           v-if="blockedText"
           type="button"
-          class="btn btn-primary shrink-0 !h-[30px] !pl-[10px] !pr-[12px] max-[1180px]:!px-[11px]"
+          class="btn btn-primary shrink-0 !h-[30px] !pl-[10px] !pr-[12px]"
+          :class="viewStore.gitCentered ? '' : 'max-[1180px]:!px-[11px]'"
           title="Copy a request for help with this"
           data-test="blocked-copy"
           @click="focused($event); copy(blockedText)"
         >
-          <span class="h-[14px] w-[14px] shrink-0 max-[1180px]:!hidden" :class="copiedText === blockedText ? 'i-lucide-check' : 'i-lucide-copy'" aria-hidden="true" />
+          <span class="h-[14px] w-[14px] shrink-0" :class="[copiedText === blockedText ? 'i-lucide-check' : 'i-lucide-copy', viewStore.gitCentered ? '' : 'max-[1180px]:!hidden']" aria-hidden="true" />
           {{ copiedText === blockedText ? 'Copied' : 'Copy' }}
         </button>
       </div>

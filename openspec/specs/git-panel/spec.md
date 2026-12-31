@@ -1,12 +1,12 @@
 # git-panel Specification
 
 ## Purpose
-右欄的 Git 區說的是專案目前分支的狀況與做得了的動作：合併到使用者選的分支、推送。它不是某一筆 change 的狀態。規範它顯示什麼、什麼時候能合併與推送、會動到什麼，以及失敗時怎麼呈現。
+Git 區說的是專案目前分支的狀況與做得了的動作：合併到使用者選的分支、推送。它不是某一筆 change 的狀態。規範它顯示什麼、什麼時候能合併與推送、會動到什麼，以及失敗時怎麼呈現。
 
 ## Requirements
 
 ### Requirement: Git 區的位置與內容
-Changes 頁的右欄 SHALL 分成兩張分開的卡片：上面是這筆 change 的 `Status`、`Updated` 與 `Progress`，下面是 Git 區。Git 區的標題 SHALL 為資料夾圖示與專案名稱，MUST NOT 寫 change 的名稱，標題右側 SHALL 為 `History`（見 `branch-history`）。內容依序為目前分支的名稱與複製鈕、狀態、按鈕。看哪一筆 change 都 SHALL 顯示同一份內容，因為它說的是整個專案的目前分支。沒有上面那張卡片時，Git 區 SHALL 在右欄最上面。分支名稱 SHALL 完整顯示，放不下時換行。右欄高度不夠時 Git 區 MUST NOT 被捲走，由 `Progress` 縮小；矮到連 Git 區與 `Progress` 的標題都放不下時，SHALL 改為整個右欄一起捲動，每一顆按鈕都仍然按得到。
+打開一筆 change 時，Changes 頁的右欄 SHALL 分成兩張分開的卡片：上面是這筆 change 的 `Status`、`Updated` 與 `Progress`，下面是 Git 區。Git 區的標題 SHALL 為資料夾圖示與專案名稱，MUST NOT 寫 change 的名稱，標題右側 SHALL 為 `History`（見 `branch-history`）。內容依序為目前分支的名稱與複製鈕、狀態、按鈕。看哪一筆 change 都 SHALL 顯示同一份內容，因為它說的是整個專案的目前分支。打開著 change 而沒有上面那張卡片時，Git 區 SHALL 在右欄最上面。沒有進行中的 change 時，Git 區 SHALL 在主區中間（見 `changes-page`），內容相同，寬度 MUST NOT 隨視窗變窄。分支名稱 SHALL 完整顯示，放不下時換行。右欄高度不夠時 Git 區 MUST NOT 被捲走，由 `Progress` 縮小；矮到連 Git 區與 `Progress` 的標題都放不下時，SHALL 改為整個右欄一起捲動，每一顆按鈕都仍然按得到。
 
 #### Scenario: 開發分支
 - **WHEN** 目前在沒推過的 `feat/add-report`，有 2 個 commit 還不在任何遠端，沒有未 commit 的檔案，本地另有 `dev`
@@ -40,6 +40,10 @@ Changes 頁的右欄 SHALL 分成兩張分開的卡片：上面是這筆 change 
 - **WHEN** 視窗矮到右欄放不下 Git 區與 `Progress`
 - **THEN** 整個右欄可以捲動，Git 區的按鈕都按得到，`Progress` 至少看得到約兩筆
 
+#### Scenario: 沒有進行中的 change
+- **WHEN** 畫面為 `No active changes`，目前在 `dev`，有 21 個檔案還沒 commit
+- **THEN** 主區中間的卡片寫 `dev` 與 `21 uncommitted`，按鈕與打開 change 時相同
+
 ### Requirement: Git 區只提供 commit、合併與推送
 Git 區 SHALL 只提供 commit、合併與推送三種會改動 git 的動作，且只在使用者於彈窗裡確認後執行。Git 區 MUST NOT 自行 fetch、pull、rebase、暫存或丟棄修改，MUST NOT 強制推送，MUST NOT 刪除遠端的分支。除了推送，Git 區 MUST NOT 主動連到遠端；commit 時專案自己的檢查程式做的事不在此限；partial clone 缺少合併需要的檔案內容、或專案使用 Git LFS 時，使用者按下 Merge 之後 MAY 由 git 自己補抓。讀取狀態 MUST NOT 改動 repo。
 
@@ -62,7 +66,7 @@ Git 區 SHALL 把目前做得了的動作排成一排，依序為 `Commit`、`Me
 - 有另一條本地分支時 SHALL 有 `Merge`。
 - 專案有遠端，而且目前分支有 commit 還沒推時，SHALL 有 `Push`；沒推過的分支看的是有沒有不在任何遠端分支裡的 commit。遠端同時有新的 commit 時也一樣。只有別條分支有 commit 還沒推時 MUST NOT 有 `Push`。
 
-按鈕的文字 MUST NOT 帶分支名稱。App MUST NOT 依分支名稱或過去的合併紀錄決定出現哪些按鈕。視窗寬 1180px 以下時按鈕 SHALL 只有文字，並維持在同一行。
+按鈕的文字 MUST NOT 帶分支名稱。App MUST NOT 依分支名稱或過去的合併紀錄決定出現哪些按鈕。Git 區在右欄而視窗寬 1180px 以下時，按鈕 SHALL 只有文字。Git 區在主區中間時，按鈕 SHALL 一直有圖示。兩種位置的按鈕都 SHALL 維持在同一行。
 
 #### Scenario: 沒推過的分支
 - **WHEN** 目前在沒推過的 `feat/x`，有 1 個新的 commit，本地另有 `dev`，專案有遠端
@@ -97,12 +101,16 @@ Git 區 SHALL 把目前做得了的動作排成一排，依序為 `Commit`、`Me
 - **THEN** 沒有按鈕，狀態下面不留空白的一排
 
 #### Scenario: 視窗窄
-- **WHEN** 視窗寬 900px，有 `Commit`、`Merge` 與 `Push`
+- **WHEN** 打開著一筆 change，視窗寬 900px，有 `Commit`、`Merge` 與 `Push`
 - **THEN** 三顆只有文字，排在同一行；`Commit` 變成 `Writing…` 時也一樣
 
 #### Scenario: 主線上有檔案沒 commit
 - **WHEN** 目前在推過的 `main`，只有這一條本地分支，有 2 個檔案還沒 commit，沒有 commit 還沒推
 - **THEN** 只有 `Commit`
+
+#### Scenario: 視窗窄而卡片在中間
+- **WHEN** 畫面為 `No active changes`，視窗寬 900px，有 `Commit`、`Merge` 與 `Push`
+- **THEN** 三顆都有圖示與文字，排在同一行；`Commit` 變成 `Writing…` 或 `Committing…` 時也一樣
 
 ### Requirement: 狀態一種一行
 Git 區的狀態 SHALL 只寫現況，MUST NOT 寫跟合併有關的比較。有的才寫，一種一行，依序為：

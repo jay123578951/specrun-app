@@ -12,7 +12,7 @@ import { useSettingsStore } from '../stores/settings'
 import { useViewStore } from '../stores/view'
 import { classesIn, generate, resolve } from '../styles/uno-styles'
 import ChangesPage from './ChangesPage.vue'
-import { branch, onDev, ready, upstream } from './git-fixture'
+import { branch, onDev, ready, uncommitted, upstream } from './git-fixture'
 import ProjectSwitcher from './ProjectSwitcher.vue'
 
 const gateway = vi.hoisted(() => ({
@@ -28,6 +28,11 @@ const gateway = vi.hoisted(() => ({
   getDiagnostics: vi.fn(),
   getGitState: vi.fn(),
   pushBranch: vi.fn(),
+  getSelectedAiTool: vi.fn(),
+  checkAiTools: vi.fn(),
+  getUncommittedChanges: vi.fn(),
+  draftCommitMessage: vi.fn(),
+  getGitHistory: vi.fn(),
   listSpecs: vi.fn(),
   listArchived: vi.fn(),
   listRoadmap: vi.fn(),
@@ -542,16 +547,17 @@ describe('沒有 change 可以顯示時', () => {
 })
 
 describe('no active changes', () => {
-  it('什麼都沒有：內容區只有說明，沒有 Parked 標題，不提拖曳；右欄只有 Git 區', async () => {
+  it('什麼都沒有：內容區只有說明，沒有 Parked 標題，不提拖曳；下面只有 Git 區', async () => {
     const wrapper = await page([])
     const content = wrapper.get('aside').element.previousElementSibling!
     expect(content.textContent!.trim()).toBe('No active changesCreate one with the openspec CLI and it shows up here.')
-    expect(content.querySelector('header, section')).toBeNull()
+    expect(content.querySelector('header, section, [class*="i-lucide-"]')).toBeNull()
+    expect(wrapper.find('[aria-labelledby="parked-heading"]').exists()).toBe(false)
     expect(wrapper.find('header').exists()).toBe(false)
     expect(wrapper.get('aside').findAll('h2').map(heading => heading.text())).toEqual(['proj'])
   })
 
-  it('右欄原本收起：沒有 change 時照樣顯示 Git 區，打開一筆時恢復收起', async () => {
+  it('右欄原本收起：沒有 change 時中間照樣有 Git 卡片，打開一筆時恢復收起', async () => {
     useViewStore().toggleDetails()
     const wrapper = await page([], [parked('p')])
     expect(wrapper.find('aside').exists()).toBe(true)
@@ -564,7 +570,7 @@ describe('no active changes', () => {
     const dir = '2026-12-26-add-report'
     const before = onDev(2, 0, { openArchives: [{ dir, stage: 'unpushed' }], archiveDirs: [dir] })
     gateway.getGitState.mockResolvedValue(before)
-    useGitStore().entries['/p'] = { state: before, running: null, failure: null }
+    await useGitStore().refresh('/p')
     gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [{ dir, name: 'add-report', archivedAt: '2026-12-26', completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: 9 }] })
     gateway.getArchivedDetail.mockResolvedValue({ ok: true, detail: { name: dir, artifacts: answer().detail.artifacts } })
     gateway.pushBranch.mockImplementation(async () => {
@@ -582,9 +588,11 @@ describe('no active changes', () => {
     await push.trigger('click')
     await settle()
     document.querySelector<HTMLButtonElement>('dialog [data-test="confirm"]')!.click()
+    expect(document.activeElement).toBe(push.element)
     await settle()
 
     expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
+    expect(push.element.isConnected).toBe(false)
     expect(wrapper.get('aside [data-test="git-card"]').element).toBe(card)
     return { wrapper, card }
   }
@@ -647,10 +655,146 @@ describe('no active changes', () => {
     expect(menu.findAll('h2').map(title => title.text())).toEqual(['Active'])
   })
 
-  it.each(['not-a-repo', 'not-installed'] as const)('git 是 %s：沒有右欄', async (kind) => {
+  it.each(['not-a-repo', 'not-installed'] as const)('git 是 %s：沒有卡片，有收件匣圖示', async (kind) => {
     useGitStore().entries['/p'] = { state: { kind }, running: null, failure: null }
     const wrapper = await page([])
     expect(wrapper.find('aside').exists()).toBe(false)
+    expect(wrapper.find('.i-lucide-inbox').exists()).toBe(true)
+  })
+
+  it('由上到下為標題與說明、Git 區的卡片、Parked', async () => {
+    const wrapper = await page([], [parked('p')])
+    const card = wrapper.get('aside').element
+    expect(card.previousElementSibling!.textContent).toContain('No active changes')
+    expect(card.nextElementSibling!.querySelector('h2')!.textContent!.trim()).toBe('Parked')
+    expect(wrapper.find('.i-lucide-inbox').exists()).toBe(false)
+  })
+
+  const wideOnly = (css: string) => css.replace(/@media \(max-width: \d+px\)\{[\s\S]*?\n\}/g, '')
+
+  it('卡片在中間：標題上方高度固定、整組一起捲動，卡片不隨視窗變窄；打開一筆後同一張卡片回到右欄的尺寸', async () => {
+    const wrapper = await page([], [parked('p')])
+    const card = wrapper.get('aside').element
+    const container = card.parentElement!
+    const title = card.previousElementSibling!
+    const rest = card.nextElementSibling!
+    const list = rest.querySelector('section')!
+    let css = await generate(classesIn(wrapper.element))
+
+    expect(resolve(css, container)).toMatchObject({ 'flex-direction': 'column', 'overflow-y': 'auto', 'padding-top': 'max(44px,26vh)', 'padding-bottom': '44px' })
+    expect(resolve(css, container)['justify-content']).toBeUndefined()
+    for (const each of [title, card, rest]) {
+      const style = resolve(css, each)
+      expect([style['margin-top'], style['margin-bottom']]).not.toContain('auto')
+    }
+    expect(resolve(css, card).width).toMatch(/^min\(320px, ?100% ?- ?32px\)$/)
+    expect(resolve(css, card).width).toBe(resolve(wideOnly(css), card).width)
+    expect(resolve(css, card)).toMatchObject({ 'margin-inline': 'auto', 'margin-top': '24px' })
+    expect(resolve(css, card).overflow).toBeUndefined()
+    expect(resolve(css, list)['margin-top']).toBe('35px')
+    expect(resolve(css, list).width).toMatch(/^min\(620px, ?70vw, ?100% ?- ?32px\)$/)
+
+    await useDetailStore().show('p', true)
+    await settle()
+    expect(wrapper.get('aside').element).toBe(card)
+    css = await generate(classesIn(wrapper.element))
+    expect(resolve(css, card).overflow).toBe('auto')
+    expect(resolve(css, card)).toMatchObject({ 'margin-top': '4px', 'margin-right': '12px', 'margin-bottom': '12px' })
+    expect(resolve(css, card)['margin-inline']).toBeUndefined()
+    expect([resolve(wideOnly(css), card).width, resolve(css, card).width]).toEqual(['320px', '270px'])
+  })
+
+  it('沒有用 git 而有 Parked：圖示、說明、Parked 整組在主區中間', async () => {
+    useGitStore().entries['/p'] = { state: { kind: 'not-a-repo' }, running: null, failure: null }
+    const wrapper = await page([], [parked('p')])
+    const rest = wrapper.get('[aria-labelledby="parked-heading"]').element.parentElement!
+    const container = rest.parentElement!
+    const title = container.firstElementChild!
+    const css = await generate(classesIn(wrapper.element))
+    expect(title.textContent).toContain('No active changes')
+    expect(title.querySelector('.i-lucide-inbox')).not.toBeNull()
+    expect(title.nextElementSibling).toBe(rest)
+    expect(resolve(css, title)['margin-top']).toBe('auto')
+    expect(resolve(css, rest)['margin-bottom']).toBe('auto')
+    expect(resolve(css, container)).toMatchObject({ 'overflow-y': 'auto', 'padding-top': '44px', 'padding-bottom': '44px' })
+  })
+
+  it('中間的卡片寫分支與 21 uncommitted，按鈕與打開 change 時相同', async () => {
+    const files = Array.from({ length: 21 }, (_, index) => `f${index}`)
+    gateway.getGitState.mockResolvedValue(onDev(0, 0, uncommitted(...files)))
+    const wrapper = await page([])
+    await useGitStore().refresh('/p')
+    await settle()
+    const card = () => wrapper.get('[data-test="git-card"]')
+    const actions = () => card().findAll('[data-test="actions"] button').map(each => each.text())
+    expect(card().get('[data-test="branch"]').text()).toBe('dev')
+    expect(card().get('[data-test="status"]').text()).toBe('21 uncommitted')
+    const centered = actions()
+    expect(centered).toEqual(['Commit'])
+
+    serve([active('a')])
+    await useChangesStore().load()
+    await useDetailStore().show('a')
+    await settle()
+    expect(wrapper.find('header').exists()).toBe(true)
+    expect(actions()).toEqual(centered)
+  })
+
+  it('捲到底後打開一筆 Parked 再回來，從最上面開始', async () => {
+    const wrapper = await page([], [parked('p')])
+    const container = wrapper.get('aside').element.parentElement!
+    container.scrollTop = 300
+    await useDetailStore().show('p', true)
+    await settle()
+    useDetailStore().close()
+    await settle()
+    expect(wrapper.get('aside').element.parentElement!.scrollTop).toBe(0)
+  })
+
+  it('commit 彈窗改了訊息後多出一筆 change：彈窗與訊息都還在，卡片是同一個', async () => {
+    gateway.getGitState.mockResolvedValue(onDev(0, 0, uncommitted('a')))
+    const file = { path: 'a', status: 'M' as const, id: 'a-1', otherRepo: false }
+    const claude = { state: 'logged-in' as const }
+    gateway.getSelectedAiTool.mockResolvedValue('claude')
+    gateway.checkAiTools.mockResolvedValue({ ok: true, statuses: { claude, codex: claude }, selected: 'claude' })
+    gateway.getUncommittedChanges.mockResolvedValue({ kind: 'ready', files: [file] })
+    gateway.draftCommitMessage.mockResolvedValue({ kind: 'written', tool: 'claude', branch: 'dev', message: 'feat: one', files: [{ ...file, leftOut: null, partlyRead: false }] })
+    const wrapper = await page([])
+    await useGitStore().refresh('/p')
+    await settle()
+    const card = wrapper.get('[data-test="git-card"]').element
+    await wrapper.get('[data-test="commit"]').trigger('click')
+    await settle()
+    const message = document.querySelector<HTMLTextAreaElement>('dialog [data-test="message"]')!
+    message.value = '改過的訊息'
+    message.dispatchEvent(new Event('input'))
+
+    serve([active('new')])
+    await useChangesStore().loadSilently()
+    await useDetailStore().syncWithChanges()
+    await useDetailStore().show('new')
+    await settle()
+
+    expect(wrapper.find('header').exists()).toBe(true)
+    expect(wrapper.get('[data-test="git-card"]').element).toBe(card)
+    expect(document.querySelector('dialog [data-test="message"]')).toBe(message)
+    expect(message.value).toBe('改過的訊息')
+  })
+
+  it('換位置時開著的 History 面板不收起', async () => {
+    gateway.getGitHistory.mockResolvedValue({ kind: 'read-failed', output: 'boom' })
+    const wrapper = await page([active('a')])
+    useViewStore().historyPath = '/p'
+    await settle()
+    const panel = () => document.querySelector('[role="dialog"][aria-label="History"]')
+    const before = panel()
+    expect(before).not.toBeNull()
+    serve([])
+    await useChangesStore().load()
+    useDetailStore().close()
+    await settle()
+    expect(text(wrapper)).toContain('No active changes')
+    expect(panel()).toBe(before)
   })
 
   it('最後一筆被封存：Git 區是同一個，沒有重建', async () => {
@@ -691,7 +835,7 @@ describe('no active changes', () => {
     expect(wrapper.get('aside [data-test="git-card"]').findAll('button').map(each => each.text())).toContain('Merge')
   })
 
-  it('唯一一筆被刪除之後：右欄原本收起也顯示，只有 Git 區，按鈕為 Merge；再打開一筆恢復收起', async () => {
+  it('唯一一筆被刪除之後：右欄原本收起，中間照樣有卡片，只有 Git 區，按鈕為 Merge；再打開一筆恢復收起', async () => {
     const state = ready({
       branch: 'feat/add-report',
       branches: [
@@ -728,7 +872,7 @@ describe('no active changes', () => {
     expect(wrapper.find('aside').exists()).toBe(false)
   })
 
-  it('第一次讀取 git 期間右欄已在；讀到不是 git repo 後右欄消失，讀取失敗則留著說明', async () => {
+  it('第一次讀取 git 期間中間的卡片已在；讀到不是 git repo 後卡片消失，讀取失敗則留著說明', async () => {
     const wrapper = await page([])
     expect(wrapper.get('aside').text()).toContain('Loading…')
 
@@ -744,13 +888,13 @@ describe('no active changes', () => {
     expect(text(wrapper)).toContain('No active changes')
   })
 
-  it('沒接上自動更新：Not live 在內容區裡，不在右欄上', async () => {
+  it('沒接上自動更新：Not live 在捲動區外面，不隨內容捲動', async () => {
     const wrapper = await page([])
     useChangesStore().live = false
     await settle()
-    const content = wrapper.get('aside').element.previousElementSibling!
-    expect(content.textContent).toContain('Not live')
-    expect(wrapper.get('aside').text()).not.toContain('Not live')
+    const scrolling = wrapper.get('aside').element.parentElement!
+    expect(scrolling.textContent).not.toContain('Not live')
+    expect(wrapper.text()).toContain('Not live')
   })
 
   it('有 Parked：列出圖示、名稱、摘要、進度、時間與一直看得到的 Restore，不自動打開', async () => {
@@ -759,8 +903,8 @@ describe('no active changes', () => {
       parked('no-tasks', { completedTasks: 0, totalTasks: 0, parkedAt: null }),
     ])
     expect(useDetailStore().isOpen).toBe(false)
-    expect(wrapper.get('section h2').text()).toBe('Parked')
-    const [first, second] = wrapper.findAll('section > div')
+    expect(wrapper.get('#parked-heading').text()).toBe('Parked')
+    const [first, second] = wrapper.findAll('[aria-labelledby="parked-heading"] > div')
     expect(first!.get('svg').attributes('data-shape')).toBe('part')
     expect(text(first as unknown as Wrapper).trim()).toMatch(/^old-idea ?一段摘要 ?3\/8 ?\d+y ago$/)
     expect(text(second as unknown as Wrapper).trim()).toMatch(/^no-tasks ?No tasks ?time unknown$/)
@@ -868,7 +1012,7 @@ describe('沒有自動更新時的提醒', () => {
     expect(notice(wrapper)).toEqual(['Not refreshed'])
   })
 
-  it('no active changes 時在主區右上角', async () => {
+  it('no active changes 時在主區右上角，有底色', async () => {
     const wrapper = await page([])
     useChangesStore().live = false
     await settle()
@@ -876,6 +1020,7 @@ describe('沒有自動更新時的提醒', () => {
     const css = await generate(classesIn(wrapper.element))
     const corner = button(wrapper, 'Refresh').element.parentElement!
     expect(resolve(css, corner)).toMatchObject({ position: 'absolute', right: '16px', top: '14px' })
+    expect(resolve(css, corner)['background-color']).toContain('var(--sr-panel)')
   })
 
   it('按下後清單、Parked、內容都重新取得；過程中內容與文字都留著，成功後消失、焦點留在主區', async () => {

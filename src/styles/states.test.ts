@@ -28,6 +28,7 @@ import { renderMarkdown } from '../markdown/render'
 import { useArchivedStore } from '../stores/archived'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
+import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useRoadmapStore } from '../stores/roadmap'
 import { useSettingsStore } from '../stores/settings'
@@ -315,8 +316,10 @@ describe('四頁的空狀態', () => {
     listsReturn({})
     gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [] })
     gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
-    if (view === 'changes')
+    if (view === 'changes') {
       await useChangesStore().load()
+      useGitStore().entries[useProjectsStore().currentPath!] = { state: { kind: 'not-a-repo' }, running: null, failure: null }
+    }
     return mounted(component)
   }
 

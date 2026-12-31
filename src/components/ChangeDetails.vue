@@ -3,6 +3,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
 import { useProjectsStore } from '../stores/projects'
+import { useViewStore } from '../stores/view'
 import { changeStatusLabel, isParked } from '../utils/change-status'
 import { useNow } from '../utils/now'
 import { currentSection } from '../utils/task-sections'
@@ -15,6 +16,7 @@ const LISTED_LEFT = 4
 const changes = useChangesStore()
 const detail = useDetailStore()
 const projects = useProjectsStore()
+const view = useViewStore()
 const now = useNow()
 
 const list = useTemplateRef<HTMLElement>('list')
@@ -98,7 +100,10 @@ watch([showsDone, () => current.value?.index], ([open]) => {
 
 <template>
   <aside
-    class="min-h-0 w-[320px] flex shrink-0 flex-col overflow-auto rounded-lg [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin] text-ui-count text-text max-[1180px]:w-[270px]"
+    class="flex shrink-0 flex-col text-ui-count text-text"
+    :class="view.gitCentered
+      ? 'mx-auto mt-[24px] w-[min(320px,100%-32px)]'
+      : 'mb-[12px] mr-[12px] mt-[4px] min-h-0 w-[320px] overflow-auto rounded-lg [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin] max-[1180px]:w-[270px]'"
     aria-label="Details"
   >
     <dl

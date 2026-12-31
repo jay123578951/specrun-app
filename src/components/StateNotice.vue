@@ -1,6 +1,6 @@
 <script setup lang="ts">
 withDefaults(defineProps<{
-  icon: string
+  icon?: string
   title: string
   body: string
   /** 目標專案路徑等技術細節，mono 顯示、完整值留在 title */
@@ -13,11 +13,12 @@ withDefaults(defineProps<{
   <!-- 空狀態與區塊級錯誤共用：圖示＋一句原因＋一句怎麼辦，四種文案互不重複 -->
   <div class="grid justify-items-center gap-[6px] px-[24px] py-[44px] text-center">
     <span
+      v-if="icon"
       class="h-[22px] w-[22px]"
       :class="[icon, tone === 'error' ? 'text-error' : 'text-text-2']"
       aria-hidden="true"
     />
-    <p class="mt-[4px] text-ui-base text-text font-semibold leading-[1.5]">
+    <p class="text-ui-base text-text font-semibold leading-[1.5]" :class="icon ? 'mt-[4px]' : ''">
       {{ title }}
     </p>
     <p class="max-w-[46ch] text-pretty text-ui-sm text-text-2 leading-[1.5]">

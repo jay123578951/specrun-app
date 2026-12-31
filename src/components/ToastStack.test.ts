@@ -336,15 +336,15 @@ describe('膠囊的外觀與位置（實際產生的 CSS 宣告）', () => {
       expect(await rights()).toEqual(['340px', '290px'])
     })
 
-    it('沒有進行中的 change、只放 Git 的右欄也讓開，收起不影響', async () => {
+    it('沒有進行中的 change、git 卡片在中間：依整個主區', async () => {
       useDetailStore().changeName = null
       useChangesStore().firstLoadPending = false
       useProjectsStore().currentPath = '/p'
-      useViewStore().toggleDetails()
-      expect(await rights()).toEqual(['340px', '290px'])
+      expect(useViewStore().gitCentered).toBe(true)
+      expect(await rights()).toEqual(['8px', '8px'])
     })
 
-    it.each(['not-a-repo', 'not-installed'] as const)('沒有進行中的 change 且 git 是 %s、沒有右欄：依整個主區', async (kind) => {
+    it.each(['not-a-repo', 'not-installed'] as const)('沒有進行中的 change 且 git 是 %s、沒有卡片：依整個主區', async (kind) => {
       useDetailStore().changeName = null
       useChangesStore().firstLoadPending = false
       useProjectsStore().currentPath = '/p'

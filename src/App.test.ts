@@ -699,6 +699,43 @@ describe('app.vue：Changes 頁的鍵盤、捲動位置與切回視窗', () => {
     expect(scroller().scrollTop).toBe(80)
   })
 
+  const emptyBody = () => {
+    const body = document.querySelector<HTMLElement>('[aria-labelledby="parked-heading"]')!.parentElement!.parentElement!
+    body.style.overflowY = 'auto'
+    Object.defineProperty(body, 'scrollHeight', { value: 900, configurable: true })
+    return body
+  }
+
+  it('在 No active changes：↑↓ 捲動主區，焦點在 Parked 的項目上也一樣', async () => {
+    await start([], ['p'])
+    const body = emptyBody()
+    const item = body.querySelector('[aria-labelledby="parked-heading"] button')!
+
+    expect(await press('ArrowDown')).toBe(true)
+    expect(body.scrollTop).toBe(80)
+    expect(await press('ArrowDown', item)).toBe(true)
+    expect(body.scrollTop).toBe(160)
+    await press('ArrowUp', item)
+    expect(body.scrollTop).toBe(80)
+    expect(shown()).toEqual([null, false])
+  })
+
+  it('在 No active changes 開著推送彈窗：彈窗裡的 ↑↓ 不捲背後的主區', async () => {
+    HTMLDialogElement.prototype.showModal ??= function () {
+      this.open = true
+    }
+    gateway.getGitState.mockResolvedValue(onDev(2) as never)
+    await start([], ['p'])
+    const body = emptyBody()
+    body.querySelector<HTMLElement>('[data-test="push"]')!.click()
+    await settle()
+    const confirm = document.querySelector('dialog [data-test="confirm"]')!
+
+    for (const key of ['ArrowDown', 'ArrowUp'])
+      expect(await press(key, confirm)).toBe(false)
+    expect(body.scrollTop).toBe(0)
+  })
+
   it('沒有進行中、打開著 Parked：Esc 回到 No active changes', async () => {
     await start([], ['p'])
     void useDetailStore().show('p', true)

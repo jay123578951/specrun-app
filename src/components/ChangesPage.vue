@@ -40,8 +40,14 @@ const view = useViewStore()
 
 const page = useTemplateRef<HTMLElement>('page')
 const scroller = useTemplateRef<HTMLElement>('scroller')
+const body = useTemplateRef<HTMLElement>('body')
 
 const screen = computed(() => view.changesScreen)
+
+watch(screen, () => {
+  if (body.value)
+    body.value.scrollTop = 0
+})
 
 const hiddenFailure = computed(() => view.detailsCollapsed ? git.shownFailureOf(projects.currentPath) : null)
 const detailsTitle = computed(() => {
@@ -117,7 +123,7 @@ function closeHistory(): void {
 function scrollsItself(target: EventTarget | null): boolean {
   if (!(target instanceof Element) || !page.value?.contains(target))
     return false
-  for (let el: Element | null = target; el && el !== page.value && el !== scroller.value; el = el.parentElement) {
+  for (let el: Element | null = target; el && el !== page.value && el !== scroller.value && el !== body.value; el = el.parentElement) {
     const { overflowY } = getComputedStyle(el)
     if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight && !el.matches('[role="tablist"]'))
       return true
@@ -135,10 +141,11 @@ function handleKey(event: KeyboardEvent): void {
   }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')
     return
-  if (!scroller.value || scrollsItself(event.target))
+  const target = scroller.value ?? body.value
+  if (!target || scrollsItself(event.target))
     return
   event.preventDefault()
-  scroller.value.scrollTop += event.key === 'ArrowDown' ? SCROLL_STEP_PX : -SCROLL_STEP_PX
+  target.scrollTop += event.key === 'ArrowDown' ? SCROLL_STEP_PX : -SCROLL_STEP_PX
 }
 
 defineExpose({ handleKey })
@@ -215,7 +222,13 @@ defineExpose({ handleKey })
         </button>
       </header>
 
-      <div class="min-h-0 flex flex-1 overflow-hidden rounded-b-lg">
+      <div
+        ref="body"
+        class="min-h-0 flex flex-1"
+        :class="screen === 'change'
+          ? 'overflow-hidden rounded-b-lg'
+          : ['flex-col overflow-y-auto rounded-lg pb-[44px] [scrollbar-gutter:stable_both-edges] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]', view.gitCentered ? 'pt-[max(44px,26vh)]' : 'pt-[44px]']"
+      >
         <div
           v-if="screen === 'change'"
           ref="scroller"
@@ -226,21 +239,26 @@ defineExpose({ handleKey })
             <ArtifactBody @rendered="onRendered()" />
           </div>
         </div>
-        <div v-else class="relative min-w-0 flex flex-1 flex-col">
-          <div class="min-h-0 flex flex-1 overflow-y-auto py-[44px] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]">
-            <NoActiveChanges class="m-auto w-full" />
-          </div>
-          <RefreshNotice
-            v-if="notice"
-            class="absolute right-[16px] top-[14px]"
-            :label="notice.label"
-            :reason="notice.reason"
-            :busy="refreshingFor !== null"
-            @refresh="refresh()"
+        <div v-else :class="view.gitCentered ? '' : 'mt-auto'">
+          <StateNotice
+            class="!py-0"
+            :class="view.gitCentered ? '' : 'mt-[-30px]'"
+            :icon="view.gitCentered ? undefined : 'i-lucide-inbox'"
+            title="No active changes"
+            body="Create one with the openspec CLI and it shows up here."
           />
         </div>
-        <ChangeDetails v-if="view.asideVisible" class="mb-[12px] mr-[12px] mt-[4px]" />
+        <ChangeDetails v-if="view.asideVisible || view.gitCentered" />
+        <NoActiveChanges v-if="screen === 'no-active'" :class="view.gitCentered ? '' : 'mb-auto'" />
       </div>
+      <RefreshNotice
+        v-if="screen === 'no-active' && notice"
+        class="absolute right-[16px] top-[14px] rounded-lg bg-panel pl-[8px]"
+        :label="notice.label"
+        :reason="notice.reason"
+        :busy="refreshingFor !== null"
+        @refresh="refresh()"
+      />
     </template>
 
     <div v-else-if="screen === 'loading'" class="pt-[84px]" :class="view.detailsCollapsed ? '' : 'pr-[332px] max-[1180px]:pr-[282px]'">

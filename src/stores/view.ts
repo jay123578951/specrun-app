@@ -71,19 +71,19 @@ export const useViewStore = defineStore('view', () => {
     return changes.archivedPending ? 'loading' : 'no-active'
   })
 
-  const asideVisible = computed(() => {
-    if (currentView.value !== 'changes')
+  const asideVisible = computed(() => currentView.value === 'changes'
+    && useDetailStore().isOpen
+    && !linkWaiting.value
+    && !useDetailStore().resuming
+    && useChangesStore().blockingError?.kind !== 'not-openspec-project'
+    && !detailsCollapsed.value)
+
+  const gitCentered = computed(() => {
+    if (currentView.value !== 'changes' || changesScreen.value !== 'no-active')
       return false
-    if (changesScreen.value === 'no-active') {
-      const path = useProjectsStore().currentPath
-      const kind = useGitStore().stateOf(path)?.kind
-      return path !== null && kind !== 'not-a-repo' && kind !== 'not-installed'
-    }
-    return useDetailStore().isOpen
-      && !linkWaiting.value
-      && !useDetailStore().resuming
-      && useChangesStore().blockingError?.kind !== 'not-openspec-project'
-      && !detailsCollapsed.value
+    const path = useProjectsStore().currentPath
+    const kind = useGitStore().stateOf(path)?.kind
+    return path !== null && kind !== 'not-a-repo' && kind !== 'not-installed'
   })
 
   function toggleDetails(): void {
@@ -188,7 +188,7 @@ export const useViewStore = defineStore('view', () => {
     return true
   }
 
-  return { currentView, historyPath, pendingOpen, detailsCollapsed, changesScreen, asideVisible, toggleDetails, show, openOn, consumePendingOpen, consumeForChanges }
+  return { currentView, historyPath, pendingOpen, detailsCollapsed, changesScreen, asideVisible, gitCentered, toggleDetails, show, openOn, consumePendingOpen, consumeForChanges }
 })
 
 function readDetailsCollapsed(): boolean {

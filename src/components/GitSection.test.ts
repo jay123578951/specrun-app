@@ -4,8 +4,11 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useChangesStore } from '../stores/changes'
+import { useCommitStore } from '../stores/commit'
 import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
+import { useViewStore } from '../stores/view'
+import { classesIn, generate, resolve } from '../styles/uno-styles'
 import { branch, onDev, ready, uncommitted, upstream } from './git-fixture'
 import GitSection from './GitSection.vue'
 
@@ -344,6 +347,80 @@ describe('git 區的內容', () => {
     expect(shown.map(button => button.text())).toEqual(['Commit', 'Merge', 'Push'])
     expect(new Set(shown.map(button => button.classes().join(' '))).size).toBe(1)
     expect(shown.every(button => button.get('span').classes().includes('max-[1180px]:!hidden'))).toBe(true)
+  })
+
+  it('卡片在中間時窄視窗照樣有圖示，間距與內距不縮', async () => {
+    useProjectsStore().currentPath = '/p'
+    useChangesStore().firstLoadPending = false
+    const wrapper = await open(ready(uncommitted('a')))
+    expect(useViewStore().gitCentered).toBe(true)
+    const actions = wrapper.get('[data-test="actions"]')
+    expect(actions.element.outerHTML).not.toContain('max-[1180px]')
+  })
+
+  it.each([
+    { title: '三顆按鈕', state: ready(uncommitted('a')), running: null, labels: ['Commit', 'Merge', 'Push'], padding: { 'padding-left': '10px', 'padding-right': '12px' } },
+    { title: 'Committing…', state: ready(uncommitted('a')), running: 'commit' as const, labels: ['Committing…', 'Merge', 'Push'], padding: { 'padding-inline': '8px' } },
+    { title: '衝突時的 Copy', state: ready({ operation: 'merge', conflicts: ['a.ts'] }), running: null, labels: ['Copy'], padding: { 'padding-left': '10px', 'padding-right': '12px' } },
+  ])('卡片在中間、寬 1180px 以下：$title 都有圖示，間距不縮', async ({ state, running, labels, padding }) => {
+    useProjectsStore().currentPath = '/p'
+    useChangesStore().firstLoadPending = false
+    const wrapper = await open(state)
+    useGitStore().entries['/p']!.running = running
+    await flushPromises()
+    expect(buttons(wrapper)).toEqual(labels)
+    const css = await generate(classesIn(wrapper.element))
+    const row = wrapper.get('[data-test="actions"]').element
+    expect(resolve(css, row)).toMatchObject({ display: 'flex', gap: '6px' })
+    expect(resolve(css, row)['flex-wrap']).toBeUndefined()
+    for (const each of wrapper.findAll('[data-test="actions"] button')) {
+      expect(resolve(css, each.get('span').element).display).not.toBe('none')
+      expect(resolve(css, each.element)).toMatchObject(padding)
+    }
+  })
+
+  const wide = { 'padding-left': '10px', 'padding-right': '12px' }
+  const tight = { 'padding-inline': '8px' }
+
+  it.each([
+    { title: '三顆，Merging…', state: ready(uncommitted('a')), running: 'merge', phase: 'idle', labels: ['Commit', 'Merging…', 'Push'], padding: tight },
+    { title: '三顆，Pushing…', state: ready(uncommitted('a')), running: 'push', phase: 'idle', labels: ['Commit', 'Merge', 'Pushing…'], padding: tight },
+    { title: '三顆，Writing…', state: ready(uncommitted('a')), running: null, phase: 'writing', labels: ['Writing…', 'Merge', 'Push'], padding: wide },
+    { title: '三顆，Review', state: ready(uncommitted('a')), running: null, phase: 'review', labels: ['Review', 'Merge', 'Push'], padding: wide },
+    { title: '兩顆', state: ready(), running: null, phase: 'idle', labels: ['Merge', 'Push'], padding: wide },
+    { title: '兩顆，Pushing…', state: ready(), running: 'push', phase: 'idle', labels: ['Merge', 'Pushing…'], padding: wide },
+    { title: '一顆', state: onDev(), running: null, phase: 'idle', labels: ['Push'], padding: wide },
+    { title: '一顆，Pushing…', state: onDev(), running: 'push', phase: 'idle', labels: ['Pushing…'], padding: wide },
+  ] as const)('卡片在中間：$title 每顆都有圖示，只有三顆而且進行中才縮內距', async ({ state, running, phase, labels, padding }) => {
+    useProjectsStore().currentPath = '/p'
+    useChangesStore().firstLoadPending = false
+    vi.spyOn(useCommitStore(), 'phaseOf').mockReturnValue(phase)
+    const wrapper = await open(state)
+    useGitStore().entries['/p']!.running = running
+    await flushPromises()
+    expect(buttons(wrapper)).toEqual(labels)
+    const css = await generate(classesIn(wrapper.element))
+    for (const each of wrapper.findAll('[data-test="actions"] button')) {
+      const style = resolve(css, each.element)
+      expect(resolve(css, each.get('span').element).display).not.toBe('none')
+      expect(style).toMatchObject(padding)
+      expect(style['padding-inline'] === '8px').toBe('padding-inline' in padding)
+    }
+  })
+
+  it.each([
+    { title: '三顆', state: ready(uncommitted('a')), running: null, padding: '11px' },
+    { title: '三顆進行中', state: ready(uncommitted('a')), running: 'commit', padding: '8px' },
+    { title: '兩顆進行中', state: ready(), running: 'push', padding: '11px' },
+  ] as const)('卡片在右欄、寬 1180px 以下：$title 的內距與間距照舊縮小', async ({ state, running, padding }) => {
+    const wrapper = await open(state)
+    expect(useViewStore().gitCentered).toBe(false)
+    useGitStore().entries['/p']!.running = running
+    await flushPromises()
+    const css = await generate(classesIn(wrapper.element))
+    expect(resolve(css, wrapper.get('[data-test="actions"]').element)).toMatchObject({ display: 'flex', gap: '4px' })
+    for (const each of wrapper.findAll('[data-test="actions"] button'))
+      expect(resolve(css, each.element)['padding-inline']).toBe(padding)
   })
 
   it('複製分支名稱', async () => {
