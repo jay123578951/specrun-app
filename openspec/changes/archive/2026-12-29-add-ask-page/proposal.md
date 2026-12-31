@@ -18,8 +18,8 @@
 | ? Ask     | 會員申請的流程…    | Looked up 8 places in 19s            |
 |           |   ds          2h   | with Claude Code                  >  |
 | Projects  |                    |                                      |
-|  ui       | 消防栓報修送出…    | [ds]                                 |
-|  ds       |   hydrant-desk 1d  | 申請分成初審與複審，由…              |
+|  ui       | 訂單送出之後會…    | [ds]                                 |
+|  ds       |   order-desk   1d  | 申請分成初審與複審，由…              |
 |   Changes |                    |                                      |
 |   Specs   | 案件簽核是怎麼…    | ## 步驟                              |
 |   ...     |   case-desk…   3d  | 1. …                                 |
