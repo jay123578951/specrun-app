@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onUnmounted, ref } from 'vue'
 
-/** 複製 change 名稱的圖示鈕：清單名稱旁與詳情面板右上共用 */
+/** 按下後把 `name` 複製到剪貼簿的圖示鈕，名稱、檔案路徑與終端機指令都用它 */
 
-/** aria-label／title 的受詞；不傳沿用原文案，Roadmap 清單與詳情傳 'title' 換成「Copy title」 */
+/** `label` 是按鈕說明裡 `Copy` 後面的字，不傳時寫 `Copy change name` */
 const props = withDefaults(defineProps<{ name: string, label?: string }>(), { label: 'change name' })
 
 /** 成功回饋：icon 換 ✓ 後自動復原的停留時間（ui-interaction-states：不出 toast） */

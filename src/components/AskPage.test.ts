@@ -148,7 +148,8 @@ const askRadio = (id: AiToolId) => document.querySelector<HTMLInputElement>(`mai
 const settingsRadio = (id: AiToolId) => document.querySelector<HTMLInputElement>(`[role="dialog"] input[value="${id}"]`)!
 
 async function openAiSettings() {
-  void useSettingsStore().open('ai-tools')
+  void useSettingsStore().open()
+  useSettingsStore().tab = 'ai-tools'
   await flushPromises()
 }
 

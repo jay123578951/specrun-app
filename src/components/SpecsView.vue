@@ -67,7 +67,7 @@ function toggle(id: string): void {
         >
           {{ specs.listError.detail }}
         </p>
-        <button type="button" class="btn-sm mt-3" @click="settings.open('connection')">
+        <button type="button" class="btn-sm mt-3" @click="settings.open()">
           <span class="i-lucide-settings h-4 w-4" aria-hidden="true" />
           Open settings
         </button>

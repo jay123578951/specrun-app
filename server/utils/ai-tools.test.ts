@@ -209,7 +209,18 @@ describe('網頁版的 AI 工具', () => {
     await vi.waitFor(() => readFile(path.join(home, 'done')), { timeout: 8_000, interval: 10 })
     await cancelAiToolLogin()
     expect(await result).toEqual({ kind: 'cancelled' })
-    expect(await checkAiTools()).toMatchObject({ selected: null })
+    expect(await checkAiTools()).toMatchObject({ statuses: { claude: { state: 'logged-in' } }, selected: null })
+  }, 15_000)
+
+  it.each(['stdout', 'stderr'])('登入程式在 %s 印超過 1 MiB 時繼續等待，之後照常登入', async (stream) => {
+    const flood = `head -c 2000000 /dev/zero | tr '\\000' a${stream === 'stderr' ? ' >&2' : ''}`
+    await install({ claude: `${flood}; echo $$ >> "$HOME/pids"; while [ ! -f "$HOME/go" ]; do sleep 0.1; done; touch "$HOME/claude-in"` })
+    const { loginAiTool } = await import('./ai-tools')
+    const result = loginAiTool('claude')
+    const pid = await waitForLogin()
+    expect(isAlive(pid)).toBe(true)
+    await writeFile(path.join(home, 'go'), '')
+    expect(await result).toMatchObject({ kind: 'logged-in' })
   }, 15_000)
 
   it.each(['SIGTERM', 'SIGINT', 'SIGKILL'] as const)('伺服器因 %s 結束時，等待中的登入一併終止', async (signal) => {

@@ -8,7 +8,7 @@
  * 前綴 --sr-：避開 UnoCSS Wind4 自己產生的 --colors-* / --font-* / --text-* / --radius-* 變數空間。
  *
  * Elevation 規範：層次靠底色階做，清單列與面板不用 box-shadow。
- * 例外只有三種：浮層（升級指令的提示框用 --sr-shadow-overlay，Settings 用 --sr-shadow-modal，
+ * 例外只有三種：浮層（Settings 用 --sr-shadow-modal，
  * toast 用 --sr-shadow-toast，切換選單用 --sr-shadow-menu，History 面板用 --sr-shadow-panel，錯誤原因彈窗用 --sr-shadow-dialog），
  * 按鈕與分頁的淡邊、輕陰影（--sr-shadow-control、--sr-shadow-tab 等），以及側欄更新卡片的淡邊 --sr-shadow-update-card。
  * 帶遮罩的浮層只有 Settings（--sr-overlay）與錯誤原因彈窗（--sr-dialog-backdrop）。
@@ -61,6 +61,9 @@
   --sr-side-plus: rgb(255 255 255 / 0.08);
   --sr-side-plus-hover: rgb(255 255 255 / 0.14);
   --sr-row-hover: #232327;
+  --sr-settings-selected: #333338;
+  --sr-settings-group: rgb(255 255 255 / 0.038);
+  --sr-settings-divider: rgb(255 255 255 / 0.065);
   --sr-tab: #242428;
   --sr-tab-hover: #303035;
   --sr-tab-active: #45454c;
@@ -190,6 +193,7 @@
   --sr-control-text: rgb(255 255 255 / 0.075);
   --sr-control-text-hover: rgb(255 255 255 / 0.135);
   --sr-control-text-active: rgb(255 255 255 / 0.17);
+  --sr-control-ghost-hover: rgb(255 255 255 / 0.1);
 }
 
 html,

@@ -83,11 +83,11 @@ describe('specsView 清單', () => {
     expect(words(wrapper.text())).toContain(sentence)
   })
 
-  it('openspec 跑不動：Open settings 指定停在 Connection', async () => {
+  it('openspec 跑不動：按 Open settings 開啟 Settings', async () => {
     const open = vi.spyOn(useSettingsStore(), 'open').mockResolvedValue()
     const wrapper = await view({ ok: false, targetPath: '/p', error: { kind: 'cli-unavailable', message: 'x' } })
     await wrapper.findAll('button').find(button => button.text() === 'Open settings')!.trigger('click')
-    expect(open).toHaveBeenCalledExactlyOnceWith('connection')
+    expect(open).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('點一筆打開、該筆標為目前，再點一次收合', async () => {

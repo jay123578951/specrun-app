@@ -83,6 +83,8 @@ export default defineConfig<Theme>({
     // 同一組按鈕（含分頁）彼此的距離。再小，icon-btn 往外多 6px 的點擊範圍會蓋到隔壁那顆
     'btn-gap': 'gap-[6px]',
 
+    'settings-note': 'pt-[8px] pb-[16px] text-ui-sm text-text-3 leading-[1.5]',
+
     'side-action': 'w-full h-[36px] flex items-center gap-[12px] px-[10px] rounded text-left text-ui-side leading-[1.5] text-text-2 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-side-hover hover:text-text active:bg-panel disabled:cursor-not-allowed disabled:opacity-55 kbd-focus [&>[data-side-icon]]:text-side-icon [&>[data-side-icon]]:transition-colors [&>[data-side-icon]]:duration-150 [&>[data-side-icon]]:ease-[var(--sr-ease-out)] [&:hover>[data-side-icon]]:text-inherit [&[aria-current]>[data-side-icon]]:text-inherit',
 
     'page-item': 'relative w-full h-[34px] flex items-center gap-[12px] pl-[8px] pr-[10px] rounded text-left text-ui-count leading-[1.5] transition-colors duration-150 ease-[var(--sr-ease-out)] kbd-focus',
@@ -153,6 +155,9 @@ export default defineConfig<Theme>({
       'side-plus': 'var(--sr-side-plus)',
       'side-plus-hover': 'var(--sr-side-plus-hover)',
       'row-hover': 'var(--sr-row-hover)',
+      'settings-selected': 'var(--sr-settings-selected)',
+      'settings-group': 'var(--sr-settings-group)',
+      'settings-divider': 'var(--sr-settings-divider)',
       'tab': 'var(--sr-tab)',
       'tab-hover': 'var(--sr-tab-hover)',
       'tab-active': 'var(--sr-tab-active)',
@@ -217,7 +222,7 @@ export default defineConfig<Theme>({
     },
     text,
     radius,
-    media: { short: '(max-height:639px)' },
+    media: { short: '(max-height:639px)', compact: '(max-width:688px)' },
   },
 
   // theme 是深合併，字級與圓角要「封閉」得把 preset 預設階整組換掉

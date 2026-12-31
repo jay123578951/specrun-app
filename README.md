@@ -72,7 +72,7 @@ xattr -d com.apple.quarantine /Applications/Specrun.app
 1. 有新版時，側欄下方、`Add project` 的上面會出現一張寫著 `New version` 的卡片。按卡片上的 `Update` 開始下載，按鈕會換成進度條，下載時 App 照常能用
 2. 下載完，卡片會寫 `Update ready`。按 `Restart`，App 會關閉並以新版重新打開。不想馬上重開也可以，下次打開就是新版
 
-想先看這版改了什麼，打開 Settings，在 `Updates` 分頁最上面的 Specrun 那一行按 `What's new`。
+想先看這版改了什麼，打開 Settings，在 `About` 最上面的 Specrun 那一項按 `What's new`。
 
 在 App 裡更新不會被 macOS 擋下，不用再放行一次。你的設定與已加入的專案不受影響。
 
@@ -80,7 +80,7 @@ xattr -d com.apple.quarantine /Applications/Specrun.app
 
 **每次更新後，macOS 會再問一次資料夾權限。** App 第一次讀取「桌面」「文件」這類資料夾時會跳出詢問，按「允許」就好。
 
-更新失敗時，側欄會顯示 `Update failed` 與 `Retry`，原本的版本照常能用。按 `Retry` 會重新檢查並下載。一直失敗的話，打開 Settings，在 `Updates` 分頁最上面的 Specrun 那一行按 `Download manually`，再照下面的步驟手動更新。
+更新失敗時，側欄會顯示 `Update failed` 與 `Retry`，原本的版本照常能用。按 `Retry` 會重新檢查並下載。一直失敗的話，打開 Settings，在 `About` 最上面的 Specrun 那一項按 `Download manually`，再照下面的步驟手動更新。
 
 ### 手動更新
 
@@ -163,7 +163,7 @@ security add-generic-password -a "$USER" -s specrun-updater -w
 改名或搬家時要一起改這幾處網址：
 
 - `src-tauri/tauri.conf.json` 的查詢網址
-- `src/components/SettingsAppUpdate.vue` 的發佈頁網址，`What's new` 與 `Download manually` 開的就是它
+- `src/components/SettingsAbout.vue` 的發佈頁網址，`What's new` 與 `Download manually` 開的就是它
 - `install.sh` 的下載網址
 - 這份 README 裡安裝指令的網址
 - [specrun](https://github.com/jay123578951/specrun) 那個 repo 的 README 裡安裝指令的網址

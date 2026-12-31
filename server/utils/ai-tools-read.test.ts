@@ -101,7 +101,7 @@ describe('網頁版讀專案的檔案', () => {
       await new Promise(resolve => realSetTimeout(resolve, 300))
       expect(isAlive(pid)).toBe(true)
       await vi.advanceTimersByTimeAsync(60_000)
-      expect(await result).toEqual({ kind: 'failed', reason: 'Claude Code did not finish within 5 minutes.' })
+      expect(await result).toEqual({ kind: 'failed', reason: 'Claude did not finish within 5 minutes.' })
       expect(isAlive(pid)).toBe(false)
     }
     finally {
@@ -111,7 +111,7 @@ describe('網頁版讀專案的檔案', () => {
 
   it('印超過 64 MB 時停掉並寫出原因', async () => {
     tools.claude(`echo $$ >> "$HOME/pids"; head -c 67108864 /dev/zero; echo; ${WAIT}`)
-    expect(await read()).toEqual({ kind: 'failed', reason: 'Claude Code was stopped because it printed more than 64 MB.' })
+    expect(await read()).toEqual({ kind: 'failed', reason: 'Claude was stopped because it printed more than 64 MB.' })
     expect(tools.pids().filter(isAlive)).toEqual([])
   }, 15_000)
 
@@ -124,7 +124,7 @@ describe('網頁版讀專案的檔案', () => {
   it('多行加起來超過 64 MB 時也停掉', async () => {
     tools.claude(`echo $$ >> "$HOME/pids"; head -c 1048575 /dev/zero > "$HOME/mb"; echo >> "$HOME/mb"; i=0; while [ $i -lt 65 ]; do cat "$HOME/mb"; i=$((i+1)); done; ${WAIT}`)
     let received = 0
-    expect(await read(line => received += line.length + 1)).toEqual({ kind: 'failed', reason: 'Claude Code was stopped because it printed more than 64 MB.' })
+    expect(await read(line => received += line.length + 1)).toEqual({ kind: 'failed', reason: 'Claude was stopped because it printed more than 64 MB.' })
     expect(received).toBeLessThanOrEqual(64 * 1024 * 1024)
     expect(tools.pids().filter(isAlive)).toEqual([])
   }, 15_000)
@@ -174,7 +174,7 @@ describe('網頁版讀專案的檔案', () => {
     ['沙箱裡的指令不存在', 'exit 127'],
   ])('codex %s時不執行 AI，寫出原因', async (_, sandbox) => {
     tools.codex(tools.print('out', `${CODEX_DONE}\n`), undefined, sandbox)
-    expect(await read(undefined, { id: 'codex' })).toEqual({ kind: 'failed', reason: 'Error: the reading limits could not be applied in Codex.' })
+    expect(await read(undefined, { id: 'codex' })).toEqual({ kind: 'failed', reason: 'Error: the reading limits could not be applied in OpenAI.' })
     expect(tools.args()).toEqual([])
     expect(tools.read('probe').trim()).not.toBe('')
     expect(existsSync(tools.read('probe').trim())).toBe(false)

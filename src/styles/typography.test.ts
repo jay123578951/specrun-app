@@ -15,7 +15,7 @@ import GitMergeDialog from '../components/GitMergeDialog.vue'
 import ListPane from '../components/ListPane.vue'
 import ProjectSwitcher from '../components/ProjectSwitcher.vue'
 import RoadmapPanel from '../components/RoadmapPanel.vue'
-import SettingsAppUpdate from '../components/SettingsAppUpdate.vue'
+import SettingsAbout from '../components/SettingsAbout.vue'
 import SettingsModal from '../components/SettingsModal.vue'
 import SpecPanel from '../components/SpecPanel.vue'
 import SpecsView from '../components/SpecsView.vue'
@@ -268,8 +268,8 @@ describe('指認一樣東西的名字用一般介面字體', () => {
   it('輸入 openspec 路徑的格子', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
-    settings.tab = 'connection'
-    settings.mode = 'override'
+    settings.tab = 'openspec'
+    settings.editingPath = true
     await mounted(SettingsModal)
 
     const input = document.body.querySelector('input[aria-label="Path to the openspec executable"]')!
@@ -279,32 +279,33 @@ describe('指認一樣東西的名字用一般介面字體', () => {
   it('settings 的三個路徑與版本號；更新指令是等寬', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
+    settings.tab = 'openspec'
     settings.settings = { bin: '/usr/local/bin/openspec', version: '1.6.0' } as never
     settings.updateCheck = { status: 'available', latest: '9.9.9', command: 'npm i -g openspec' } as never
     settings.diagnostics = { configPath: '/Users/x/config.json', projectPath: '/Users/x/repo', appVersion: '0.7.1', watching: true, canReveal: true } as never
     await mounted(SettingsModal)
 
-    await expectUiFont('1.6.0', '9.9.9', '0.7.1')
+    await expectUiFont('1.6.0', '9.9.9', '/usr/local/bin/openspec')
     await expectMono('npm i -g openspec')
-    settings.tab = 'connection'
+    settings.tab = 'about'
     await nextTick()
-    await expectUiFont('1.6.0', '/usr/local/bin/openspec', '/Users/x/config.json', '/Users/x/repo')
+    await expectUiFont('0.7.1', '/Users/x/config.json', '/Users/x/repo')
   })
 
   it('settings 自動模式沒偵測到執行檔時的字', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
-    settings.tab = 'connection'
+    settings.tab = 'openspec'
     settings.settings = { bin: null, version: null } as never
     await mounted(SettingsModal)
 
-    await expectUiFont('Nothing detected')
+    await expectUiFont('Not found')
   })
 
-  it('app 更新每一種狀態的版本號；錯誤原文是等寬', async () => {
+  it('app 更新每一種狀態的版本號；更新失敗的原因是一般介面字體', async () => {
     useSettingsStore().diagnostics = { appVersion: '0.7.1' } as never
     const update = useAppUpdateStore()
-    await mounted(SettingsAppUpdate)
+    await mounted(SettingsAbout)
 
     for (const state of [
       { kind: 'available', version: '9.8.7' },
@@ -317,30 +318,31 @@ describe('指認一樣東西的名字用一般介面字體', () => {
     }
     update.state = { kind: 'failed', version: '9.8.7', message: 'signature mismatch' } as never
     await nextTick()
-    await expectUiFont('0.7.1')
-    await expectMono('signature mismatch')
+    await expectUiFont('0.7.1', 'signature mismatch')
   })
 
-  it('流程檔的版本號；更新失敗訊息是等寬', async () => {
+  it('流程檔的版本號與更新失敗訊息', async () => {
     useSettingsStore().workflowOps = { '/w/repo': { kind: 'failed', message: 'EACCES' } }
     await mounted(WorkflowFileRow, { entry: { path: '/w/repo', version: '1.2.3', status: 'behind' } })
 
-    await expectUiFont('1.2.3', 'repo', 'Update failed: ')
-    await expectMono('EACCES')
+    await expectUiFont('1.2.3', 'repo', 'Update failed.', 'EACCES')
   })
 })
 
 describe('要照抄的文字維持等寬字體', () => {
-  it('settings 的指令與讀不到流程檔的原文；前面的句子不是', async () => {
+  it('settings 的指令是等寬；讀不到流程檔的原因與 openspec 跑不動的原因不是', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
+    settings.tab = 'projects'
     settings.workflowFilesError = 'EACCES: permission denied'
     await mounted(SettingsModal)
 
-    await expectMono('EACCES: permission denied')
-    await expectUiFont('Can\'t read project workflow files: ')
-    settings.tab = 'connection'
-    settings.mode = 'override'
+    await expectUiFont('Can\'t read project workflow files', 'EACCES: permission denied')
+    settings.tab = 'openspec'
+    settings.settings = { bin: null, version: null, message: 'spawn openspec ENOENT' } as never
+    await nextTick()
+    await expectUiFont('spawn openspec ENOENT')
+    settings.editingPath = true
     await nextTick()
     await expectMono('which openspec')
   })

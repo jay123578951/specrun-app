@@ -307,9 +307,15 @@ function fillOf(css: string, el: Element, states: State[]): Rgba | null {
 /** 把元素的底色疊在它祖先的實際底色上；ancestors 是祖先當下的狀態（例如滑鼠在那一列上） */
 function painted(css: string, el: Element, states: State[] = [], ancestors: State[] = []): Rgba {
   const own = fillOf(css, el, states)
-  let under: Rgba | null = null
-  for (let node = el.parentElement; node && !under; node = node.parentElement)
-    under = fillOf(css, node, ancestors)
+  const layers: Rgba[] = []
+  for (let node = el.parentElement; node && layers.at(-1)?.[3] !== 1; node = node.parentElement) {
+    const fill = fillOf(css, node, ancestors)
+    if (fill)
+      layers.push(fill)
+  }
+  const under = layers.reduceRight<Rgba | null>((below, top) => below
+    ? [0, 1, 2].map(i => top[i]! * top[3] + below[i]! * (1 - top[3])).concat(below[3]) as Rgba
+    : top, null)
   if (!own || !under || under[3] !== 1)
     throw new Error(`疊不出顏色：${el.outerHTML.slice(0, 80)}`)
   const mix = (i: 0 | 1 | 2) => own[i] * own[3] + under[i] * (1 - own[3])
@@ -456,22 +462,25 @@ describe('按鈕底色疊在實際底色上的結果（design D1）', () => {
       expectClose(painted(css, tag), '#2b2b30', 'part of')
   })
 
-  it('settings 裡的圓形與文字按鈕跟面板上的接近同值', async () => {
+  it('settings 每組淡底色上的圓形與文字按鈕', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
-    settings.tab = 'connection'
+    settings.tab = 'openspec'
     settings.diagnostics = { configPath: '/c.json', projectPath: '/p', watching: true, appVersion: '1', canReveal: true }
     mount(SettingsModal, { attachTo: document.body })
     await flushPromises()
     const css = await sheetFor()
-    const circles = document.querySelectorAll('[role="dialog"] button.icon-btn')
     const texts = document.querySelectorAll('[role="dialog"] button.btn')
-
-    expect(circles).toHaveLength(3)
-    for (const button of circles)
-      expectPair(css, button, CIRCLE, button.getAttribute('aria-label')!)
     expect(texts).toHaveLength(1)
     for (const button of texts)
-      expectPair(css, button, TEXT, button.textContent!.trim())
+      expectPair(css, button, ['#3a3a3e', '#47474a'], button.textContent!.trim())
+
+    settings.tab = 'about'
+    await flushPromises()
+    const about = await sheetFor()
+    const circles = document.querySelectorAll('[role="dialog"] button.icon-btn')
+    expect(circles).toHaveLength(3)
+    for (const button of circles)
+      expectPair(about, button, button.closest('[data-testid="environment"]') ? ['#323236', '#404044'] : CIRCLE, button.getAttribute('aria-label')!)
   })
 })

@@ -27,7 +27,7 @@ defineExpose({ topOf })
 </script>
 
 <template>
-  <div class="relative min-w-max pb-[40vh] text-[12.5px] font-mono" :style="{ paddingTop: `${ABOVE_FIRST_PX}px`, lineHeight: `${LINE_PX}px` }">
+  <div class="relative min-w-max pb-[40vh] text-ui-menu font-mono" :style="{ paddingTop: `${ABOVE_FIRST_PX}px`, lineHeight: `${LINE_PX}px` }">
     <div
       v-if="marked"
       class="absolute inset-x-0 bg-selected"

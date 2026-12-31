@@ -550,7 +550,7 @@ describe('沒有 change 可以顯示時', () => {
     expect(document.activeElement).toBe(wrapper.element)
   })
 
-  it('openspec 無法執行：橫幅在最上方，已載入的內容留在下面，Open settings 停在 Connection', async () => {
+  it('openspec 無法執行：橫幅在最上方，已載入的內容留在下面，按 Open settings 開啟 Settings', async () => {
     const wrapper = await page([active('a')])
     gateway.listChanges.mockResolvedValue(failed('cli-unavailable'))
     await useChangesStore().load()
@@ -561,7 +561,7 @@ describe('沒有 change 可以顯示時', () => {
 
     const open = vi.spyOn(useSettingsStore(), 'open').mockResolvedValue()
     await button(wrapper, 'Open settings').trigger('click')
-    expect(open).toHaveBeenCalledExactlyOnceWith('connection')
+    expect(open).toHaveBeenCalledExactlyOnceWith()
 
     useDetailStore().close()
     await settle()

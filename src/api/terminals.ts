@@ -183,7 +183,7 @@ export async function openTerminalWith(host: TerminalHost, { terminal, tool, pro
   const ai = toolOf(tool)
   const command: AiToolCommand = {
     program: '/bin/sh',
-    args: ['-c', openScript(open), 'sh', project, ai.command, `${ai.name} was not found.`, ai.installCommand, programs.open, programs.osascript],
+    args: ['-c', openScript(open), 'sh', project, ai.command, `${ai.product} was not found.`, ai.installCommand, programs.open, programs.osascript],
   }
   try {
     const run = await host.run(command, TERMINAL_OPEN_TIMEOUT_MS, undefined, ai.protectInput(text))

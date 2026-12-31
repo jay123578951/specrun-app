@@ -369,7 +369,7 @@ describe('其他情境', () => {
 
     const status = { state: 'logged-in' as const }
     gateway.loginAiTool.mockResolvedValue({ kind: 'logged-in', statuses: { claude: status, codex: status } })
-    await wrapper.get('[aria-label="Log in (Claude Code)"]').trigger('click')
+    await wrapper.get('[aria-label="Log in (Claude)"]').trigger('click')
     await flushPromises()
     expect(runs).toHaveLength(1)
     await rewrite('ds')
@@ -404,7 +404,7 @@ describe('其他情境', () => {
     gateway.loginAiTool.mockResolvedValue({ kind: 'logged-in', statuses: { claude: status(false), codex: status(true) } })
     const { wrapper, rewrite } = await opened()
     await rewrite('ds')
-    const login = wrapper.get('[aria-label="Log in (Codex)"]')
+    const login = wrapper.get('[aria-label="Log in (OpenAI)"]')
     ;(login.element as HTMLElement).focus()
     await login.trigger('click')
     await flushPromises()

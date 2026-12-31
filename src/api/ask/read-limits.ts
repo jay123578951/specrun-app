@@ -32,7 +32,7 @@ const CODEX_REQUIRE_LIMITS = [
   'wait $!',
   'checked=$?',
   'rm -f "$probe"',
-  '[ "$checked" = 42 ] || { echo "Error: the reading limits could not be applied in Codex." >&2; exit 1; }',
+  '[ "$checked" = 42 ] || { echo "Error: the reading limits could not be applied in OpenAI." >&2; exit 1; }',
 ]
 
 export interface ReadLimits {

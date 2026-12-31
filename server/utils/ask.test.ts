@@ -252,7 +252,7 @@ describe('網頁版提問', () => {
       const result = ask()
       const [pid] = await waitForPids(1)
       await vi.advanceTimersByTimeAsync(5 * 60_000)
-      expect(await result).toEqual({ kind: 'failed', reason: 'Claude Code did not finish within 5 minutes.', toolFailed: true })
+      expect(await result).toEqual({ kind: 'failed', reason: 'Claude did not finish within 5 minutes.', toolFailed: true })
       expect(isAlive(pid!)).toBe(false)
     }
     finally {

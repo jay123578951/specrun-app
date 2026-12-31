@@ -1,4 +1,4 @@
-import type { CliMode, CliSettings, CliUpdateCheck, EnvironmentDiagnostics, WorkflowFilesEntry } from '../api'
+import type { CliSettings, CliUpdateCheck, EnvironmentDiagnostics, WorkflowFilesEntry } from '../api'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { gateway } from '../api'
@@ -15,16 +15,12 @@ import { useViewStore } from './view'
  * 開關與主區的導覽狀態零耦合。
  */
 
-/**
- * 狀態列的三態：尚未驗證／成功含版本／
- * 失敗含訊息。就地呈現、不走 toast——設定盒裡有專屬位置可貼（依 projects.ts 慣例）。
- */
 export type CliStatus
-  = { kind: 'unverified' }
+  = { kind: 'unknown' }
     | { kind: 'ok', bin: string, version: string }
     | { kind: 'failed', message: string }
 
-export type SettingsTab = 'updates' | 'connection' | 'ai-tools'
+export type SettingsTab = 'openspec' | 'projects' | 'ai-tools' | 'about'
 
 export type WorkflowRowOp
   = { kind: 'updating' }
@@ -33,17 +29,13 @@ export type WorkflowRowOp
 
 export const useSettingsStore = defineStore('settings', () => {
   const isOpen = ref(false)
-  const tab = ref<SettingsTab>('updates')
+  const tab = ref<SettingsTab>('openspec')
   /** 目前生效的解析結果；null＝尚未取得（modal 首次開啟前） */
   const settings = ref<CliSettings | null>(null)
-  /** UI 上選中的模式：切到手動時先於伺服端狀態改變（套用前伺服端仍是自動） */
-  const mode = ref<CliMode>('auto')
-  /** 手動模式的路徑草稿 */
+  const editingPath = ref(false)
   const draft = ref('')
-  /**
-   * 套用失敗的訊息。與 `settings` 分開存，是「驗證與套用是同一個動作」推出來的結果：
-   * 驗證失敗時不寫入 config，目前生效的解析結果原封不動，只有狀態列改口。
-   */
+  const prefilled = ref('')
+  const draftEdited = computed(() => draft.value !== prefilled.value)
   const applyError = ref<string | null>(null)
   const applying = ref(false)
   const detecting = ref(false)
@@ -69,15 +61,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const canReveal = computed(() => diagnostics.value?.canReveal === true)
 
   const status = computed<CliStatus>(() => {
-    if (applyError.value)
-      return { kind: 'failed', message: applyError.value }
-
     const current = settings.value
     if (!current)
-      return { kind: 'unverified' }
-    // 草稿與生效中的執行檔不同＝這個路徑還沒被驗證過，不能借用上一次的成功態
-    if (mode.value === 'override' && draft.value.trim() !== (current.bin ?? ''))
-      return { kind: 'unverified' }
+      return { kind: 'unknown' }
     if (current.bin && current.version)
       return { kind: 'ok', bin: current.bin, version: current.version }
     return { kind: 'failed', message: current.message ?? 'The openspec CLI is not available.' }
@@ -87,7 +73,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const liveRefreshMissing = computed(() =>
     diagnostics.value !== null && diagnostics.value.projectPath !== null && !diagnostics.value.watching,
   )
-  const connectionAlert = computed(() => cliBroken.value || liveRefreshMissing.value)
 
   /**
    * 載入序號：每個會寫回狀態的動作各拿一號，只有最後發出的那次能寫回
@@ -95,11 +80,11 @@ export const useSettingsStore = defineStore('settings', () => {
    */
   let seq = 0
 
-  async function open(target?: SettingsTab): Promise<void> {
-    const listsBroken = useChangesStore().cliUnavailable || useSpecsStore().cliUnavailable || useArchivedStore().cliUnavailable
-    tab.value = target ?? (cliBroken.value || listsBroken ? 'connection' : 'updates')
+  async function open(): Promise<void> {
+    tab.value = 'openspec'
     isOpen.value = true
     workflowOthersOpen.value = false
+    editingPath.value = false
     void useAppUpdateStore().check()
     await refresh()
     void checkUpdate()
@@ -191,22 +176,44 @@ export const useSettingsStore = defineStore('settings', () => {
     if (mine !== seq)
       return
 
-    adopt(cli)
+    if (!editingPath.value) {
+      adopt(cli)
+    }
+    else {
+      settings.value = cli
+      if (!draftEdited.value && draft.value !== pathOf(cli)) {
+        fillDraft()
+        applyError.value = null
+      }
+    }
     diagnostics.value = env
   }
 
-  /** 收下新的解析結果：模式與草稿都跟著它走，前一次的失敗訊息就此作廢 */
+  function pathOf(current: CliSettings | null): string {
+    // 第一段命中時 bin 是命令名 `openspec` 而非路徑，填進草稿會誤導；只有帶目錄的值才預填
+    return current?.bin?.includes('/') ? current.bin : ''
+  }
+
+  function fillDraft(): void {
+    prefilled.value = pathOf(settings.value)
+    draft.value = prefilled.value
+  }
+
   function adopt(next: CliSettings): void {
     settings.value = next
-    mode.value = next.mode
-    // 第一段命中時 bin 是命令名 `openspec` 而非路徑，填進草稿會誤導；只有帶目錄的值才預填
-    draft.value = next.bin?.includes('/') ? next.bin : ''
+    fillDraft()
     applyError.value = null
   }
 
-  /** 切到手動指定：只揭露輸入欄，不動伺服端——套用才是生效的那一刻 */
-  function useManual(): void {
-    mode.value = 'override'
+  function editPath(): void {
+    fillDraft()
+    applyError.value = null
+    editingPath.value = true
+  }
+
+  function cancelEditPath(): void {
+    editingPath.value = false
+    applyError.value = null
   }
 
   /**
@@ -224,6 +231,7 @@ export const useSettingsStore = defineStore('settings', () => {
       if (mine !== seq)
         return
       adopt(result)
+      editingPath.value = false
       void checkUpdate()
       void loadWorkflowFiles()
       await reloadAfterCliChange()
@@ -260,6 +268,7 @@ export const useSettingsStore = defineStore('settings', () => {
       }
 
       adopt(result.settings)
+      editingPath.value = false
       void checkUpdate()
       void loadWorkflowFiles()
       // modal 不自動關：狀態列留著成功態，使用者關掉就看到資料已經回來
@@ -287,7 +296,6 @@ export const useSettingsStore = defineStore('settings', () => {
     void useProjectsStore().refreshBadges()
   }
 
-  /** 編輯草稿即撤下上一次的失敗訊息——狀態退回「尚未驗證」，不留過期的紅字 */
   function setDraft(value: string): void {
     draft.value = value
     applyError.value = null
@@ -316,8 +324,10 @@ export const useSettingsStore = defineStore('settings', () => {
     isOpen,
     tab,
     settings,
-    mode,
+    editingPath,
     draft,
+    draftEdited,
+    applyError,
     applying,
     detecting,
     diagnostics,
@@ -326,7 +336,6 @@ export const useSettingsStore = defineStore('settings', () => {
     status,
     cliBroken,
     liveRefreshMissing,
-    connectionAlert,
     updateCheck,
     checkingUpdate,
     workflowFiles,
@@ -342,7 +351,8 @@ export const useSettingsStore = defineStore('settings', () => {
     checkUpdate,
     loadWorkflowFiles,
     updateWorkflowFile,
-    useManual,
+    editPath,
+    cancelEditPath,
     useAuto,
     apply,
     setDraft,

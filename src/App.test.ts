@@ -768,7 +768,7 @@ describe('app.vue：Changes 頁的鍵盤、捲動位置與切回視窗', () => {
   })
 
   describe('切回 App 時檢查 AI 工具', () => {
-    async function openTab(tab: 'updates' | 'connection' | 'ai-tools') {
+    async function openTab(tab: 'openspec' | 'projects' | 'ai-tools') {
       const settings = useSettingsStore()
       settings.isOpen = true
       settings.tab = tab
@@ -790,15 +790,15 @@ describe('app.vue：Changes 頁的鍵盤、捲動位置與切回視窗', () => {
       gateway.checkAiTools.mockResolvedValue({ ok: true, statuses: { claude: { state: 'logged-in' }, codex: { state: 'logged-in' } }, selected: null })
       await focusWindow()
       expect(gateway.checkAiTools).toHaveBeenCalledTimes(3)
-      expect(codex()).toContain('Codex: Logged in')
+      expect(codex()).toContain('OpenAI: Logged in')
     })
 
-    it('沒打開 Settings、停在別的分頁、或關掉 Settings 後都不檢查', async () => {
+    it('沒打開 Settings、停在別的分類、或關掉 Settings 後都不檢查', async () => {
       await start(['a'])
       await focusWindow()
-      await openTab('updates')
+      await openTab('projects')
       await focusWindow()
-      await openTab('connection')
+      await openTab('openspec')
       await focusWindow()
       expect(gateway.checkAiTools).not.toHaveBeenCalled()
 

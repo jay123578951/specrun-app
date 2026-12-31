@@ -169,10 +169,10 @@ describe('桌面版請 AI 寫訊息', () => {
     expect(await draft({ tool: 'codex' })).toEqual({ kind: 'failed', reason: 'You\'ve hit your usage limit.' })
     expect(await draft()).toEqual({ kind: 'failed', reason: 'Error: claude was not found.' })
     tools.claude('exit 3')
-    expect(await draft()).toEqual({ kind: 'failed', reason: 'Claude Code stopped without an answer (exit code 3).' })
+    expect(await draft()).toEqual({ kind: 'failed', reason: 'Claude stopped without an answer (exit code 3).' })
     tools.claude(WAIT)
     timeoutMs = 500
-    expect(await draft()).toEqual({ kind: 'failed', reason: 'Claude Code did not finish within 2 minutes.' })
+    expect(await draft()).toEqual({ kind: 'failed', reason: 'Claude did not finish within 2 minutes.' })
   }, 15_000)
 
   it('取消後沒有留下行程，馬上再寫一次照常執行', async () => {

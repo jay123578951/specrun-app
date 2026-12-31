@@ -134,6 +134,7 @@ describe('桌面版的 AI 工具', () => {
     expect(calls.map(([, args]) => args[1])).toEqual(Array.from({ length: 2 }).fill(expect.stringContaining('-ilc')))
     expect(calls.map(([, , , limits]) => limits.timeoutMs)).toEqual([15_000, 600_000])
     expect(calls.map(([, , , limits]) => limits.outputGraceMs)).toEqual([500, 500])
+    expect(calls.map(([, , , limits]) => limits.maxOutputBytes)).toEqual([1024 * 1024, 1024 * 1024])
     expect(calls.map(call => Boolean(call[5]))).toEqual([false, true])
   })
 
@@ -172,6 +173,29 @@ describe('桌面版的 AI 工具', () => {
     shell.spawnBin.mockResolvedValue({ ok: true, result: { status: null, stdout: '', stderr: '', timedOut: true, cancelled: false, truncated: false } })
     const { loginAiTool } = await import('./ai-tools')
     expect(await loginAiTool('claude')).toEqual({ kind: 'failed', reason: 'Stopped after waiting 10 minutes for the login to finish.' })
+  })
+
+  it('登入程式印超過上限而被停掉時算失敗，不改選擇', async () => {
+    shell.spawnBin.mockResolvedValue({ ok: true, result: { status: null, stdout: 'a'.repeat(1024 * 1024), stderr: '', timedOut: false, cancelled: false, truncated: true } })
+    saved.aiTool = 'codex'
+    const { loginAiTool } = await import('./ai-tools')
+    expect(await loginAiTool('claude')).toMatchObject({ kind: 'failed' })
+    expect(shell.spawnBin).toHaveBeenCalledTimes(1)
+    expect(saved.aiTool).toBe('codex')
+    expect(persist).not.toHaveBeenCalled()
+  })
+
+  it('停止登入的指令出錯時，取消把錯誤交給呼叫端，再按一次可以停掉', async () => {
+    await install({ claude: WAIT })
+    const { loginAiTool, cancelAiToolLogin } = await import('./ai-tools')
+    const result = loginAiTool('claude')
+    await waitForLogin()
+    shell.cancelBin.mockRejectedValueOnce(new Error('ipc closed'))
+    await expect(cancelAiToolLogin()).rejects.toThrow('ipc closed')
+    expect(running.size).toBe(1)
+    await cancelAiToolLogin()
+    expect(running.size).toBe(0)
+    expect(await result).toEqual({ kind: 'cancelled' })
   })
 
   it('取消等待中的登入；沒有登入在進行時取消不會出錯', async () => {
@@ -300,7 +324,7 @@ describe('桌面版讀專案的檔案', () => {
       await vi.advanceTimersByTimeAsync(4 * 60_000)
       expect(running.get('ask:1')?.child.killed).toBe(false)
       await vi.advanceTimersByTimeAsync(60_000)
-      expect(await result).toEqual({ kind: 'failed', reason: 'Claude Code did not finish within 5 minutes.' })
+      expect(await result).toEqual({ kind: 'failed', reason: 'Claude did not finish within 5 minutes.' })
       expect(running.size).toBe(0)
     }
     finally {
@@ -311,7 +335,7 @@ describe('桌面版讀專案的檔案', () => {
   it('外殼回報輸出超過上限時寫出原因', async () => {
     await installReader('')
     shell.spawnBin.mockResolvedValueOnce({ ok: true, result: { status: null, stdout: '', stderr: '', timedOut: false, cancelled: false, truncated: true } })
-    expect(await read(() => {})).toEqual({ kind: 'failed', reason: 'Claude Code was stopped because it printed more than 64 MB.' })
+    expect(await read(() => {})).toEqual({ kind: 'failed', reason: 'Claude was stopped because it printed more than 64 MB.' })
   })
 
   it('專案資料夾不存在時不執行 AI', async () => {
@@ -406,6 +430,17 @@ describe('桌面版的選擇與設定檔', () => {
       expect(JSON.parse(file!).aiTool).toBe('claude')
       expect(await checkAiTools()).toMatchObject({ selected: 'codex' })
     }
+    expect(await reopenApp()).toMatchObject({ selected: 'claude' })
+  })
+
+  it('改選寫不進去後網頁版又改選，這次執行仍用改選的那一家，重開後用網頁版的', async () => {
+    let writable = false
+    useDisk(() => writable)
+    const { selectAiTool, checkAiTools } = await import('./ai-tools')
+    await selectAiTool('codex')
+    writable = true
+    writeFromWebVersion({ aiTool: 'claude' })
+    expect(await checkAiTools()).toMatchObject({ selected: 'codex' })
     expect(await reopenApp()).toMatchObject({ selected: 'claude' })
   })
 

@@ -20,6 +20,7 @@ interface ToolOutput {
 interface AiTool {
   id: string
   name: string
+  product: string
   command: string
   statusCommand: string
   loginCommand: string
@@ -54,7 +55,8 @@ export const SKILL_DOLLAR = /\$(?=[\w-])/g
 export const AI_TOOLS = [
   {
     id: 'claude',
-    name: 'Claude Code',
+    name: 'Claude',
+    product: 'Claude Code',
     command: 'claude',
     statusCommand: 'claude auth status',
     loginCommand: 'claude auth login',
@@ -70,7 +72,8 @@ export const AI_TOOLS = [
   },
   {
     id: 'codex',
-    name: 'Codex',
+    name: 'OpenAI',
+    product: 'Codex',
     command: 'codex',
     statusCommand: 'codex login status',
     loginCommand: 'codex login',
@@ -156,8 +159,8 @@ function toolCommand(tool: AiTool, mark: string, script: string, viaLoginShell: 
 function checkSteps(tool: AiTool): string {
   return `mark "${tool.id} begin"
 if command -v ${tool.command} >/dev/null 2>&1; then
+trap "kill \\$!; exit 143" TERM
 ${tool.statusCommand} &
-trap "kill $!; exit 143" TERM
 wait $!
 mark "${tool.id} end $?"
 else

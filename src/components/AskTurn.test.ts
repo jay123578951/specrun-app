@@ -66,13 +66,13 @@ describe('查詢過程', () => {
 
   it('查完收成一行，點了展開全部；一個地方用單數', async () => {
     const { wrapper, words, steps } = await opened(askRecord('a', 'done', { steps: askSteps(8) }))
-    expect(words('[data-test="work-toggle"]')).toBe('Looked up 8 places in 19s with Claude Code')
+    expect(words('[data-test="work-toggle"]')).toBe('Looked up 8 places in 19s with Claude')
     expect(steps()).toEqual([])
     await wrapper.get('[data-test="work-toggle"]').trigger('click')
     expect(steps()).toHaveLength(8)
     useAskStore().records = [askRecord('a', 'done', { steps: askSteps(1), tool: 'codex' })]
     await nextTick()
-    expect(words('[data-test="work-toggle"]')).toBe('Looked up 1 place in 19s with Codex')
+    expect(words('[data-test="work-toggle"]')).toBe('Looked up 1 place in 19s with OpenAI')
   })
 
   it('認不出的動作與沒有專案的動作照樣列出', async () => {
@@ -99,7 +99,7 @@ describe('查詢過程', () => {
 
   it('不知道花了幾秒的中斷不寫秒數', async () => {
     const { words } = await opened(askRecord('a', 'stopped', { seconds: null }))
-    expect(words('[data-test="work"]')).toBe('Stopped before Claude Code answered')
+    expect(words('[data-test="work"]')).toBe('Stopped before Claude answered')
   })
 })
 
@@ -117,7 +117,7 @@ describe('回答', () => {
   it('依序為專案、結論、補充內容、來源；圖片不載入，連結不能點，來源能點', async () => {
     const { wrapper, words } = await opened(askRecord('a', 'done', { answer }))
     expect(words('[data-test="answer-projects"]')).toBe('ds')
-    expect(words('article').split('Claude Code').at(-1)).toMatch(/^ ?ds ?分兩步。 ?圖 連結 ?Sources/)
+    expect(words('article').split('Claude').at(-1)).toMatch(/^ ?ds ?分兩步。 ?圖 連結 ?Sources/)
     expect(wrapper.find('article img').exists()).toBe(false)
     expect(wrapper.find('article a').exists()).toBe(false)
     expect(wrapper.findAll('[data-test="sources"] li').map(each => each.text().replace(/\s+/g, ' '))).toEqual(['badge審核退回ds', 'submit.tsLines 2–5ds'])
@@ -178,7 +178,7 @@ describe('一題裡的每一次問答', () => {
 describe('沒有回答成功', () => {
   it('寫出原因', async () => {
     const { words } = await opened(askRecord('a', 'failed'))
-    expect(words('[data-test="failure"]')).toBe('No answer from Claude CodeYou\'ve hit your limit.')
+    expect(words('[data-test="failure"]')).toBe('No answer from ClaudeYou\'ve hit your limit.')
   })
 
   it('追問時沒有能用的工具：在這一題列出工具', async () => {
@@ -204,7 +204,7 @@ describe('一題的版面與捲動', () => {
 
   it('兩次由不同工具回答時，各自寫著回答的工具', async () => {
     const { wrapper } = await opened(twoTurns('a'))
-    expect(wrapper.findAll('[data-test="work"]').map(each => each.text().split(' with ')[1])).toEqual(['Claude Code', 'Codex'])
+    expect(wrapper.findAll('[data-test="work"]').map(each => each.text().split(' with ')[1])).toEqual(['Claude', 'OpenAI'])
   })
 
   it('只有問答的區域捲動，輸入框在它下面而且不被擠掉；問題可以選取', async () => {

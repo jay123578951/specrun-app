@@ -173,7 +173,7 @@ defineExpose({ handleKey })
         >
           {{ changes.blockingError.detail }}
         </p>
-        <button type="button" class="btn-sm mt-[12px]" @click="settings.open('connection')">
+        <button type="button" class="btn-sm mt-[12px]" @click="settings.open()">
           <span class="i-lucide-settings h-[16px] w-[16px]" aria-hidden="true" />
           Open settings
         </button>

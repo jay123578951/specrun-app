@@ -90,17 +90,17 @@ describe('從兩家的輸出取得回答', () => {
   })
 
   it.each(['claude', 'codex'] as const)('%s 什麼都沒印、被停掉、逾時', (id) => {
-    const name = { claude: 'Claude Code', codex: 'Codex' }[id]
+    const name = { claude: 'Claude', codex: 'OpenAI' }[id]
     expect(read(id, {})).toEqual({ kind: 'failed', reason: `${name} stopped without an answer (exit code 0).` })
     expect(read(id, { exitCode: null })).toEqual({ kind: 'failed', reason: `${name} stopped without an answer.` })
     expect(read(id, { exitCode: null, timedOut: true })).toEqual({ kind: 'failed', reason: `${name} did not finish within 2 minutes.` })
   })
 
   it('設定檔載入時就停掉：不把設定檔印的文字當成回答或原因', () => {
-    expect(readAnswerRun('codex', { stdout: NOISE, stderr: 'Error: from zshrc', exitCode: 1, timedOut: false })).toEqual({ kind: 'failed', reason: 'Codex stopped without an answer (exit code 1).' })
+    expect(readAnswerRun('codex', { stdout: NOISE, stderr: 'Error: from zshrc', exitCode: 1, timedOut: false })).toEqual({ kind: 'failed', reason: 'OpenAI stopped without an answer (exit code 1).' })
   })
 
   it('結束代碼不是 0 時，印了回答也算沒寫成', () => {
-    expect(read('claude', { exitCode: 1, stdout: lines({ type: 'result', is_error: false, result: ANSWER }) })).toEqual({ kind: 'failed', reason: 'Claude Code stopped without an answer (exit code 1).' })
+    expect(read('claude', { exitCode: 1, stdout: lines({ type: 'result', is_error: false, result: ANSWER }) })).toEqual({ kind: 'failed', reason: 'Claude stopped without an answer (exit code 1).' })
   })
 })

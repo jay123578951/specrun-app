@@ -53,7 +53,7 @@ describe('archivedView CLI 錯誤呈現', () => {
     expect(buttonTexts(wrapper)).not.toContain('Try again')
 
     await wrapper.findAll('button').find(b => b.text() === 'Open settings')!.trigger('click')
-    expect(open).toHaveBeenCalledExactlyOnceWith('connection')
+    expect(open).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('版本過舊：說明需要 openspec 1.14 以上並附 Open settings，沒有 Try again，不出現卡片，按下會開 Settings', async () => {
@@ -69,7 +69,7 @@ describe('archivedView CLI 錯誤呈現', () => {
     expect(wrapper.findAll('[role="button"][aria-label^="Open "]')).toHaveLength(0)
 
     await wrapper.findAll('button').find(b => b.text() === 'Open settings')!.trigger('click')
-    expect(open).toHaveBeenCalledExactlyOnceWith('updates')
+    expect(open).toHaveBeenCalledExactlyOnceWith()
   })
 
   it('不是 openspec 專案：說明以 Specrun 開頭', async () => {

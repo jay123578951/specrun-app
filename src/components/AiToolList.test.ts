@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick } from 'vue'
 import { AI_TOOLS } from '../api/ai-tools'
 import { useAiToolsStore } from '../stores/ai-tools'
+import { classesIn, generate, resolve } from '../styles/uno-styles'
 import AiToolList from './AiToolList.vue'
 
 const gateway = vi.hoisted(() => ({
@@ -62,7 +63,7 @@ describe('aiToolList', () => {
 
   describe('狀態', () => {
     it('還沒有結果：依序列出兩家，都是 Checking…，沒有 Log in，圓點不能點', () => {
-      expect(wrapper.findAll('label').map(each => each.text())).toEqual(['Claude Code', 'Codex'])
+      expect(wrapper.findAll('label').map(each => each.text())).toEqual(['Claude', 'OpenAI'])
       for (const { id, name } of AI_TOOLS) {
         expect(statusText(id)).toBe(`${name}: Checking…`)
         expect(buttons(id)).toEqual([])
@@ -72,8 +73,8 @@ describe('aiToolList', () => {
 
     it('一家登入、一家沒安裝：沒安裝的有安裝指令，沒有 Log in', async () => {
       await show(IN, MISSING)
-      expect(statusText('claude')).toBe('Claude Code: Logged in')
-      expect(statusText('codex')).toBe('Codex: Not installed')
+      expect(statusText('claude')).toBe('Claude: Logged in')
+      expect(statusText('codex')).toBe('OpenAI: Not installed')
       expect(row('codex').get('code').text()).toBe('curl -fsSL https://chatgpt.com/codex/install.sh | sh')
       expect(buttons('codex')).toEqual([])
       expect(row('claude').find('code').exists()).toBe(false)
@@ -81,11 +82,11 @@ describe('aiToolList', () => {
 
     it('一家查不出來：附上原因，沒有 Log in 與安裝指令，另一家不受影響', async () => {
       await show(IN, broken('Error loading configuration'))
-      expect(statusText('codex')).toBe('Codex: Couldn\'t check')
+      expect(statusText('codex')).toBe('OpenAI: Couldn\'t check')
       expect(row('codex').text()).toContain('Error loading configuration')
       expect(buttons('codex')).toEqual([])
       expect(row('codex').find('code').exists()).toBe(false)
-      expect(statusText('claude')).toBe('Claude Code: Logged in')
+      expect(statusText('claude')).toBe('Claude: Logged in')
       expect(row('claude').text()).not.toContain('Error loading')
     })
 
@@ -94,14 +95,14 @@ describe('aiToolList', () => {
       gateway.checkAiTools.mockReturnValueOnce(new Promise(() => {}))
       void useAiToolsStore().check()
       await nextTick()
-      expect(statusText('claude')).toBe('Claude Code: Logged in')
-      expect(statusText('codex')).toBe('Codex: Not logged in')
+      expect(statusText('claude')).toBe('Claude: Logged in')
+      expect(statusText('codex')).toBe('OpenAI: Not logged in')
     })
 
     it('安裝好之後：Not installed 變成 Not logged in，安裝指令換成 Log in', async () => {
       await show(IN, MISSING)
       await show(IN, OUT)
-      expect(statusText('codex')).toBe('Codex: Not logged in')
+      expect(statusText('codex')).toBe('OpenAI: Not logged in')
       expect(row('codex').find('code').exists()).toBe(false)
       expect(buttons('codex')).toEqual(['Log in'])
     })
@@ -112,8 +113,8 @@ describe('aiToolList', () => {
         'curl -fsSL https://claude.ai/install.sh | bash',
         'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
       ])
-      for (const { id, name } of AI_TOOLS) {
-        expect(row(id).find(`[aria-label="Copy ${name} install command"]`).exists()).toBe(true)
+      for (const { id, product } of AI_TOOLS) {
+        expect(row(id).find(`[aria-label="Copy ${product} install command"]`).exists()).toBe(true)
         expect(buttons(id)).toEqual([])
         expect(radio(id).disabled).toBe(true)
       }
@@ -188,7 +189,7 @@ describe('aiToolList', () => {
     it('選定的那家登入過期：圓點留著並有 Log in，可以自己改選另一家', async () => {
       await show(OUT, IN, 'claude')
       expect(chosen()).toEqual(['claude'])
-      expect(statusText('claude')).toBe('Claude Code: Not logged in')
+      expect(statusText('claude')).toBe('Claude: Not logged in')
       expect(buttons('claude')).toEqual(['Log in'])
       radio('codex').click()
       await flushPromises()
@@ -239,7 +240,7 @@ describe('aiToolList', () => {
       const finish = holdLogin()
       await button(id, 'Log in').trigger('click')
       await finish({ kind: 'logged-in', statuses: { claude, codex: IN } })
-      expect(statusText(id)).toBe('Codex: Logged in')
+      expect(statusText(id)).toBe('OpenAI: Logged in')
       expect(buttons(id)).toEqual([])
       expect(chosen()).toEqual([id])
     })
@@ -279,7 +280,7 @@ describe('aiToolList', () => {
       await button('claude', 'Log in').trigger('click')
       await flushPromises()
       await show(IN, OUT)
-      expect(statusText('claude')).toBe('Claude Code: Logged in')
+      expect(statusText('claude')).toBe('Claude: Logged in')
       expect(row('claude').text()).not.toContain('no network')
       expect(row('claude').find('code').exists()).toBe(false)
     })
@@ -306,9 +307,53 @@ describe('aiToolList', () => {
     await button('claude', 'Log in').trigger('click')
     await flushPromises()
 
-    await wrapper.get('[aria-label="Copy Claude Code login command"]').trigger('click')
+    await wrapper.get('[aria-label="Copy Claude login command"]').trigger('click')
     await wrapper.get('[aria-label="Copy Codex install command"]').trigger('click')
     expect(writeText.mock.calls).toEqual([['claude auth login'], ['curl -fsSL https://chatgpt.com/codex/install.sh | sh']])
+  })
+
+  it('登入失敗：原因寫在同一句 Login failed. 後面，接著登入提示與指令框，每一家各自一段', async () => {
+    await show(OUT, OUT)
+    for (const { id } of AI_TOOLS) {
+      gateway.loginAiTool.mockResolvedValueOnce({ kind: 'failed', reason: `${id} broke` })
+      await button(id, 'Log in').trigger('click')
+      await flushPromises()
+    }
+    const css = await generate(classesIn(wrapper.element))
+    for (const { id, name } of AI_TOOLS) {
+      expect(statusText(id)).toBe(`${name}: Not logged in`)
+      const failure = row(id).findAll('p').find(each => each.text().startsWith('Login failed.'))!
+      expect(failure.text().replace(/\s+/g, ' ')).toBe(`Login failed. ${id} broke`)
+      const hint = row(id).findAll('p').find(each => each.text() === 'You can also log in from your terminal:')!
+      expect(resolve(css, hint.element)['margin-top']).toBe('4px')
+      const note = failure.element.closest('[role="status"]')!.parentElement!
+      expect(resolve(css, note)['padding-top']).toBe('8px')
+      expect(resolve(css, note)['padding-bottom']).toBe('16px')
+      expect(resolve(css, note)['padding-left']).toBe('28px')
+      expect(note.querySelector('.font-mono:not(code)')).toBeNull()
+    }
+  })
+
+  it('沒有要說明的事時，那一段不佔位置', async () => {
+    await show(IN, OUT)
+    const css = await generate(classesIn(wrapper.element))
+    for (const { id } of AI_TOOLS) {
+      const note = row(id).findAll('[role="status"]')[1]!.element.parentElement!
+      expect(resolve(css, note)['padding-top']).toBeUndefined()
+      expect(resolve(css, note)['padding-bottom']).toBeUndefined()
+    }
+  })
+
+  it('指令框的複製按鈕是 28px、圓角 6 的方形，點擊範圍 44px', async () => {
+    await show(MISSING, MISSING)
+    const css = await generate(classesIn(wrapper.element))
+    const copies = AI_TOOLS.map(({ id }) => row(id).get('code + button').element)
+    expect(copies).toHaveLength(2)
+    for (const copy of copies) {
+      const own = resolve(css, copy)
+      expect([own.width, own.height, own['border-radius']]).toEqual(['28px', '28px', '6px'])
+      expect(resolve(css, copy, [], 'before').inset).toBe('-8px')
+    }
   })
 
   it('螢幕報讀：狀態與原因都寫進原本就在畫面上的 role="status"', async () => {
@@ -316,7 +361,7 @@ describe('aiToolList', () => {
     expect(regions).toHaveLength(2)
     await show(IN, broken('Error loading configuration'))
     expect(row('codex').findAll('[role="status"]').map(each => each.element)).toEqual(regions)
-    expect(regions.map(each => each.textContent!.trim())).toEqual(['Codex: Couldn\'t check', 'Error loading configuration'])
+    expect(regions.map(each => each.textContent!.trim())).toEqual(['OpenAI: Couldn\'t check', 'Error loading configuration'])
     expect(radio('codex').getAttribute('aria-describedby')).toBe(regions[0]!.id)
   })
 
@@ -329,9 +374,77 @@ describe('aiToolList', () => {
     expect(new Set(names.flatMap(each => [...each])).size).toBe(2)
 
     const described = lists.flatMap(list => list.findAll('input[type="radio"]').map(each => list.get(`[id="${each.attributes('aria-describedby')}"]`)))
-    expect(described.map(each => each.text())).toEqual(['Claude Code: Logged in', 'Codex: Not logged in', 'Claude Code: Logged in', 'Codex: Not logged in'])
+    expect(described.map(each => each.text())).toEqual(['Claude: Logged in', 'OpenAI: Not logged in', 'Claude: Logged in', 'OpenAI: Not logged in'])
     expect(new Set(described.map(each => each.attributes('id'))).size).toBe(4)
     page.unmount()
+  })
+
+  it('五種狀態各用自己的顏色', async () => {
+    const color = (id: AiToolId) => row(id).get(`[id="${radio(id).getAttribute('aria-describedby')}"]`).classes().filter(name => name.startsWith('text-'))
+    expect(AI_TOOLS.map(({ id }) => color(id))).toEqual([['text-text-3'], ['text-text-3']])
+    await show(IN, OUT)
+    expect(AI_TOOLS.map(({ id }) => color(id))).toEqual([['text-done'], ['text-text-3']])
+    await show(MISSING, broken('boom'))
+    expect(AI_TOOLS.map(({ id }) => color(id))).toEqual([['text-text-3'], ['text-error']])
+  })
+
+  it('不能選的圓點比較淡；選定的那家登出後圓點仍選著、不變淡', async () => {
+    const look = async () => {
+      const css = await generate(classesIn(document.body))
+      return AI_TOOLS.map(({ id }) => {
+        const value = resolve(css, radio(id)).opacity ?? '1'
+        return Number.parseFloat(value) / (value.endsWith('%') ? 100 : 1)
+      })
+    }
+    await show(OUT, OUT)
+    for (const opacity of await look())
+      expect(opacity).toBeLessThan(1)
+
+    await show(OUT, IN, 'claude')
+    expect(await look()).toEqual([1, 1])
+    expect(radio('claude').checked).toBe(true)
+    expect(radio('claude').disabled).toBe(false)
+  })
+
+  it('沒安裝的說明寫工具本身的名稱，清單上仍是 Claude 與 OpenAI', async () => {
+    await show(MISSING, MISSING)
+    expect(AI_TOOLS.map(({ id }) => row(id).findAll('p').map(each => each.text()).find(text => text.startsWith('To install')))).toEqual([
+      'To install Claude Code, run this in your terminal:',
+      'To install Codex, run this in your terminal:',
+    ])
+    expect(wrapper.findAll('label').map(each => each.text())).toEqual(['Claude', 'OpenAI'])
+  })
+
+  it('等待中的兩顆按鈕是同一組，相距 6px', async () => {
+    await show(OUT, IN)
+    holdLogin()
+    await button('claude', 'Log in').trigger('click')
+    const group = button('claude', 'Cancel').element.parentElement!
+    const css = await generate(classesIn(document.body))
+
+    expect(resolve(css, group).gap).toBe('6px')
+  })
+
+  it('log in 與 Cancel 平常是 text-2，滑過是 text；不能按的滑過不變', async () => {
+    async function brightness(expected: [string, boolean][]) {
+      const css = await generate(classesIn(document.body))
+      const found = wrapper.findAll<HTMLButtonElement>('button.btn')
+      expect(found.map(each => [each.text(), each.element.getAttribute('aria-disabled') === 'true'])).toEqual(expected)
+      for (const { element } of found) {
+        const label = element.textContent!.trim()
+        const disabled = element.getAttribute('aria-disabled') === 'true'
+        expect(resolve(css, element).color, label).toContain('var(--sr-text-2)')
+        expect(resolve(css, element, ['hover']).color, label).toContain(disabled ? 'var(--sr-text-2)' : 'var(--sr-text)')
+        for (const child of element.querySelectorAll('*'))
+          expect(resolve(css, child).color ?? 'inherit', label).toBe('inherit')
+      }
+    }
+
+    await show(OUT, OUT)
+    await brightness([['Log in', false], ['Log in', false]])
+    holdLogin()
+    await button('claude', 'Log in').trigger('click')
+    await brightness([['Waiting for browser…', true], ['Cancel', false], ['Log in', true]])
   })
 
   it('焦點所在的按鈕消失時，焦點留在清單裡', async () => {
@@ -345,6 +458,6 @@ describe('aiToolList', () => {
 
     button('codex', 'Cancel').element.focus()
     await finish({ kind: 'cancelled' })
-    expect(document.activeElement).toBe(wrapper.element)
+    expect(document.activeElement).toBe(wrapper.get('[role="radiogroup"]').element)
   })
 })

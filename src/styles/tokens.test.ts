@@ -147,6 +147,26 @@ describe('tokens.css 色票', () => {
     expect(contrast(token('error'), token('toast'))).toBeGreaterThanOrEqual(3)
   })
 
+  it.each([
+    ['settings-group', 0.038],
+    ['settings-divider', 0.065],
+  ])('settings 的 %s 是不透明度 %f 的白', (name, alpha) => {
+    expect(tokensCss.match(new RegExp(`--sr-${name}:\\s*([^;]+);`))?.[1]).toBe(`rgb(255 255 255 / ${alpha})`)
+  })
+
+  it('settings 左邊選中的分類是 #333338，上面的 text 與滑過時的 text-3 不低於 4.5:1', () => {
+    expect(token('settings-selected')).toEqual(parseHexColor('#333338'))
+    expectReadable('text', ['settings-selected'])
+    expectReadable('text-3', ['row-hover'])
+  })
+
+  it.each(['text-3', 'done', 'attention', 'error'])('%s 在 settings 每組的底色上不低於 4.5:1', (name) => {
+    const alpha = Number(tokensCss.match(/--sr-settings-group:\s*rgb\(255 255 255 \/ ([\d.]+)\)/)![1])
+    const under = token('surface')
+    const over = (channel: number) => 255 * alpha + channel * (1 - alpha)
+    expect(contrast(token(name), { r: over(under.r), g: over(under.g), b: over(under.b) })).toBeGreaterThanOrEqual(4.5)
+  })
+
   it('沒有 --sr-parked', () => {
     expect(tokensCss).not.toContain('--sr-parked')
   })

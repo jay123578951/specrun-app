@@ -140,7 +140,7 @@ describe('打開 commit 的彈窗', () => {
 
     expect(dialog().get('h2').text()).toBe('Commit')
     expect(text('branch-line')).toBe('Commits to main')
-    expect(text('writing')).toContain('Claude Code is writing the message')
+    expect(text('writing')).toContain('Claude is writing the message')
     expect(find('writing').element.closest('[role="status"]')).not.toBeNull()
     expect(confirm().element.disabled).toBe(true)
     expect(dialog().get('[aria-label="Close"]').attributes('autofocus')).toBeDefined()
@@ -185,7 +185,7 @@ describe('打開 commit 的彈窗', () => {
     expect(text('writing')).toContain('Checking your AI tools')
     expect(tools().exists()).toBe(false)
     await finish({ ok: true, statuses: logins(true, false), selected: null })
-    expect(text('written-by')).toBe('Written by Claude Code.')
+    expect(text('written-by')).toBe('Written by Claude.')
   })
 })
 
@@ -514,7 +514,7 @@ describe('還不能用 AI 的時候', () => {
     hold(gateway.draftCommitMessage)
     await finish()
     expect(tools().exists()).toBe(false)
-    expect(text('writing')).toContain('Claude Code is writing the message')
+    expect(text('writing')).toContain('Claude is writing the message')
   })
 
   it('已經打了字：訊息不變，出現 Write again，按了才寫', async () => {
@@ -593,10 +593,18 @@ describe('還不能用 AI 的時候', () => {
 })
 
 describe('沒寫成', () => {
+  it.each([['claude', 'Claude'], ['codex', 'OpenAI']] as const)('%s 寫到一半自己停掉：原因寫 %s', async (tool, name) => {
+    serveTools(true, true, tool)
+    gateway.draftCommitMessage.mockResolvedValueOnce({ kind: 'cancelled' })
+    await open()
+
+    expect(notices()).toEqual([`${name} did not write a message${name} was stopped.`])
+  })
+
   it('同時看得到原因、工具清單與 Write again；換一家後按了才重寫', async () => {
     gateway.draftCommitMessage.mockResolvedValueOnce({ kind: 'failed', reason: 'You have hit your usage limit.' })
     await open()
-    expect(notices()).toEqual(['Claude Code did not write a messageYou have hit your usage limit.'])
+    expect(notices()).toEqual(['Claude did not write a messageYou have hit your usage limit.'])
     expect(tools().exists()).toBe(true)
     expect(message().element.value).toBe('')
 
@@ -608,7 +616,7 @@ describe('沒寫成', () => {
     gateway.draftCommitMessage.mockResolvedValue(written({ tool: 'codex' }))
     await click('write-again')
     expect(gateway.draftCommitMessage.mock.calls[1]![1].tool).toBe('codex')
-    expect(text('written-by')).toBe('Written by Codex.')
+    expect(text('written-by')).toBe('Written by OpenAI.')
     expect(tools().exists()).toBe(false)
     expect(useAiToolsStore().selected).toBe('codex')
   })

@@ -10,7 +10,7 @@ export const CODEX_READ_MCP_NAMES = [
   'off=$(printf "%s\\n" "$list" | sed -n "s/^    \\"name\\": \\(\\".*\\"\\),\\{0,1\\}\\$/\\1={enabled=false}/p")',
   'entries=$(printf "%s\\n" "$list" | grep -c "^  {")',
   'names=$(printf "%s" "$off" | grep -c .)',
-  '[ "$entries" = "$names" ] && { [ "$names" != 0 ] || [ "$list" = "[]" ]; } || { echo "Error: the MCP servers set up in Codex could not be read." >&2; exit 1; }',
+  '[ "$entries" = "$names" ] && { [ "$names" != 0 ] || [ "$list" = "[]" ]; } || { echo "Error: the MCP servers set up in OpenAI could not be read." >&2; exit 1; }',
   'off=$(printf "%s\\n" "$off" | tr "\\n" ",")',
 ]
 

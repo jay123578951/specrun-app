@@ -234,7 +234,7 @@ describe('the scripts, with stand-in tools', () => {
     const result = await run('codex', { [READ_LIMITS_VARIABLE]: '{}' })
     expect(result.exitCode).toBe(1)
     expect(result.args).toEqual([''])
-    expect(result.stderr).toBe('Error: the reading limits could not be applied in Codex.\n')
+    expect(result.stderr).toBe('Error: the reading limits could not be applied in OpenAI.\n')
   })
 
   it('does not run codex when the MCP servers cannot be read', async () => {
@@ -264,7 +264,7 @@ describe('the scripts that write commit messages', () => {
       'off=$(printf "%s\\n" "$list" | sed -n "s/^    \\"name\\": \\(\\".*\\"\\),\\{0,1\\}\\$/\\1={enabled=false}/p")',
       'entries=$(printf "%s\\n" "$list" | grep -c "^  {")',
       'names=$(printf "%s" "$off" | grep -c .)',
-      '[ "$entries" = "$names" ] && { [ "$names" != 0 ] || [ "$list" = "[]" ]; } || { echo "Error: the MCP servers set up in Codex could not be read." >&2; exit 1; }',
+      '[ "$entries" = "$names" ] && { [ "$names" != 0 ] || [ "$list" = "[]" ]; } || { echo "Error: the MCP servers set up in OpenAI could not be read." >&2; exit 1; }',
       'off=$(printf "%s\\n" "$off" | tr "\\n" ",")',
       'export CODEX_EXEC_SERVER_URL=none',
       // eslint-disable-next-line no-template-curly-in-string -- `${off%,}` 由 /bin/sh 展開

@@ -18,6 +18,7 @@ context: |
   - 複製問題，在同一題的輸入框再送一次 ← Ask again（ask-follow-up-and-diagrams 拿掉這顆按鈕；沒有回答成功或停止的那一次改用這個做法）
   - 側欄的更新卡片 ← 更新列（redesign-sidebar 改成卡片並改名）
   - Ask AI ← Ask（rename-ask-to-ask-ai 改名：畫面上左側選單與頁面標題顯示 `Ask AI`；文件裡稱呼這一頁仍寫「Ask 頁」，送出按鈕仍是 `Ask`）
+  - Settings 左邊的分類 ← Updates、Connection 分頁（redesign-settings 推翻；分類是 `openspec`、`Projects`、`AI tools`、`About`）
 
   操作流程驗證用的 dev server 起法（srun:feat 的操作流程驗證照這段起，跨 run 沿用）：
   - 先確認 5173 沒人在聽（`lsof -nP -iTCP:5173 -sTCP:LISTEN`）。有人在聽就停下來問人，不另起第二份

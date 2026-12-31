@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { SettingsTab } from '../stores/settings'
-import { nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useAppUpdateStore } from '../stores/app-update'
 import { useSettingsStore } from '../stores/settings'
+import SettingsAbout from './SettingsAbout.vue'
 import SettingsAiTools from './SettingsAiTools.vue'
-import SettingsConnection from './SettingsConnection.vue'
-import SettingsUpdates from './SettingsUpdates.vue'
+import SettingsOpenspec from './SettingsOpenspec.vue'
+import SettingsProjects from './SettingsProjects.vue'
 
 /**
  * App 的第一個 modal：疊在任何頁之上、不佔 App.vue 並排的兩塊面板——
@@ -28,10 +29,18 @@ const panel = ref<HTMLElement>()
 let opener: HTMLElement | null = null
 
 const TABS = [
-  { id: 'updates', label: 'Updates' },
-  { id: 'connection', label: 'Connection' },
-  { id: 'ai-tools', label: 'AI tools' },
+  { id: 'openspec', label: 'openspec', icon: 'i-lucide-terminal' },
+  { id: 'projects', label: 'Projects', icon: 'i-lucide-folder' },
+  { id: 'ai-tools', label: 'AI tools', icon: 'i-lucide-sparkles' },
+  { id: 'about', label: 'About', icon: 'i-lucide-info' },
 ] as const
+
+const current = computed(() => TABS.find(item => item.id === settings.tab)!)
+
+const alerts = computed<Partial<Record<SettingsTab, boolean>>>(() => ({
+  openspec: settings.cliBroken,
+  about: settings.liveRefreshMissing,
+}))
 
 const tablist = ref<HTMLElement>()
 const scroller = ref<HTMLElement>()
@@ -136,60 +145,76 @@ function focusable(): HTMLElement[] {
 
         <div
           ref="panel"
-          class="settings-panel sr-motion relative h-[520px] max-h-[88%] max-w-[560px] w-[90%] flex flex-col overflow-hidden rounded-modal bg-surface shadow-[0_0_0_1px_var(--sr-line),var(--sr-shadow-modal)] outline-none"
+          class="settings-panel sr-motion relative grid grid-cols-[184px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] h-[520px] max-h-[88%] max-w-[720px] w-[90%] overflow-hidden rounded-modal bg-surface shadow-[0_0_0_1px_var(--sr-line),var(--sr-shadow-modal)] outline-none media-compact:grid-cols-[54px_minmax(0,1fr)]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="settings-title"
           tabindex="-1"
         >
-          <header class="flex shrink-0 items-center justify-between gap-[12px] px-[24px] pt-[20px]">
-            <h2 id="settings-title" class="text-ui-page text-text font-semibold leading-[1.5]">
+          <div class="overflow-y-auto bg-panel px-[10px] pb-[10px] pt-[22px] media-compact:pt-[14px]">
+            <h2 id="settings-title" class="px-[10px] pb-[10px] text-ui-menu text-side-icon leading-[1.5] media-compact:sr-only">
               Settings
             </h2>
-            <button type="button" class="icon-btn" aria-label="Close settings" @click="settings.close()">
-              <span class="i-lucide-x h-[16px] w-[16px]" aria-hidden="true" />
-            </button>
-          </header>
-
-          <div
-            ref="tablist"
-            role="tablist"
-            aria-label="Settings sections"
-            class="btn-gap flex shrink-0 px-[24px] pt-[12px]"
-            @keydown.left.exact.prevent="step(-1)"
-            @keydown.right.exact.prevent="step(1)"
-          >
-            <button
-              v-for="item in TABS"
-              :id="`settings-tab-${item.id}`"
-              :key="item.id"
-              type="button"
-              role="tab"
-              class="tab-item inline-flex items-center gap-[6px]"
-              :class="item.id === settings.tab ? 'tab-current' : 'tab-existing'"
-              :tabindex="item.id === settings.tab ? 0 : -1"
-              :aria-selected="item.id === settings.tab"
-              aria-controls="settings-tabpanel"
-              @click="settings.tab = item.id"
+            <div
+              ref="tablist"
+              role="tablist"
+              aria-label="Settings sections"
+              aria-orientation="vertical"
+              class="flex flex-col gap-[2px]"
+              @keydown.up.exact.prevent="step(-1)"
+              @keydown.down.exact.prevent="step(1)"
             >
-              {{ item.label }}
-              <template v-if="item.id === 'connection' && settings.connectionAlert">
-                <span class="i-lucide-triangle-alert h-[14px] w-[14px] shrink-0 text-error" aria-hidden="true" />
-                <span class="sr-only">, needs attention</span>
-              </template>
-            </button>
+              <button
+                v-for="item in TABS"
+                :id="`settings-tab-${item.id}`"
+                :key="item.id"
+                type="button"
+                role="tab"
+                class="relative h-[34px] w-full flex shrink-0 items-center gap-[10px] rounded px-[10px] text-left text-ui-count transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] kbd-focus media-compact:justify-center media-compact:px-0"
+                :class="item.id === settings.tab ? 'bg-settings-selected text-text' : 'text-text-3 hover:bg-row-hover hover:text-text [&:hover>[data-tab-icon]]:text-inherit'"
+                :tabindex="item.id === settings.tab ? 0 : -1"
+                :title="item.label"
+                :aria-selected="item.id === settings.tab"
+                aria-controls="settings-tabpanel"
+                @click="settings.tab = item.id"
+              >
+                <span
+                  data-tab-icon
+                  class="h-[16px] w-[16px] shrink-0"
+                  :class="[item.icon, { 'text-side-icon': item.id !== settings.tab }]"
+                  aria-hidden="true"
+                />
+                <span class="min-w-0 flex-1 truncate media-compact:sr-only">{{ item.label }}</span>
+                <template v-if="alerts[item.id]">
+                  <span class="i-lucide-triangle-alert h-[16px] w-[16px] shrink-0 text-error media-compact:absolute media-compact:right-[-1px] media-compact:top-0 media-compact:h-[12px] media-compact:w-[12px]" aria-hidden="true" />
+                  <span class="sr-only">, needs attention</span>
+                </template>
+              </button>
+            </div>
           </div>
 
-          <div
-            id="settings-tabpanel"
-            ref="scroller"
-            role="tabpanel"
-            :aria-labelledby="`settings-tab-${settings.tab}`"
-            class="min-h-0 flex-1 overflow-y-auto px-[24px] pb-[24px] [mask-image:linear-gradient(transparent,#000_18px)] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]"
-          >
-            <SettingsUpdates v-if="settings.tab === 'updates'" @fix-connection="switchTab('connection')" />
-            <SettingsConnection v-else-if="settings.tab === 'connection'" />
-            <SettingsAiTools v-else />
+          <div class="min-h-0 min-w-0 flex flex-col">
+            <header class="h-[56px] flex shrink-0 items-center justify-between gap-[12px] pl-[26px] pr-[18px] pt-[16px] media-compact:pl-[20px]">
+              <h3 class="text-ui-page text-text font-semibold leading-[1.5]">
+                {{ settings.tab === 'openspec' && settings.editingPath ? 'Location' : current.label }}
+              </h3>
+              <button type="button" class="icon-btn" aria-label="Close settings" @click="settings.close()">
+                <span class="i-lucide-x h-[16px] w-[16px]" aria-hidden="true" />
+              </button>
+            </header>
+
+            <div
+              id="settings-tabpanel"
+              ref="scroller"
+              role="tabpanel"
+              :aria-labelledby="`settings-tab-${settings.tab}`"
+              class="min-h-0 flex-1 overflow-y-auto px-[26px] pb-[26px] pt-[12px] media-compact:px-[20px] [mask-image:linear-gradient(transparent,#000_12px)] [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin]"
+            >
+              <SettingsOpenspec v-if="settings.tab === 'openspec'" />
+              <SettingsProjects v-else-if="settings.tab === 'projects'" />
+              <SettingsAiTools v-else-if="settings.tab === 'ai-tools'" />
+              <SettingsAbout v-else />
+            </div>
           </div>
         </div>
       </div>

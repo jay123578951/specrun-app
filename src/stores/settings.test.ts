@@ -90,12 +90,14 @@ describe('settings store', () => {
     const store = await opened()
     gateway.applyCliPath.mockResolvedValue({ ok: false, message: '"/gone" does not exist.' })
 
-    store.useManual()
+    store.editPath()
     store.setDraft('/gone')
     await store.apply()
 
     expect(store.settings).toEqual(AUTO_OK)
-    expect(store.status).toEqual({ kind: 'failed', message: '"/gone" does not exist.' })
+    expect(store.status).toEqual({ kind: 'ok', bin: 'openspec', version: '1.8.2' })
+    expect(store.applyError).toBe('"/gone" does not exist.')
+    expect(store.editingPath).toBe(true)
     expect(gateway.listChanges).not.toHaveBeenCalled()
     expect(gateway.listProjects).not.toHaveBeenCalled()
   })
@@ -104,14 +106,15 @@ describe('settings store', () => {
     const store = await opened()
     gateway.applyCliPath.mockResolvedValue({ ok: true, settings: OVERRIDE_OK })
 
-    store.useManual()
+    store.editPath()
     store.setDraft('/Users/me/Library/pnpm/openspec')
     await store.apply()
 
     expect(gateway.listChanges).toHaveBeenCalledTimes(1)
     expect(gateway.listProjects).toHaveBeenCalledTimes(1)
     expect(store.isOpen).toBe(true)
-    expect(store.mode).toBe('override')
+    expect(store.settings?.mode).toBe('override')
+    expect(store.editingPath).toBe(false)
     expect(store.status).toEqual({
       kind: 'ok',
       bin: '/Users/me/Library/pnpm/openspec',
@@ -125,7 +128,7 @@ describe('settings store', () => {
     const archived = useArchivedStore()
     const load = vi.spyOn(archived, 'load')
 
-    store.useManual()
+    store.editPath()
     store.setDraft('/Users/me/Library/pnpm/openspec')
     await store.apply()
 
@@ -137,7 +140,7 @@ describe('settings store', () => {
     const store = await opened()
     gateway.applyCliPath.mockResolvedValue({ ok: true, settings: OVERRIDE_OK })
 
-    store.useManual()
+    store.editPath()
     store.setDraft('/x/openspec')
     await store.apply()
 
@@ -150,45 +153,120 @@ describe('settings store', () => {
     useSpecsStore()
     gateway.applyCliPath.mockResolvedValue({ ok: true, settings: OVERRIDE_OK })
 
-    store.useManual()
+    store.editPath()
     store.setDraft('/x/openspec')
     await store.apply()
 
     expect(gateway.listSpecs).toHaveBeenCalledTimes(1)
   })
 
-  it('草稿與生效中的執行檔不同時退回「尚未驗證」，不沿用上一次的成功態', async () => {
-    const store = await opened()
+  it('按 Change 帶入生效的路徑，Cancel 收起，下次按帶入的仍是生效的路徑', async () => {
+    gateway.getCliSettings.mockResolvedValue(OVERRIDE_OK)
+    const store = useSettingsStore()
+    await store.open()
+    expect(store.editingPath).toBe(false)
 
-    store.useManual()
-    expect(store.status).toEqual({ kind: 'unverified' })
+    store.editPath()
+    expect(store.editingPath).toBe(true)
+    expect(store.draft).toBe(OVERRIDE_OK.bin)
 
     store.setDraft('/x/openspec')
-    expect(store.status).toEqual({ kind: 'unverified' })
+    store.cancelEditPath()
+    expect(store.editingPath).toBe(false)
+
+    store.editPath()
+    expect(store.draft).toBe(OVERRIDE_OK.bin)
   })
 
-  it('編輯草稿撤下上一次的失敗訊息', async () => {
+  it('重新打開 Settings 後收起；換分類時留著', async () => {
+    const store = await opened()
+    store.editPath()
+    store.setDraft('/x/openspec')
+
+    store.tab = 'projects'
+    expect(store.editingPath).toBe(true)
+    expect(store.draft).toBe('/x/openspec')
+
+    store.close()
+    await store.open()
+    expect(store.editingPath).toBe(false)
+  })
+
+  async function openedWithLateResult() {
+    const store = await opened()
+    store.close()
+    let answer!: (result: CliSettings) => void
+    gateway.getCliSettings.mockReturnValue(new Promise<CliSettings>((resolve) => {
+      answer = resolve
+    }))
+    const opening = store.open()
+    store.editPath()
+    return {
+      store,
+      async arrive(result: CliSettings) {
+        answer(result)
+        await opening
+      },
+    }
+  }
+
+  it('打開的結果晚到：按過 Change 並改過草稿，草稿不被蓋掉', async () => {
+    const { store, arrive } = await openedWithLateResult()
+    store.setDraft('/x/openspec')
+
+    await arrive(OVERRIDE_OK)
+
+    expect(store.settings).toEqual(OVERRIDE_OK)
+    expect(store.editingPath).toBe(true)
+    expect(store.draft).toBe('/x/openspec')
+    expect(store.draftEdited).toBe(true)
+  })
+
+  it('打開的結果晚到：按過 Change 但沒改草稿，帶入新的生效路徑', async () => {
+    const { store, arrive } = await openedWithLateResult()
+    expect(store.draft).toBe('')
+
+    await arrive(OVERRIDE_OK)
+
+    expect(store.editingPath).toBe(true)
+    expect(store.draft).toBe(OVERRIDE_OK.bin)
+    expect(store.draftEdited).toBe(false)
+  })
+
+  it('草稿空白按套用出現的提示，在結果帶入路徑時消失', async () => {
+    const { store, arrive } = await openedWithLateResult()
+    await store.apply()
+    expect(store.applyError).toBe('Enter the path to the openspec executable.')
+
+    await arrive(OVERRIDE_OK)
+
+    expect(store.draft).toBe(OVERRIDE_OK.bin)
+    expect(store.applyError).toBeNull()
+  })
+
+  it('改動輸入後，上一次的失敗訊息消失', async () => {
     const store = await opened()
     gateway.applyCliPath.mockResolvedValue({ ok: false, message: 'nope' })
 
-    store.useManual()
+    store.editPath()
     store.setDraft('/gone')
     await store.apply()
-    expect(store.status.kind).toBe('failed')
+    expect(store.applyError).toBe('nope')
 
     store.setDraft('/gone2')
-    expect(store.status).toEqual({ kind: 'unverified' })
+    expect(store.applyError).toBeNull()
   })
 
   it('切回自動偵測會重跑解析並比照套用成功後重載', async () => {
     const store = await opened()
-    store.useManual()
+    store.editPath()
     gateway.redetectCli.mockResolvedValue(AUTO_OK)
 
     await store.useAuto()
 
     expect(gateway.redetectCli).toHaveBeenCalledTimes(1)
-    expect(store.mode).toBe('auto')
+    expect(store.settings?.mode).toBe('auto')
+    expect(store.editingPath).toBe(false)
     expect(gateway.listChanges).toHaveBeenCalledTimes(1)
     expect(gateway.listArchived).toHaveBeenCalledTimes(1)
   })
@@ -231,7 +309,7 @@ describe('settings store', () => {
       settle = resolve
     }))
 
-    store.useManual()
+    store.editPath()
     store.setDraft('/slow/openspec')
     const inFlight = store.apply()
 
@@ -277,7 +355,7 @@ describe('settings store', () => {
       gateway.checkCliUpdate.mockResolvedValue({ status: 'too-old' })
       gateway.applyCliPath.mockResolvedValue({ ok: true, settings: OVERRIDE_OK })
 
-      store.useManual()
+      store.editPath()
       store.setDraft('/x/openspec')
       await store.apply()
 
@@ -293,7 +371,7 @@ describe('settings store', () => {
       const store = await opened()
       gateway.applyCliPath.mockResolvedValue({ ok: true, settings: OVERRIDE_OK })
 
-      store.useManual()
+      store.editPath()
       store.setDraft('/x/openspec')
       await store.apply()
       expect(resolvers).toHaveLength(2)
@@ -312,7 +390,7 @@ describe('settings store', () => {
       gateway.redetectCli.mockResolvedValue(AUTO_OK)
       gateway.checkCliUpdate.mockResolvedValue({ status: 'available', latest: '2.0.0' })
 
-      store.useManual()
+      store.editPath()
       await store.useAuto()
 
       expect(gateway.checkCliUpdate).toHaveBeenCalledTimes(2)
@@ -324,7 +402,7 @@ describe('settings store', () => {
       await vi.waitFor(() => expect(store.updateCheck).toEqual({ status: 'current' }))
       gateway.applyCliPath.mockResolvedValue({ ok: false, message: 'nope' })
 
-      store.useManual()
+      store.editPath()
       store.setDraft('/gone')
       await store.apply()
 
@@ -352,7 +430,7 @@ describe('settings store', () => {
         settings: { mode: 'override', bin: '/x/openspec', version: null, message: 'broken' },
       })
 
-      store.useManual()
+      store.editPath()
       store.setDraft('/x/openspec')
       await store.apply()
 
@@ -618,7 +696,7 @@ describe('settings store', () => {
     })
   })
 
-  describe('打開時停在哪一頁與警示', () => {
+  describe('打開時停在哪一類與警示', () => {
     const BROKEN: CliSettings = { mode: 'auto', bin: null, version: null, message: 'x' }
     const UNAVAILABLE = { kind: 'cli-unavailable' as const, message: 'x' }
 
@@ -626,119 +704,59 @@ describe('settings store', () => {
       gateway.getDiagnostics.mockResolvedValue({ configPath: '/config.json', projectPath, watching, appVersion: '0.0.0', canReveal: true })
     }
 
-    it('不傳時停在 updates；上次停在 connection 再打開仍是 updates', async () => {
+    it.each(['projects', 'ai-tools', 'about'] as const)('上次停在 %s，再打開仍停在 openspec', async (last) => {
       const store = await opened()
-      expect(store.tab).toBe('updates')
+      expect(store.tab).toBe('openspec')
 
-      store.tab = 'connection'
+      store.tab = last
       store.close()
       await store.open()
 
-      expect(store.tab).toBe('updates')
+      expect(store.tab).toBe('openspec')
     })
 
-    it.each([
-      ['changes', () => { useChangesStore().blockingError = UNAVAILABLE }],
-      ['specs', () => { useSpecsStore().listError = UNAVAILABLE }],
-      ['archived', () => { useArchivedStore().listError = UNAVAILABLE }],
-    ])('%s 清單回報 CLI 不可用時停在 connection', async (_name, breakList) => {
-      breakList()
-      const store = await opened()
-
-      expect(store.tab).toBe('connection')
-    })
-
-    it('有指定時照指定', async () => {
-      useChangesStore().blockingError = UNAVAILABLE
-      const store = useSettingsStore()
-      gateway.getCliSettings.mockResolvedValue(AUTO_OK)
-
-      await store.open('updates')
-      expect(store.tab).toBe('updates')
-
-      useChangesStore().blockingError = null
-      await store.open('connection')
-      expect(store.tab).toBe('connection')
-    })
-
-    it('打開後才得知跑不動時 tab 不變', async () => {
-      gateway.getCliSettings.mockResolvedValue(BROKEN)
-      const store = useSettingsStore()
-      await store.open()
-
-      expect(store.cliBroken).toBe(true)
-      expect(store.connectionAlert).toBe(true)
-      expect(store.tab).toBe('updates')
-    })
-
-    async function openedThenClosedAsBroken() {
-      gateway.getCliSettings.mockResolvedValue(BROKEN)
-      const store = useSettingsStore()
-      await store.open()
-      expect(store.cliBroken).toBe(true)
-      expect(store.tab).toBe('updates')
-      store.close()
-
-      expect(useChangesStore().cliUnavailable).toBe(false)
-      expect(useSpecsStore().cliUnavailable).toBe(false)
-      expect(useArchivedStore().cliUnavailable).toBe(false)
-      return store
-    }
-
-    it('只有 Settings 自己知道跑不動：再次打開停在 connection', async () => {
-      const store = await openedThenClosedAsBroken()
-
+    it('結果回來之前就停在 openspec', () => {
       gateway.getCliSettings.mockReturnValue(new Promise(() => {}))
+      const store = useSettingsStore()
+      store.tab = 'about'
       void store.open()
 
-      expect(store.tab).toBe('connection')
+      expect(store.isOpen).toBe(true)
+      expect(store.tab).toBe('openspec')
     })
 
-    it('只有 Settings 自己知道跑不動：有指定分頁仍照指定', async () => {
-      const store = await openedThenClosedAsBroken()
+    it('打開後才得知跑不動時不換分類', async () => {
+      gateway.getCliSettings.mockResolvedValue(BROKEN)
+      const store = useSettingsStore()
+      const opening = store.open()
+      store.tab = 'projects'
+      await opening
 
-      await store.open('updates')
-
-      expect(store.tab).toBe('updates')
-    })
-
-    it('恢復可用的結果取回後關閉，再打開回到 updates', async () => {
-      const store = await openedThenClosedAsBroken()
-
-      gateway.getCliSettings.mockResolvedValue(AUTO_OK)
-      await store.open()
-      expect(store.cliBroken).toBe(false)
-      expect(store.tab).toBe('connection')
-      store.close()
-      await store.open()
-
-      expect(store.tab).toBe('updates')
+      expect(store.cliBroken).toBe(true)
+      expect(store.tab).toBe('projects')
     })
 
     it('輸入的路徑驗證失敗但原本的可用：不警示', async () => {
       const store = await opened()
       gateway.applyCliPath.mockResolvedValue({ ok: false, message: 'nope' })
-      store.useManual()
+      store.editPath()
       store.setDraft('/gone')
       await store.apply()
 
-      expect(store.status.kind).toBe('failed')
+      expect(store.status.kind).toBe('ok')
       expect(store.cliBroken).toBe(false)
-      expect(store.connectionAlert).toBe(false)
     })
 
-    it('有目前專案而即時刷新沒接上：警示', async () => {
-      diagnosed('/p', false)
+    it.each([
+      ['有目前專案而即時刷新沒接上', '/p', false, true],
+      ['沒有目前專案且沒接上', null, false, false],
+      ['有目前專案且已接上', '/p', true, false],
+    ])('%s', async (_name, projectPath, watching, missing) => {
+      diagnosed(projectPath, watching)
       const store = await opened()
 
-      expect(store.connectionAlert).toBe(true)
-    })
-
-    it('沒有目前專案且沒接上：不警示', async () => {
-      diagnosed(null, false)
-      const store = await opened()
-
-      expect(store.connectionAlert).toBe(false)
+      expect(store.liveRefreshMissing).toBe(missing)
+      expect(store.cliBroken).toBe(false)
     })
 
     it('結果還沒取得：不警示', () => {
@@ -747,17 +765,7 @@ describe('settings store', () => {
       void store.open()
 
       expect(store.cliBroken).toBe(false)
-      expect(store.connectionAlert).toBe(false)
-    })
-
-    it('分頁在結果回來之前就定好，不先顯示一頁再跳', () => {
-      useChangesStore().blockingError = UNAVAILABLE
-      gateway.getCliSettings.mockReturnValue(new Promise(() => {}))
-      const store = useSettingsStore()
-      void store.open()
-
-      expect(store.isOpen).toBe(true)
-      expect(store.tab).toBe('connection')
+      expect(store.liveRefreshMissing).toBe(false)
     })
 
     it.each([
@@ -769,58 +777,51 @@ describe('settings store', () => {
       await store.open()
 
       expect(store.cliBroken).toBe(true)
-      expect(store.connectionAlert).toBe(true)
     })
 
-    it('版本太舊不算跑不動：停在 updates、不警示', async () => {
+    it('版本太舊不算跑不動：停在 openspec、不警示', async () => {
       useArchivedStore().listError = { kind: 'cli-outdated', message: 'x' }
       gateway.getCliSettings.mockResolvedValue({ ...AUTO_OK, version: '1.13.2' })
       const store = useSettingsStore()
       await store.open()
 
-      expect(store.tab).toBe('updates')
+      expect(store.tab).toBe('openspec')
       expect(store.cliBroken).toBe(false)
-      expect(store.connectionAlert).toBe(false)
-    })
-
-    it('有目前專案且已接上：不警示', async () => {
-      const store = await opened()
-
-      expect(store.connectionAlert).toBe(false)
     })
 
     it('打開期間重新偵測才發現跑不動：出現警示但不換頁', async () => {
       const store = await opened()
       gateway.redetectCli.mockResolvedValue(BROKEN)
       gateway.listChanges.mockResolvedValue({ ok: false, targetPath: '/p', error: UNAVAILABLE })
+      store.tab = 'projects'
       await store.useAuto()
 
       expect(useChangesStore().cliUnavailable).toBe(true)
-      expect(store.connectionAlert).toBe(true)
-      expect(store.tab).toBe('updates')
+      expect(store.cliBroken).toBe(true)
+      expect(store.tab).toBe('projects')
     })
 
-    it('套用可用的路徑後警示消失、仍停在 connection，下次打開回到 updates', async () => {
+    it('套用可用的路徑後警示消失、仍停在 openspec', async () => {
       useChangesStore().blockingError = UNAVAILABLE
       gateway.getCliSettings.mockResolvedValue(BROKEN)
       const store = useSettingsStore()
       await store.open()
-      expect(store.tab).toBe('connection')
-      expect(store.connectionAlert).toBe(true)
+      expect(store.tab).toBe('openspec')
+      expect(store.cliBroken).toBe(true)
 
       gateway.applyCliPath.mockResolvedValue({ ok: true, settings: OVERRIDE_OK })
-      store.useManual()
+      store.editPath()
       store.setDraft(OVERRIDE_OK.bin!)
       await store.apply()
 
-      expect(store.connectionAlert).toBe(false)
-      expect(store.tab).toBe('connection')
+      expect(store.cliBroken).toBe(false)
+      expect(store.tab).toBe('openspec')
 
       store.close()
       gateway.getCliSettings.mockResolvedValue(OVERRIDE_OK)
       await store.open()
 
-      expect(store.tab).toBe('updates')
+      expect(store.tab).toBe('openspec')
     })
   })
 })

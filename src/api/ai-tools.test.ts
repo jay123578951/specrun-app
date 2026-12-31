@@ -330,7 +330,7 @@ describe('讀檔用的執行方式', () => {
 
   it('codex 的中途說明不是回答', async () => {
     expect((await read('codex', [MARK, message('先找檔案', 'commentary'), message('回答', 'final_answer'), message('補充', 'commentary')])).answer).toEqual({ kind: 'answered', text: '回答' })
-    expect((await read('codex', [MARK, message('先找檔案', 'commentary')])).answer).toEqual({ kind: 'failed', reason: 'Codex stopped without an answer (exit code 0).' })
+    expect((await read('codex', [MARK, message('先找檔案', 'commentary')])).answer).toEqual({ kind: 'failed', reason: 'OpenAI stopped without an answer (exit code 0).' })
     expect((await read('codex', [MARK, message('沒有 phase 的版本')])).answer).toEqual({ kind: 'answered', text: '沒有 phase 的版本' })
   })
 
@@ -344,8 +344,8 @@ describe('讀檔用的執行方式', () => {
   it('沒有回答成功的原因：額度用完、逾時、印太多、工具自己的錯誤', async () => {
     const limit = event({ type: 'turn.failed', error: { message: 'You\'ve hit your usage limit.' } })
     expect((await read('codex', [MARK, limit], { exitCode: 1 })).answer).toEqual({ kind: 'failed', reason: 'You\'ve hit your usage limit.' })
-    expect((await read('claude', [MARK], { exitCode: null, timedOut: true })).answer).toEqual({ kind: 'failed', reason: 'Claude Code did not finish within 5 minutes.' })
-    expect((await read('claude', [MARK], { exitCode: null, truncated: true })).answer).toEqual({ kind: 'failed', reason: 'Claude Code was stopped because it printed more than 64 MB.' })
+    expect((await read('claude', [MARK], { exitCode: null, timedOut: true })).answer).toEqual({ kind: 'failed', reason: 'Claude did not finish within 5 minutes.' })
+    expect((await read('claude', [MARK], { exitCode: null, truncated: true })).answer).toEqual({ kind: 'failed', reason: 'Claude was stopped because it printed more than 64 MB.' })
     expect((await read('claude', [], { exitCode: 1, stderr: `Error: zshrc\n${MARK}\nerror: unknown option\n` })).answer).toEqual({ kind: 'failed', reason: 'error: unknown option' })
   })
 
@@ -369,7 +369,7 @@ describe('讀檔用的執行方式', () => {
 
   it('專案資料夾解不開或一開始就停止時，不執行 AI', async () => {
     const missing = await read('claude', [], {}, { realPath: () => Promise.reject(new Error('no such folder')) })
-    expect(missing).toMatchObject({ answer: { kind: 'failed', reason: 'Claude Code could not start: no such folder' }, calls: [] })
+    expect(missing).toMatchObject({ answer: { kind: 'failed', reason: 'Claude could not start: no such folder' }, calls: [] })
     expect(await read('claude', [], {}, { signal: AbortSignal.abort() })).toMatchObject({ answer: { kind: 'cancelled' }, calls: [] })
   })
 })

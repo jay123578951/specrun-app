@@ -302,7 +302,7 @@ describe('/api/ask/intros', () => {
         await vi.waitFor(() => expect(tools.pids()).toHaveLength(1), { timeout: 8_000 })
         const [pid] = tools.pids()
         await vi.advanceTimersByTimeAsync(5 * 60_000)
-        expect(await writing).toEqual({ kind: 'failed', reason: 'Claude Code did not finish within 5 minutes.', toolFailed: true })
+        expect(await writing).toEqual({ kind: 'failed', reason: 'Claude did not finish within 5 minutes.', toolFailed: true })
         expect(isAlive(pid!)).toBe(false)
         expect(existsSync(join(folder, 'intros.json'))).toBe(false)
       }

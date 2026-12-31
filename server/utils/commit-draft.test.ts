@@ -16,6 +16,11 @@ vi.mock('./project-state', () => ({
   selectAiTool: vi.fn(),
   selectedAiTool: vi.fn(),
 }))
+const prompts = vi.hoisted(() => ({ tooLong: false }))
+vi.mock('../../src/api/commit/prompt', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/api/commit/prompt')>()
+  return { ...actual, buildPrompt: (...args: Parameters<typeof actual.buildPrompt>) => prompts.tooLong ? null : actual.buildPrompt(...args) }
+})
 vi.mock('./cli-resolver', () => ({ canUseLoginShell: () => process.platform === 'darwin', cliSettings: async () => ({ env: undefined }) }))
 
 const JSON_TYPE = 'application/json'
@@ -23,6 +28,7 @@ let t: ReturnType<typeof createTestRepo>
 let tools: ReturnType<typeof createFakeTools>
 
 beforeEach(() => {
+  prompts.tooLong = false
   t = createTestRepo()
   const home = t.root
   tools = createFakeTools(home)
@@ -159,13 +165,21 @@ describe('網頁版請 AI 寫訊息', () => {
     expect(tools.args()).toEqual([])
   })
 
+  it.each([
+    ['claude', 'Claude'],
+    ['codex', 'OpenAI'],
+  ])('檔案多到 %s 一次讀不完：原因寫出名稱', async (tool, name) => {
+    prompts.tooLong = true
+    expect(await draft({ tool })).toEqual({ kind: 'failed', reason: `There are too many files for ${name} to read at once.` })
+  })
+
   it('沒寫成：額度用完、結束代碼不是 0、回答沒有訊息、沒安裝', async () => {
     tools.claude(`${tools.print('out', `${JSON.stringify({ type: 'result', is_error: true, result: 'You\'ve hit your limit' })}\n`)}; exit 1`)
     expect(await draft()).toEqual({ kind: 'failed', reason: 'You\'ve hit your limit' })
     tools.claude('echo "Error: broken" >&2; exit 3')
     expect(await draft()).toEqual({ kind: 'failed', reason: 'Error: broken' })
     tools.claude(tools.print('out', claudeAnswer('')))
-    expect(await draft()).toEqual({ kind: 'failed', reason: 'Claude Code answered, but the answer has no commit message.' })
+    expect(await draft()).toEqual({ kind: 'failed', reason: 'Claude answered, but the answer has no commit message.' })
     expect(await draft({ tool: 'codex' })).toEqual({ kind: 'failed', reason: 'Error: codex was not found.' })
   }, 20_000)
 
@@ -224,7 +238,7 @@ describe('網頁版請 Codex 寫', () => {
 
   it.each([
     ['列不出來', 'echo "Error loading config.toml: bad" >&2; false', 'Error loading config.toml: bad'],
-    ['格式看不懂', 'echo "{\\"servers\\": 1}"', 'Error: the MCP servers set up in Codex could not be read.'],
+    ['格式看不懂', 'echo "{\\"servers\\": 1}"', 'Error: the MCP servers set up in OpenAI could not be read.'],
   ])('mcp 的名字%s時沒有執行 codex exec', async (_, servers, reason) => {
     tools.codex(tools.print('out', codexAnswer('m')), servers)
     expect(await draft({ tool: 'codex' })).toEqual({ kind: 'failed', reason })
@@ -256,7 +270,7 @@ describe('網頁版停止寫', () => {
       const result = draft()
       const pid = await waitForPid()
       await vi.advanceTimersByTimeAsync(2 * 60_000)
-      expect(await result).toEqual({ kind: 'failed', reason: 'Claude Code did not finish within 2 minutes.' })
+      expect(await result).toEqual({ kind: 'failed', reason: 'Claude did not finish within 2 minutes.' })
       expect(isAlive(pid)).toBe(false)
     }
     finally {

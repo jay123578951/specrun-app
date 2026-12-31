@@ -4,7 +4,11 @@ import { computed, ref, useId } from 'vue'
 import { AI_TOOLS } from '../api/ai-tools'
 import { useAiToolsStore } from '../stores/ai-tools'
 import { useFocusFallback } from '../utils/focus-fallback'
-import CopyNameButton from './CopyNameButton.vue'
+import CommandHint from './CommandHint.vue'
+import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
+
+defineProps<{ title?: string }>()
 
 const aiTools = useAiToolsStore()
 const listId = useId()
@@ -29,7 +33,7 @@ const rows = computed(() => AI_TOOLS.map((tool) => {
     login,
     loginFailure,
     command: status.state === 'not-installed'
-      ? { hint: 'To install it, run this in your terminal:', text: tool.installCommand, copyLabel: `${tool.name} install command` }
+      ? { hint: `To install ${tool.product}, run this in your terminal:`, text: tool.installCommand, copyLabel: `${tool.product} install command` }
       : loginFailure
         ? { hint: 'You can also log in from your terminal:', text: tool.loginCommand, copyLabel: `${tool.name} login command` }
         : null,
@@ -47,92 +51,89 @@ function logIn(id: AiToolId): void {
     void aiTools.logIn(id)
 }
 
-const list = ref<HTMLElement | null>(null)
+const root = ref<HTMLElement | null>(null)
+const list = computed(() => root.value?.querySelector<HTMLElement>('[role="radiogroup"]') ?? null)
 useFocusFallback(list, [() => aiTools.statuses, () => aiTools.login, () => Object.keys(aiTools.loginFailures).length])
 </script>
 
 <template>
-  <div ref="list" role="radiogroup" aria-label="AI tool to use" class="outline-none" tabindex="-1">
-    <div v-for="row in rows" :key="row.id" :data-testid="`ai-tool-${row.id}`">
-      <div class="min-h-[42px] flex flex-wrap items-center gap-x-[12px]">
-        <label class="min-h-[42px] w-[130px] flex shrink-0 items-center gap-[8px] text-ui-count text-text-2 has-[:enabled]:hover:text-text">
-          <input
-            class="kbd-focus h-[16px] w-[16px] accent-text-2 disabled:cursor-not-allowed"
-            type="radio"
-            :name="`ai-tool-${listId}`"
-            :value="row.id"
-            :checked="aiTools.active === row.id"
-            :disabled="row.state !== 'logged-in' && aiTools.active !== row.id"
-            :aria-describedby="`ai-tool-${row.id}-status-${listId}`"
-            @change="aiTools.select(row.id)"
-          >
-          {{ row.name }}
-        </label>
+  <div ref="root">
+    <SettingsGroup :title="title" :box="{ 'role': 'radiogroup', 'aria-label': 'AI tool to use', 'tabindex': '-1', 'class': 'outline-none' }">
+      <template #action>
+        <slot name="action" />
+      </template>
 
-        <p :id="`ai-tool-${row.id}-status-${listId}`" class="text-ui-sm" :class="row.color" role="status">
-          <span class="sr-only">{{ row.name }}: </span>{{ row.label }}<span v-if="row.login" class="sr-only">, waiting for the login to finish</span>
-        </p>
+      <div v-for="row in rows" :key="row.id" :data-testid="`ai-tool-${row.id}`">
+        <SettingsRow>
+          <template #lead>
+            <input
+              :id="`ai-tool-${row.id}-${listId}`"
+              class="kbd-focus m-0 h-[16px] w-[16px] shrink-0 accent-text-2 disabled:cursor-not-allowed disabled:opacity-35"
+              type="radio"
+              :name="`ai-tool-${listId}`"
+              :value="row.id"
+              :checked="aiTools.active === row.id"
+              :disabled="row.state !== 'logged-in' && aiTools.active !== row.id"
+              :aria-describedby="`ai-tool-${row.id}-status-${listId}`"
+              @change="aiTools.select(row.id)"
+            >
+          </template>
+          <template #label>
+            <label class="block" :for="`ai-tool-${row.id}-${listId}`">{{ row.name }}</label>
+          </template>
+          <template #description>
+            <span :id="`ai-tool-${row.id}-status-${listId}`" :class="row.color" role="status">
+              <span class="sr-only">{{ row.name }}: </span>{{ row.label }}<span v-if="row.login" class="sr-only">, waiting for the login to finish</span>
+            </span>
+          </template>
 
-        <div v-if="row.login || row.state === 'logged-out'" class="btn-gap ml-auto flex shrink-0">
-          <button
-            type="button"
-            class="btn"
-            :aria-label="`${loginLabel(row.login)} (${row.name})`"
-            :aria-disabled="aiTools.login !== null"
-            :aria-busy="row.login !== null"
-            @click="logIn(row.id)"
-          >
-            <span v-if="row.login" class="i-lucide-loader-circle h-[14px] w-[14px] animate-spin" aria-hidden="true" />
-            {{ loginLabel(row.login) }}
-          </button>
-          <button
-            v-if="row.login"
-            type="button"
-            class="btn"
-            :aria-label="`Cancel (${row.name})`"
-            :aria-disabled="row.login.cancelling"
-            @click="aiTools.cancelLogin()"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
+          <div v-if="row.login || row.state === 'logged-out'" class="ml-auto flex shrink-0 flex-wrap justify-end btn-gap media-compact:max-w-[min(200px,100%)]">
+            <button
+              type="button"
+              class="btn min-w-0 max-w-full media-compact:h-auto media-compact:min-h-[32px]"
+              :aria-label="`${loginLabel(row.login)} (${row.name})`"
+              :aria-disabled="aiTools.login !== null"
+              :aria-busy="row.login !== null"
+              @click="logIn(row.id)"
+            >
+              <span v-if="row.login" class="i-lucide-loader-circle h-[14px] w-[14px] animate-spin" aria-hidden="true" />
+              {{ loginLabel(row.login) }}
+            </button>
+            <button
+              v-if="row.login"
+              type="button"
+              class="btn shrink-0"
+              :aria-label="`Cancel (${row.name})`"
+              :aria-disabled="row.login.cancelling"
+              @click="aiTools.cancelLogin()"
+            >
+              Cancel
+            </button>
+          </div>
+        </SettingsRow>
 
-      <div class="pl-[24px] text-ui-sm">
-        <div role="status">
-          <div v-if="row.checkFailure || row.loginFailure" class="flex items-start gap-[8px] pb-[10px]">
-            <span class="i-lucide-triangle-alert mt-[2px] h-[16px] w-[16px] shrink-0 text-error" aria-hidden="true" />
-            <div class="min-w-0">
-              <p v-if="row.checkFailure" class="text-pretty break-words text-text-3 font-mono">
-                {{ row.checkFailure }}
+        <div :class="{ 'settings-note pl-[28px]': row.checkFailure || row.loginFailure || row.command }">
+          <div role="status">
+            <p v-if="row.checkFailure" class="break-words">
+              {{ row.checkFailure }}
+            </p>
+            <div v-if="row.loginFailure" class="flex items-start gap-[8px]" :class="{ 'mt-[4px]': row.checkFailure }">
+              <span class="i-lucide-triangle-alert mt-[2px] h-[16px] w-[16px] shrink-0 text-error" aria-hidden="true" />
+              <p class="min-w-0 break-words">
+                <span class="text-text">Login failed.</span> {{ row.loginFailure }}
               </p>
-              <template v-if="row.loginFailure">
-                <p class="text-text">
-                  Login failed
-                </p>
-                <p class="mt-0.5 text-pretty break-words text-text-3 font-mono">
-                  {{ row.loginFailure }}
-                </p>
-              </template>
             </div>
           </div>
-        </div>
 
-        <div v-if="row.command" class="pb-[10px]">
-          <p class="text-text-2">
-            {{ row.command.hint }}
-          </p>
-          <div class="min-h-[42px] flex items-center gap-[12px]">
-            <code class="min-w-0 flex-1 select-text break-words text-text font-mono">{{ row.command.text }}</code>
-            <CopyNameButton
-              :key="row.command.text"
-              :name="row.command.text"
-              :label="row.command.copyLabel"
-              class="h-[26px] w-[26px] before:-inset-[8px]"
-            />
-          </div>
+          <CommandHint
+            v-if="row.command"
+            :class="{ 'mt-[4px]': row.checkFailure || row.loginFailure }"
+            :hint="row.command.hint"
+            :command="row.command.text"
+            :copy-label="row.command.copyLabel"
+          />
         </div>
       </div>
-    </div>
+    </SettingsGroup>
   </div>
 </template>

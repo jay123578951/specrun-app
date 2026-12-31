@@ -451,18 +451,19 @@ describe('右欄的 Parked 與流程檔', () => {
     ['ahead', 'text-3', 'Newer than CLI'],
     ['unset', 'text-3', 'Not set up'],
     ['missing', 'error', 'Folder not found'],
-  ] as const)('流程檔 %s：狀態文字是 %s 色，接在專案名稱後面', async (status, color, text) => {
+  ] as const)('流程檔 %s：狀態文字是 %s 色，寫在專案名稱下面', async (status, color, text) => {
     const entry: WorkflowFilesEntry = { path: `/w/repo`, version: '1.0.0', status }
     const wrapper = await mounted(WorkflowFileRow, { entry })
     const label = byText(wrapper.element, text)
 
     expect((await look())(label).color).toEqual(token(color))
-    expect(label.previousElementSibling!.textContent!.trim()).toBe('repo')
+    expect(wrapper.element.querySelector('span[title]')!.textContent!.trim()).toBe('repo')
   })
 
   it('整個 Settings 只有落後那一列的 Update 是實心按鈕', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
+    settings.tab = 'projects'
     settings.workflowFiles = [
       { path: '/p', version: '1.0.0', status: 'behind' },
       { path: '/q', version: '1.0.0', status: 'current' },
@@ -476,10 +477,10 @@ describe('右欄的 Parked 與流程檔', () => {
     expect(solid.map(button => button.getAttribute('aria-label'))).toEqual(['Update p'])
     expect(style(solid[0]!).color).toEqual(token('primary-ink'))
 
-    settings.tab = 'connection'
+    settings.tab = 'openspec'
     await nextTick()
-    const connection = await look()
-    expect([...document.querySelectorAll('[role="dialog"] button')].filter(button => background(connection(button)).includes('--sr-primary'))).toEqual([])
+    const openspec = await look()
+    expect([...document.querySelectorAll('[role="dialog"] button')].filter(button => background(openspec(button)).includes('--sr-primary'))).toEqual([])
   })
 
   it('拆分表：卡著是 attention、✅ 是完成色、接下來是 accent', async () => {
@@ -705,11 +706,11 @@ describe('settings 開啟檔案位置的按鈕', () => {
   it('靜止時就有灰底與淡邊、圓形；不能按時移上去與按下維持原樣', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
-    settings.tab = 'connection'
+    settings.tab = 'about'
     settings.diagnostics = { configPath: '/c.json', projectPath: null, watching: true, appVersion: '1', canReveal: true }
     await mounted(SettingsModal)
     const style = await look()
-    const reveals = [...document.querySelectorAll('dl button')]
+    const reveals = [...document.querySelectorAll('[data-testid="environment"] button')]
     expect(reveals.map(button => button.getAttribute('aria-label'))).toEqual(['Open current project folder', 'Show config file in its folder'])
     const [project, config] = reveals
 
@@ -728,40 +729,30 @@ describe('settings 開啟檔案位置的按鈕', () => {
   })
 })
 
-describe('settings 的線條與單選鈕', () => {
-  it('區段之間、標題列下方與 CLI 狀態都沒有線；只有外框；單選鈕是灰色', async () => {
+describe('settings 的線條', () => {
+  it('四個分類的區塊、左邊清單與標題列都沒有線；只有外框', async () => {
     const settings = useSettingsStore()
     settings.isOpen = true
+    settings.tab = 'openspec'
     await mounted(SettingsModal)
     const dialog = document.querySelector('[role="dialog"]')!
-    const updates = await look()
-    const updatesSections = dialog.querySelectorAll('section')
-    expect(updatesSections).toHaveLength(3)
-    for (const section of updatesSections)
-      expect(borders(updates(section))).toEqual([])
 
-    settings.tab = 'connection'
-    await nextTick()
-    const style = await look()
-    const sections = dialog.querySelectorAll('section')
-    const radios = dialog.querySelectorAll('input[type="radio"]')
-
-    expect(sections).toHaveLength(2)
-    for (const section of sections)
-      expect(borders(style(section))).toEqual([])
-    expect(borders(style(dialog.querySelector('[role="tablist"]')!))).toEqual([])
-    expect(borders(style(dialog))).toEqual([])
-    expect(style(dialog)['--un-shadow']).toContain('0 0 0 1px var(--un-shadow-color, var(--sr-line),')
-    expect(borders(style(dialog.querySelector('header')!))).toEqual([])
-    expect(borders(style(dialog.querySelector('[data-testid="cli-status"]')!))).toEqual([])
-    expect(radios).toHaveLength(2)
-    for (const radio of radios)
-      expect(style(radio)['accent-color']).toEqual(token('text-2'))
+    for (const tab of ['openspec', 'projects', 'about'] as const) {
+      settings.tab = tab
+      await nextTick()
+      const style = await look()
+      for (const section of dialog.querySelectorAll('section'))
+        expect(borders(style(section))).toEqual([])
+      expect(borders(style(dialog.querySelector('[role="tablist"]')!))).toEqual([])
+      expect(borders(style(dialog))).toEqual([])
+      expect(style(dialog)['--un-shadow']).toContain('0 0 0 1px var(--un-shadow-color, var(--sr-line),')
+      expect(borders(style(dialog.querySelector('header')!))).toEqual([])
+    }
   })
 })
 
 describe('settings 的尺寸', () => {
-  async function opened(tab: 'updates' | 'connection' = 'updates') {
+  async function opened(tab: 'projects' | 'openspec' | 'about' = 'projects') {
     const settings = useSettingsStore()
     settings.isOpen = true
     settings.tab = tab
@@ -779,11 +770,11 @@ describe('settings 的尺寸', () => {
     return { settings, dialog, css, style }
   }
 
-  it('寬 560、圓角 14、標題 19／600，遮罩 53% 黑、陰影 0 24px 60px', async () => {
+  it('寬 720、圓角 14、標題 19／600，遮罩 53% 黑、陰影 0 24px 60px', async () => {
     const { dialog, css, style } = await opened()
-    const title = dialog.querySelector('h2')!
+    const title = dialog.querySelector('h3')!
 
-    expect(style(dialog)['max-width']).toBe('560px')
+    expect(style(dialog)['max-width']).toBe('720px')
     expect(style(dialog)['border-radius']).toBe('var(--radius-modal)')
     expect(css).toMatch(/--radius-modal:\s*14px/)
     expect(style(title)['font-size']).toContain('--text-ui-page-fontSize')
@@ -795,48 +786,30 @@ describe('settings 的尺寸', () => {
     expect(tokensCss).toMatch(/--sr-overlay:\s*rgb\(0 0 0 \/ 0\.53\)/)
   })
 
-  it('每個區段標題 13／600；每一列最小高 42', async () => {
-    const { settings, dialog, css, style } = await opened()
-    function expectHeadings(look: typeof style, count: number): void {
-      const headings = [...dialog.querySelectorAll('section > h3')]
-      expect(headings).toHaveLength(count)
-      for (const heading of headings) {
-        expect(look(heading)['font-size']).toContain('--text-ui-sm-fontSize')
-        expect(look(heading)['font-weight']).toContain('semibold')
-      }
-    }
-    function expectRows(look: typeof style, rows: Element[], count: number): void {
-      expect(rows).toHaveLength(count)
-      for (const row of rows)
-        expect(look(row)['min-height']).toBe('42px')
-    }
+  it('每組的小標題 13／600；每一項最小高 60', async () => {
+    const { dialog, css, style } = await opened()
+    const headings = [...dialog.querySelectorAll('section h4')]
 
-    expectHeadings(style, 1)
+    expect(headings).toHaveLength(2)
+    for (const heading of headings) {
+      expect(style(heading)['font-size']).toContain('--text-ui-sm-fontSize')
+      expect(style(heading)['font-weight']).toContain('semibold')
+    }
     expect(css).toMatch(/--text-ui-sm-fontSize:\s*13px/)
-    expectRows(style, [
-      dialog.querySelector('[data-testid="app-update"]')!.firstElementChild!,
-      dialog.querySelector('[data-testid="openspec"]')!.firstElementChild!,
-      ...[...dialog.querySelectorAll('[data-testid="workflow-row"]')].map(row => row.firstElementChild!),
-    ], 4)
-
-    settings.tab = 'connection'
-    await nextTick()
-    const connection = await look()
-    expectHeadings(connection, 2)
-    expectRows(connection, [
-      ...dialog.querySelectorAll('dl > div'),
-      dialog.querySelector('[data-testid="cli-status"]')!,
-      dialog.querySelector('input[type="radio"]')!.closest('label')!.parentElement!,
-    ], 5)
+    const rows = [...dialog.querySelectorAll('[data-testid="workflow-row"]')]
+    expect(rows).toHaveLength(2)
+    for (const row of rows)
+      expect(style(row.firstElementChild!)['min-height']).toBe('60px')
+    expect(style(dialog.querySelector('[data-testid="workflow-others-toggle"]')!)['min-height']).toBe('60px')
   })
 
-  it('開啟位置的兩顆都是 26px，點擊範圍 42px', async () => {
-    const { dialog, css, style } = await opened('connection')
-    const buttons = [...dialog.querySelectorAll('dl button')]
+  it('開啟位置的兩顆都是 28px，點擊範圍 44px', async () => {
+    const { dialog, css, style } = await opened('about')
+    const buttons = [...dialog.querySelectorAll('[data-testid="environment"] button')]
 
     expect(buttons).toHaveLength(2)
     for (const button of buttons) {
-      expect([style(button).width, style(button).height]).toEqual(['26px', '26px'])
+      expect([style(button).width, style(button).height]).toEqual(['28px', '28px'])
       expect(resolve(css, button, [], 'before').inset).toBe('-8px')
     }
   })
@@ -857,9 +830,9 @@ describe('settings 的尺寸', () => {
     }
 
     expectTextButtons(style, ['Update'])
-    settings.tab = 'connection'
+    settings.tab = 'openspec'
     await nextTick()
-    expectTextButtons(await look(), ['Detect again'])
+    expectTextButtons(await look(), ['Change'])
     expect(css).toMatch(/--fontWeight-medium:\s*500/)
   })
 
@@ -869,8 +842,9 @@ describe('settings 的尺寸', () => {
   ] as const)('%s 模式忙碌中：%s 停用，移上去維持停用靜止的樣子', async (mode, label) => {
     const settings = useSettingsStore()
     settings.isOpen = true
-    settings.tab = 'connection'
-    settings.mode = mode
+    settings.tab = 'openspec'
+    settings.settings = { mode, bin: '/opt/openspec', version: '1.14.1', message: null }
+    settings.editingPath = true
     settings.detecting = true
     await mounted(SettingsModal)
     const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
@@ -882,15 +856,6 @@ describe('settings 的尺寸', () => {
       expect(background(style(button, states))).toBe(background(style(button)))
       expect(style(button, states).color).toBe(style(button).color)
     }
-  })
-
-  it('流程檔的專案名稱不撐滿整列，狀態文字才會接在名稱旁', async () => {
-    const wrapper = await mounted(WorkflowFileRow, { entry: { path: '/w/repo', version: '1.0.0', status: 'behind' } })
-    const name = byText(wrapper.element, 'repo')
-    const style = await look()
-
-    expect(style(name).flex).toBeUndefined()
-    expect(style(name)['flex-grow']).toBeUndefined()
   })
 })
 

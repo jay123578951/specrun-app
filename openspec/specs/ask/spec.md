@@ -145,7 +145,7 @@ AI MUST NOT 能讀取檔名像密碼或金鑰的檔案，搜尋結果也 MUST NO
 
 #### Scenario: 選過 Codex
 - **WHEN** 使用者在 Settings 選了 Codex，送出問題
-- **THEN** 由 Codex 查詢並回答，那一題寫著 `Codex`
+- **THEN** 由 Codex 查詢並回答，那一題寫著 `OpenAI`
 
 ### Requirement: 還不能用 AI 的時候
 送出時沒有可以用的工具，或兩家都登入但還沒選過時，MUST NOT 送出問題，SHALL 在輸入框上方列出 `ai-tools` 的工具清單，讓使用者登入或選擇。輸入框的文字與指定的專案 SHALL 留著。登入或選擇完成後 SHALL 收起清單，MUST NOT 自動送出。清單顯示期間切回 App SHALL 重新檢查。離開 Ask 頁 MUST NOT 中斷登入。追問時 SHALL 有相同的行為，工具清單列在那一題的輸入框上方。清單旁 SHALL 說明登入或選擇之後要再送出一次。
@@ -175,7 +175,7 @@ AI 查詢時，那一題 SHALL 顯示進行中、經過的秒數，以及最近 
 
 #### Scenario: 查完
 - **WHEN** AI 做了 8 個動作，花 19 秒回答完
-- **THEN** 過程收成 `Looked up 8 places in 19s with Claude Code`，點了列出 8 個動作
+- **THEN** 過程收成 `Looked up 8 places in 19s with Claude`，點了列出 8 個動作
 
 #### Scenario: 認不出的動作
 - **WHEN** AI 做了 App 認不出是讀檔還是搜尋的動作

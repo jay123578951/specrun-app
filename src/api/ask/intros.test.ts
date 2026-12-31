@@ -211,12 +211,17 @@ describe('請 AI 寫介紹', () => {
   it.each<[string, AiToolAnswer, object]>([
     ['AI 失敗', { kind: 'failed', reason: 'limit' }, failed('limit', true)],
     ['中途停止', { kind: 'cancelled' }, { kind: 'cancelled' }],
-    ['認不出介紹', { kind: 'answered', text: 'I cannot read it.' }, failed('Claude Code did not answer with an intro.')],
+    ['認不出介紹', { kind: 'answered', text: 'I cannot read it.' }, failed('Claude did not answer with an intro.')],
   ])('%s：原本的介紹不變', async (_, answer, result) => {
     await saveHere(paths[0]!, '原本的')
     read.mockResolvedValue(answer)
     expect(await write({ replace: true })).toEqual(result)
     expect(await saved()).toEqual([mine(paths[0]!, '原本的')])
+  })
+
+  it('認不出 Codex 寫的介紹：原因寫 OpenAI', async () => {
+    read.mockResolvedValue({ kind: 'answered', text: 'I cannot read it.' })
+    expect(await write({ tool: 'codex' })).toEqual(failed('OpenAI did not answer with an intro.'))
   })
 
   it('寫好但存不進去', async () => {

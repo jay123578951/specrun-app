@@ -10,26 +10,28 @@ onMounted(() => aiTools.check())
 
 <template>
   <section data-testid="ai-tools">
-    <p class="mb-[6px] mt-[20px] text-pretty text-ui-sm text-text-3 leading-[1.5]">
+    <p class="mb-[22px] text-pretty text-ui-sm text-text-3 leading-[1.55]">
       Specrun uses the AI tool you pick here, with your own account. You log in on the tool's own
       page, so Specrun never sees your password or API key.
     </p>
 
-    <AiToolList />
-
-    <button
-      type="button"
-      class="mt-[10px] btn"
-      :aria-disabled="aiTools.checking"
-      :aria-busy="aiTools.checking"
-      @click="aiTools.check()"
-    >
-      <span
-        class="h-[14px] w-[14px]"
-        :class="aiTools.checking ? 'i-lucide-loader-circle animate-spin' : 'i-lucide-refresh-cw'"
-        aria-hidden="true"
-      />
-      Check again
-    </button>
+    <AiToolList title="Tool to use">
+      <template #action>
+        <button
+          type="button"
+          class="btn btn-ghost shrink-0 -mr-[10px] !h-[26px] !px-[10px] [--sr-control-text-hover:var(--sr-control-ghost-hover)]"
+          :aria-disabled="aiTools.checking"
+          :aria-busy="aiTools.checking"
+          @click="aiTools.check()"
+        >
+          <span
+            class="h-[14px] w-[14px]"
+            :class="aiTools.checking ? 'i-lucide-loader-circle animate-spin' : 'i-lucide-refresh-cw'"
+            aria-hidden="true"
+          />
+          Check again
+        </button>
+      </template>
+    </AiToolList>
   </section>
 </template>
