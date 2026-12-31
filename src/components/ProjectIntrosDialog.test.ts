@@ -58,7 +58,7 @@ beforeEach(() => {
     },
   })))
   serveTools(true, false, 'claude')
-  useProjectsStore().projects = ['ds', 'ui', 'EOC_TV', 'p4', 'p5'].map(name => askProject(name))
+  useProjectsStore().projects = ['ds', 'ui', 'project-1', 'p4', 'p5'].map(name => askProject(name))
 })
 
 async function opened() {
@@ -86,15 +86,15 @@ async function leave(input: ReturnType<Awaited<ReturnType<typeof opened>>['input
 
 async function fill() {
   stored = []
-  await useProjectIntrosStore().fill(['/ds', '/ui', '/EOC_TV', '/p4', '/p5'], 'claude', '怎麼做？')
+  await useProjectIntrosStore().fill(['/ds', '/ui', '/project-1', '/p4', '/p5'], 'claude', '怎麼做？')
 }
 
 describe('視窗的內容', () => {
   it('依清單順序列出；背後正在補的顯示狀態且沒有 Rewrite', async () => {
     await fill()
     const { wrapper, row, input, status } = await opened()
-    expect(wrapper.findAll('h3').map(each => each.text())).toEqual(['ds', 'ui', 'EOC_TV', 'p4', 'p5'])
-    expect(['ds', 'ui', 'EOC_TV'].map(status)).toEqual(['Reading the project', 'Reading the project', 'Reading the project'])
+    expect(wrapper.findAll('h3').map(each => each.text())).toEqual(['ds', 'ui', 'project-1', 'p4', 'p5'])
+    expect(['ds', 'ui', 'project-1'].map(status)).toEqual(['Reading the project', 'Reading the project', 'Reading the project'])
     expect(['p4', 'p5'].map(status)).toEqual(['Waiting', 'Waiting'])
     expect(wrapper.find('[data-test="rewrite"]').exists()).toBe(false)
     expect(input('ds').element.readOnly).toBe(true)
@@ -108,8 +108,8 @@ describe('視窗的內容', () => {
 
   it('還沒有介紹時輸入框是空的，有提示文字', async () => {
     const { input } = await opened()
-    expect(input('EOC_TV').element.value).toBe('')
-    expect(input('EOC_TV').attributes('placeholder')).toContain('next time')
+    expect(input('project-1').element.value).toBe('')
+    expect(input('project-1').attributes('placeholder')).toContain('next time')
   })
 
   it('讀不到時寫出原因與 Try again，沒有輸入框', async () => {
@@ -539,7 +539,7 @@ describe('補充情境', () => {
     const { input, status } = await opened()
     await type(input('ui'), '改過')
     await leave(input('ui'))
-    expect(['ds', 'ui', 'EOC_TV'].map(status)).toEqual(['', 'Saved', ''])
+    expect(['ds', 'ui', 'project-1'].map(status)).toEqual(['', 'Saved', ''])
   })
 })
 
@@ -565,7 +565,7 @@ describe('輸入框與 Rewrite 的排法', () => {
 
   it('每個專案的 Rewrite 都在輸入框裡、排在文字區後面', async () => {
     const { row } = await opened()
-    for (const name of ['ds', 'ui', 'EOC_TV']) {
+    for (const name of ['ds', 'ui', 'project-1']) {
       const box = row(name).get('[data-test="box"]')
       const controls = box.findAll('textarea, button').map(each => each.element.tagName)
       expect(controls).toEqual(['TEXTAREA', 'BUTTON'])
@@ -597,7 +597,7 @@ describe('輸入框與 Rewrite 的排法', () => {
     if (when === '介紹已經讀好')
       await useProjectIntrosStore().load()
     const { input } = await opened()
-    expect(['ds', 'ui', 'EOC_TV'].map(name => input(name).element.style.height)).toEqual(['88px', '200px', '44px'])
+    expect(['ds', 'ui', 'project-1'].map(name => input(name).element.style.height)).toEqual(['88px', '200px', '44px'])
   })
 
   it('打字與 AI 寫好之後高度跟著變', async () => {
@@ -609,8 +609,8 @@ describe('輸入框與 Rewrite 的排法', () => {
     await flushPromises()
     expect(input('ds').element.style.height).toBe('44px')
     await leave(input('ds'))
-    await rewrite('EOC_TV')
-    await runs[0]!.finish({ kind: 'written', intro: { path: '/EOC_TV', text: lines(6), by: 'ai' } })
-    expect(input('EOC_TV').element.style.height).toBe('132px')
+    await rewrite('project-1')
+    await runs[0]!.finish({ kind: 'written', intro: { path: '/project-1', text: lines(6), by: 'ai' } })
+    expect(input('project-1').element.style.height).toBe('132px')
   })
 })

@@ -6,7 +6,7 @@
 - prototype 的樹狀圖在 `src/tree.js` 的 `branches()`（挑出要畫的 commit、算中間的數量）與 `src/git.js` 的 `layout()`（決定每一筆在第幾條線、畫出線段）。兩個都是純函式，合計約 40 行。commit 內容的面板是 `git.js` 的 `commitInfo` 與 `ASIDE`。
 - 線圖套件已經查過：`@gitgraph` 停在 2021 年，`commit-graph` 與 `react-git-log` 綁 React，vscode-git-graph 的授權不能拿來用。所以自己畫。
 
-2026-12-25 在 8 個真實專案量到的：讀完所有分支的全部 commit，最多 1,575 筆（`ui`），0.05 秒、328 KB；分支最多 52 條（`EOC_TV`）。
+2026-12-25 在 8 個真實專案量到的：讀完所有分支的全部 commit，最多 1,575 筆（`ui`），0.05 秒、328 KB；分支最多 52 條（`project-1`）。
 
 ## Goals / Non-Goals
 
@@ -53,7 +53,7 @@
 - 為什麼要先讀 fetch 的設定：實測 git 2.54.0，使用者把遠端設成 `+refs/heads/*:refs/heads/*` 時，fetch 會強制覆蓋同名的本地分支，沒推的 commit 會從分支上消失。
 - partial clone 不擋補抓：實測 git 2.54.0，`--numstat` 要讀檔案內容，缺少時 git 會連到遠端下載；以 `GIT_NO_LAZY_FETCH` 擋掉時整個指令失敗，算不出行數。`git-panel` 的合併已經允許同樣的補抓。
 - `My branches` 不另外讀，從同一份資料走訪：起點為本地分支、它們對應的遠端、目前的 commit。
-- 中間的數量：每一筆沒畫出來的 commit，只算在「畫面上最下面、又走得到它」的那一格底下，合併進來的也算。按下展開的就是這些 commit 裡最新的 20 筆。用 `EOC_TV` 與 `ui` 大小的假資料量，要在 50 毫秒以內。
+- 中間的數量：每一筆沒畫出來的 commit，只算在「畫面上最下面、又走得到它」的那一格底下，合併進來的也算。按下展開的就是這些 commit 裡最新的 20 筆。用 `project-1` 與 `ui` 大小的假資料量，要在 50 毫秒以內。
 - 「別人有新進度」：不屬於自己、最新 commit 在兩週內的遠端分支，數出不在自己分支裡的 commit，大於零才算。
 
 ### D2 上次 fetch 的時間

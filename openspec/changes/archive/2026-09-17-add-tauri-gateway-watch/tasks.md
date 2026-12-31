@@ -38,5 +38,5 @@
 - [x] 7.2 以 `pnpm dev:app` 啟動桌面形態，勾選一個 task，確認左側該 change 卡片的進度數字於短暫延遲後自行更新，不需切頁
 - [x] 7.3 桌面形態下以外部編輯器修改某 change 的 tasks 檔案，確認清單自行刷新；再修改專案內 `openspec/` 以外的檔案，確認不觸發刷新（實機驗證：外部取消／回復勾選 6.1，App 詳情面板同步變動；改 README.md 與 src/ 新增刪除檔案時桌面 App 零次重新載入，靜置基準亦為零）
 - [x] 7.4 桌面形態下切換到另一個專案，分別修改新舊兩個專案的 `openspec/changes/` 內容，確認只有新專案的變動觸發刷新（實機驗證：切到 ui 後，ui 的變動令桌面 App 重新載入 12 次、specrun-app 的變動令桌面 App 重新載入 0 次；以 CLI 程序的父程序辨識，排除併跑的 Nitro server 雜訊）
-- [x] 7.5 桌面形態下開啟 Settings，確認即時刷新一項顯示為明確的已接上，不是佔位符；再把目標專案切成一個沒有 `openspec/` 的暫時項，確認該項顯示為未接上（實機驗證：目標為 ui 時顯示 Connected；目標切為當時無 openspec/ 的 EOC_TV 時顯示 Not connected）
+- [x] 7.5 桌面形態下開啟 Settings，確認即時刷新一項顯示為明確的已接上，不是佔位符；再把目標專案切成一個沒有 `openspec/` 的暫時項，確認該項顯示為未接上（實機驗證：目標為 ui 時顯示 Connected；目標切為當時無 openspec/ 的 project-1 時顯示 Not connected）
 - [x] 7.6 以瀏覽器形態（`pnpm dev`）走一遍同樣的刷新情境，確認 web 形態行為零變化（由操作流程驗證 gate 覆蓋：勾選免切頁更新 16/22→17/22、外部改檔觸發刷新、Settings 顯示 Connected，無 console error）

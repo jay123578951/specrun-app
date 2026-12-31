@@ -127,8 +127,8 @@
 選擇專案的選單，每個專案的第二行 SHALL 顯示介紹，只有一行，放不下時省略結尾。還沒有介紹的 SHALL 顯示資料夾位置。選單開著時寫好的介紹 SHALL 直接出現。選單最下面 SHALL 有 `Edit project intros`，專案很多時不用捲動也看得到；按下 SHALL 收起選單並打開 `Project intros` 視窗，MUST NOT 改變已經選的專案。
 
 #### Scenario: 有的有介紹
-- **WHEN** `ds` 有介紹、`EOC_TV` 沒有，使用者打開選單
-- **THEN** `ds` 的第二行是介紹，`EOC_TV` 的第二行是資料夾位置
+- **WHEN** `ds` 有介紹、`project-1` 沒有，使用者打開選單
+- **THEN** `ds` 的第二行是介紹，`project-1` 的第二行是資料夾位置
 
 #### Scenario: 打開視窗
 - **WHEN** 使用者選了 `ds`，再按 `Edit project intros`
@@ -150,7 +150,7 @@
 - **THEN** `ds` 出現介紹，可以修改，`Rewrite` 出現
 
 #### Scenario: 還沒有介紹
-- **WHEN** `EOC_TV` 沒有介紹，也沒有在寫
+- **WHEN** `project-1` 沒有介紹，也沒有在寫
 - **THEN** 輸入框是空的，提示文字說明下次問到這個專案時 AI 會寫
 
 ### Requirement: 顯示沒寫成的原因

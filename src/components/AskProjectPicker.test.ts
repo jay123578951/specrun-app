@@ -27,7 +27,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetAllMocks()
   gateway.listProjectIntros.mockResolvedValue({ ok: true, intros: [{ path: '/ds', text: '正式系統', by: 'ai' }] })
-  useProjectsStore().projects = [askProject('ds', true), askProject('EOC_TV')]
+  useProjectsStore().projects = [askProject('ds', true), askProject('project-1')]
 })
 
 async function opened() {
@@ -43,7 +43,7 @@ async function opened() {
 describe('選單裡的介紹', () => {
   it('有介紹的第二行是介紹，沒有的是資料夾位置', async () => {
     const { notes } = await opened()
-    expect(notes().slice(1)).toEqual(['ds正式系統', 'EOC_TV/EOC_TV'])
+    expect(notes().slice(1)).toEqual(['ds正式系統', 'project-1/project-1'])
   })
 
   it('打開視窗：選單收起，已經選的專案不變', async () => {
@@ -78,15 +78,15 @@ describe('選單裡的介紹：其他情境', () => {
   it('選單開著時寫好的介紹直接出現', async () => {
     gateway.saveProjectIntro.mockResolvedValue({ ok: true })
     const { notes } = await opened()
-    await useProjectIntrosStore().save('/EOC_TV', '電視牆')
+    await useProjectIntrosStore().save('/project-1', '測試系統')
     await flushPromises()
-    expect(notes().slice(1)).toEqual(['ds正式系統', 'EOC_TV電視牆'])
+    expect(notes().slice(1)).toEqual(['ds正式系統', 'project-1測試系統'])
   })
 
   it('介紹讀不到時第二行都是資料夾位置，Edit project intros 仍在', async () => {
     gateway.listProjectIntros.mockResolvedValue({ ok: false, message: 'broken' })
     const { notes, edit } = await opened()
-    expect(notes().slice(1)).toEqual(['ds/ds', 'EOC_TV/EOC_TV'])
+    expect(notes().slice(1)).toEqual(['ds/ds', 'project-1/project-1'])
     expect(edit().text()).toBe('Edit project intros')
   })
 
