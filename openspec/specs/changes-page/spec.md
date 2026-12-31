@@ -267,11 +267,19 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 - **THEN** 選單收起，切換按鈕消失
 
 ### Requirement: 切換選單的內容
-選單 SHALL 依序分為 `Active`、`Archived, not committed`、`Archived, not pushed`、`Parked`，沒有項目的組不顯示。Active 與封存的各組依最近修改、Parked 依 park 時間，都是新的在前。封存清單還沒列出正在看的那一筆時，它 SHALL 排在那一組的最上面。每一筆 SHALL 有狀態圖示、名稱、進度數字與時間，第二行寫狀態與目前走到的分段；Parked 的第二行只寫分段。封存的 change 沒有第二行。分段還不知道時 SHALL 省略。正在看的那一筆 SHALL 以選中的底色標示。按下一筆 SHALL 換過去並收起選單。
+選單 SHALL 依序分為 `Active`、`Archived, not committed`、`Archived, not pushed`、`Parked`，沒有項目的組不顯示。Active 與封存的各組依最近修改、Parked 依 park 時間，都是新的在前。封存清單還沒列出正在看的那一筆時，它 SHALL 排在那一組的最上面。每一筆 SHALL 有狀態圖示、名稱、進度數字與時間，第二行寫狀態與目前走到的分段；Parked 的第二行只寫分段。封存的 change 沒有第二行。分段還不知道時 SHALL 省略。還沒勾任何一項時 MUST NOT 寫分段，Parked 這時 SHALL 沒有第二行。正在看的那一筆 SHALL 以選中的底色標示。按下一筆 SHALL 換過去並收起選單。
 
 #### Scenario: 展開
 - **WHEN** `add-report` 完成 22/37、走到「前端：提報」這一段，使用者展開選單
 - **THEN** 該筆第一行為名稱、`22/37` 與時間，第二行為 `In progress` 與「前端：提報」
+
+#### Scenario: 還沒勾任何一項
+- **WHEN** 進行中的 `fix-login` 為 0/8，Parked 的 `add-search` 為 0/5，使用者展開選單
+- **THEN** `fix-login` 的第二行只有 `Not started`，`add-search` 只有一行，兩筆都不寫分段名稱
+
+#### Scenario: 做到一半的 Parked
+- **WHEN** Parked 的 `add-search` 為 2/5、走到「後端」這一段，使用者展開選單
+- **THEN** 它的第二行為「後端」
 
 #### Scenario: 換到另一筆
 - **WHEN** 使用者在 design 分頁展開選單，按下也有 design 的 `fix-login`
@@ -423,7 +431,35 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 - **THEN** `Status` 為橘色扇形圖示與 `Archived`，`Progress` 照實際進度顯示
 
 ### Requirement: 右欄的進度
-右欄 SHALL 有 `Progress`，以 tasks 檔案的 `##` 標題為分段，標題開頭的編號省略，沒有任務的分段不計。SHALL 寫出目前在第幾段（`Section 8 of 11`），並以一條分成各段的橫條表示走到哪一段：做完的為綠色，目前這段不論完成多少都整格為黃色，後面的分段依完成比例填黃色，一項都沒做的只有未完成的底色。目前這段 SHALL 為第一個還沒做完的分段。MUST NOT 列出個別任務。沒有任務時 SHALL 只顯示 `No tasks yet`。
+右欄 SHALL 有 `Progress`，以 tasks 檔案的 `##` 標題為分段，標題開頭的編號省略，沒有任務的分段不計。SHALL 寫出目前在第幾段（`Section 8 of 11`），並以一條分成各段的橫條表示走到哪一段：做完的為綠色，目前這段不論完成多少都整格為黃色，後面的分段依完成比例填黃色，一項都沒做的只有未完成的底色。勾了任何一項之後，目前這段 SHALL 為第一個還沒做完的分段。還沒勾任何一項時 SHALL 沒有目前這段：橫條每一格都只有未完成的底色，旁邊只寫共有幾段（`3 sections`）。進行中、Parked 與封存的 change 都 SHALL 照這個規則。MUST NOT 列出個別任務。沒有任務時 SHALL 只顯示 `No tasks yet`。
+
+#### Scenario: 還沒勾任何一項
+- **WHEN** 使用者打開 0/8、共 3 段的 change
+- **THEN** `Status` 為 `Not started`，`Progress` 旁寫 `3 sections`，橫條 3 格都只有未完成的底色，沒有黃色
+
+#### Scenario: 還沒勾任何一項，只有一段
+- **WHEN** 使用者打開 0/4、只有 1 段的 change
+- **THEN** `Progress` 旁寫 `1 section`
+
+#### Scenario: 還沒勾任何一項的 Parked 與封存
+- **WHEN** 使用者打開 0/8、共 3 段的 Parked，或同樣進度、還沒推的封存
+- **THEN** `Progress` 旁寫 `3 sections`，橫條 3 格都只有未完成的底色
+
+#### Scenario: 勾了第一項
+- **WHEN** 共 3 段、還沒勾任何一項，使用者勾了第 1 段 3 項中的 1 項
+- **THEN** 橫條第 1 格整格變黃，旁邊改寫 `Section 1 of 3`
+
+#### Scenario: 一次勾完第 1 段
+- **WHEN** 共 3 段、還沒勾任何一項，外部工具一次勾完第 1 段
+- **THEN** 橫條第 1 格為綠色、第 2 格整格為黃色，旁邊寫 `Section 2 of 3`
+
+#### Scenario: 先勾了後面的分段
+- **WHEN** 共 3 段、還沒勾任何一項，外部工具勾了第 3 段的其中一項
+- **THEN** 目前這段為第 1 段，旁邊寫 `Section 1 of 3`
+
+#### Scenario: 取消唯一勾選的一項
+- **WHEN** 共 3 段、只勾了 1 項，使用者取消那一項
+- **THEN** 橫條回到每一格都只有未完成的底色，旁邊寫 `3 sections`
 
 #### Scenario: 走到第 8 段
 - **WHEN** tasks.md 有 11 段，前 7 段做完，第 8 段做了一部分
@@ -462,15 +498,35 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 - **THEN** 右欄沒有 `Progress`，不寫 `No tasks yet`
 
 ### Requirement: 進度列出的分段
-做完的分段 SHALL 收成一行 `7 sections done`，按下展開。下方 SHALL 列出目前這段與接下來的分段，合計最多 4 段，其餘以 `3 more sections` 收起，按下展開。目前這段 SHALL 以黃色圓圈與較粗的字標示。分段名稱 SHALL 照檔案原文（開頭的編號與 markdown 記號不顯示），放不下時換行。右欄高度不夠時 SHALL 只有這份清單自己捲動。
+做完的分段 SHALL 收成一行 `7 sections done`，按下展開。下方 SHALL 列出目前這段與接下來的每一段，MUST NOT 收起其中任何一段。目前這段 SHALL 以黃色圓圈與較粗的字標示。還沒勾任何一項時 SHALL 從第 1 段列起，每一段都 SHALL 為灰色圓圈與一般字重。分段名稱 SHALL 照檔案原文（開頭的編號與 markdown 記號不顯示），放不下時換行。右欄高度不夠時 SHALL 只有這份清單自己捲動，MUST NOT 顯示捲軸。清單下方還有內容時，清單最底下 SHALL 逐漸淡出，樣子與左側的專案清單相同；捲到底時 MUST NOT 淡出，下方剩 1px 以內時 SHALL 視為捲到底。清單放不下時 SHALL 可以用鍵盤移到清單上捲動；內容只比清單高出 1px 以內時 SHALL 視為放得下。換到另一筆時，清單 SHALL 回到最上面。
 
 #### Scenario: 中間的分段
 - **WHEN** 11 段中做完 3 段
-- **THEN** 由上到下為 `3 sections done`、第 4 到第 7 段、`4 more sections`，第 4 段為黃色圓圈與粗體
+- **THEN** 由上到下為 `3 sections done`、第 4 到第 11 段，第 4 段為黃色圓圈與粗體
+
+#### Scenario: 還沒勾任何一項
+- **WHEN** 使用者打開共 6 段、還沒勾任何一項的 change
+- **THEN** 由上到下為第 1 到第 6 段，6 段都是灰色圓圈與一般字重，沒有做完的那一行
+
+#### Scenario: 清單放不下
+- **WHEN** 視窗矮到清單放不下所有分段，使用者往下捲到最後一段
+- **THEN** 捲動前清單最底下逐漸淡出；捲到底後最後一段是完整的亮度
+
+#### Scenario: 清單放得下
+- **WHEN** 所有分段都看得到
+- **THEN** 清單沒有任何地方淡出
+
+#### Scenario: 展開後放不下
+- **WHEN** 清單原本放得下，使用者展開做完的分段後變成放不下
+- **THEN** 下方還有內容時，清單最底下立即開始淡出；收起後不再淡出
+
+#### Scenario: 用鍵盤捲動
+- **WHEN** 清單放不下，使用者用 Tab 移到清單上，按 ↓
+- **THEN** 清單往下捲，內文不動
 
 #### Scenario: 換到另一筆
-- **WHEN** 使用者展開做完的分段後，換到另一筆 change
-- **THEN** 另一筆的分段為收起的狀態
+- **WHEN** 使用者展開做完的分段並把清單往下捲，再換到另一筆 change
+- **THEN** 另一筆的分段為收起的狀態，清單在最上面
 
 #### Scenario: Restore 之後
 - **WHEN** 使用者看著 Parked 並展開了分段，按下 Restore 且搬移完成

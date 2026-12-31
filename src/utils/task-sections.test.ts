@@ -85,6 +85,15 @@ describe('taskSections', () => {
     expect(currentSection(sections)?.title).toBe('B')
   })
 
+  it.each([
+    ['全部沒勾', '## 1. A\n- [ ] a\n## 2. B\n- [ ] b\n', undefined],
+    ['只有一段且沒勾', '## 1. A\n- [ ] a\n', undefined],
+    ['先勾了後面的分段', '## 1. A\n- [ ] a\n## 2. B\n- [x] b\n- [ ] c\n', 'A'],
+    ['一次勾完第 1 段', '## 1. A\n- [x] a\n- [x] b\n## 2. B\n- [ ] c\n', 'B'],
+  ])('%s', (_, source, title) => {
+    expect(currentSection(parse(source))?.title).toBe(title)
+  })
+
   it('沒有任務：沒有分段，也沒有目前分段', () => {
     expect(parse('')).toEqual([])
     expect(parse('## 1. A\n\n文字\n')).toEqual([])

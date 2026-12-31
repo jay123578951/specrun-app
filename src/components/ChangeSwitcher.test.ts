@@ -5,6 +5,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { normalizeParkedList } from '../api/normalize-parked'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
 import { useGitStore } from '../stores/git'
@@ -392,13 +393,30 @@ describe('選單的內容', () => {
     expect(cells('qq')).toEqual(['qq', '3/8', 'time unknown'])
   })
 
+  it('還沒勾任何一項：進行中只寫 Not started，Parked 沒有第二行', async () => {
+    const unchecked = normalizeParkedList({ parkAvailable: true, entries: [
+      { name: 'pp', parkedAt: new Date(NOW - 9 * DAY).toISOString(), tasks: `## Build\n${'- [ ] t\n'.repeat(5)}` },
+    ] })
+    if (!unchecked.ok)
+      throw new Error('normalize failed')
+    const { open, row } = await mountWith([active('aa'), active('bb', 0, 8)], unchecked.items, 'aa')
+    gateway.getChangeDetail.mockResolvedValue({ ok: true, detail: detailOf('bb', '## Build\n- [ ] b\n') })
+    await open()
+    await flushPromises()
+
+    expect(gateway.getChangeDetail).toHaveBeenCalledWith('bb')
+    const cells = (name: string) => [...row(name).get('button').element.children].slice(1).map(el => el.textContent!.trim())
+    expect(cells('bb')).toEqual(['bbNot started', '0/8', '2d ago'])
+    expect(cells('pp')).toEqual(['pp', '0/5', '9d ago'])
+  })
+
   it('展開時補抓還沒有的分段，抓到後出現', async () => {
     const { open, row } = await mountWith([active('aa'), active('bb')], [], 'aa')
     let arrive!: (result: unknown) => void
     gateway.getChangeDetail.mockClear().mockReturnValue(new Promise(resolve => (arrive = resolve)))
     await open()
     expect(text(row('bb').get('button'))).toBe('bbIn progress1/22d ago')
-    arrive({ ok: true, detail: detailOf('bb', '## Build\n- [ ] b\n') })
+    arrive({ ok: true, detail: detailOf('bb', '## Build\n- [x] a\n- [ ] b\n') })
     await flushPromises()
     expect(gateway.getChangeDetail.mock.calls).toEqual([['bb']])
     expect(row('bb').text()).toContain('Build')

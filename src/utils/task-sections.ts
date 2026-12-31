@@ -43,5 +43,7 @@ export function taskSections(source: string): TaskSection[] {
 }
 
 export function currentSection(sections: readonly TaskSection[]): TaskSection | null {
+  if (sections.every(section => section.completedTasks === 0))
+    return null
   return sections.find(section => section.completedTasks < section.totalTasks) ?? null
 }

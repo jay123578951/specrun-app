@@ -443,6 +443,28 @@ describe('內容', () => {
   })
 })
 
+describe('分段清單的鍵盤捲動', () => {
+  it('焦點在放不下的分段清單上按 ↑↓：不攔下按鍵，內文不動', async () => {
+    const wrapper = await page([active('a')])
+    const list = wrapper.get('aside ol').element.parentElement!.parentElement!
+    const body = wrapper.get('.md-body').element.closest<HTMLElement>('.overflow-y-auto')!
+    const style = document.head.appendChild(document.createElement('style'))
+    style.textContent = await generate(classesIn(list))
+    onTestFinished(() => style.remove())
+    Object.defineProperty(list, 'scrollHeight', { value: 500, configurable: true })
+    Object.defineProperty(list, 'clientHeight', { value: 300, configurable: true })
+    const { handleKey } = wrapper.vm as unknown as { handleKey: (event: KeyboardEvent) => void }
+    list.addEventListener('keydown', handleKey)
+
+    for (const key of ['ArrowDown', 'ArrowUp']) {
+      body.scrollTop = 100
+      const event = new KeyboardEvent('keydown', { key, cancelable: true })
+      list.dispatchEvent(event)
+      expect([event.defaultPrevented, body.scrollTop], key).toEqual([false, 100])
+    }
+  })
+})
+
 describe('換內容時的淡入', () => {
   afterEach(() => vi.restoreAllMocks())
 

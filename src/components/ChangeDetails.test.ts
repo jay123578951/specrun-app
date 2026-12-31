@@ -211,11 +211,78 @@ describe('progress', () => {
     expect(wrapper.get('[role=progressbar]').attributes()).toMatchObject({ 'aria-valuenow': '8', 'aria-valuemax': '15' })
   })
 
-  it('還沒勾任何一項：第 1 格也是黃的', async () => {
-    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([0, 1], [0, 1])]))
-    const { bar, buttons } = await open()
-    expect(bar()).toEqual(['current', 'left'])
-    expect(buttons()).toEqual([])
+  it.each([
+    ['進行中', 'active', 3, '3 sections'],
+    ['只有一段', 'active', 1, '1 section'],
+    ['Parked', 'parked', 3, '3 sections'],
+    ['封存', 'archived', 3, '3 sections'],
+  ])('還沒勾任何一項（%s）：沒有目前這段，只寫共有幾段', async (_, source, count, label) => {
+    const files = withTasks([tasksOf(...Array.from({ length: count }).fill([0, 2]) as [number, number][])])
+    gateway.getChangeDetail.mockImplementation(files)
+    gateway.getParkedDetail.mockImplementation(files)
+    gateway.getArchivedDetail.mockImplementation(files)
+    if (source === 'active')
+      useChangesStore().changes = [active('x', 0, count * 2)]
+    if (source === 'parked')
+      useChangesStore().parked = [parked('x')]
+    if (source === 'archived')
+      await useDetailStore().showArchived({ dir: '2026-06-22-x', name: 'x', stage: 'unpushed', archivedAt: '2026-06-22', completedTasks: 0, totalTasks: count * 2, status: 'in-progress', lastModified: NOW })
+    else
+      await useDetailStore().show('x', source === 'parked')
+    const wrapper = mount(ChangeDetails)
+    await flushPromises()
+
+    expect(wrapper.get('section header span').text()).toBe(label)
+    expect(wrapper.get('dd').text()).toBe({ active: 'Not started', parked: 'Parked', archived: 'Archived' }[source])
+    expect(wrapper.findAll('li')).toHaveLength(count)
+    expect(wrapper.find('section[aria-labelledby="progress-heading"] button').exists()).toBe(false)
+    const cells = wrapper.findAll('[role=progressbar] > *')
+    expect(cells).toHaveLength(count)
+    for (const cell of cells) {
+      expect(cell.classes()).toContain('bg-track')
+      expect(cell.get<HTMLElement>('.bg-progress').element.style.width).toBe('0%')
+    }
+    expect(wrapper.find('[aria-current]').exists()).toBe(false)
+    for (const item of wrapper.findAll('li')) {
+      expect(item.classes()).not.toContain('font-semibold')
+      expect(item.get('[aria-hidden]').classes()).toContain('shadow-[inset_0_0_0_1.5px_var(--sr-step-ring)]')
+    }
+  })
+
+  it('勾第一項與取消：立即切換', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([0, 3], [0, 1], [0, 1])]))
+    gateway.toggleTask.mockResolvedValue({ ok: true })
+    const { wrapper, bar } = await open()
+    const label = () => wrapper.get('section header span').text()
+    expect(label()).toBe('3 sections')
+    const written = useDetailStore().toggleTask(1)
+    await nextTick()
+    expect(label()).toBe('Section 1 of 3')
+    expect(bar()).toEqual(['current', 'left', 'left'])
+    await written
+    void useDetailStore().toggleTask(1)
+    await nextTick()
+    expect(label()).toBe('3 sections')
+    expect(bar()).toEqual(['left', 'left', 'left'])
+    expect(wrapper.find('[aria-current]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['一次勾完第 1 段', [[3, 3], [0, 2], [0, 2]], 'Section 2 of 3', ['done', 'current', 'left'], 'S2', ['0%']],
+    ['先勾了後面的分段', [[0, 3], [0, 2], [1, 2]], 'Section 1 of 3', ['current', 'left', 'left'], 'S1', ['0%', '50%']],
+  ] as const)('還沒勾時外部工具%s', async (_, after, label, cells, step, widths) => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([0, 3], [0, 2], [0, 2])]))
+    const { wrapper, bar } = await open()
+    expect(wrapper.get('section header span').text()).toBe('3 sections')
+
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf(...after.map(([done, total]): [number, number] => [done, total]))]))
+    await useDetailStore().refresh()
+    await flushPromises()
+
+    expect(wrapper.get('section header span').text()).toBe(label)
+    expect(bar()).toEqual(cells)
+    expect(wrapper.get('[aria-current=step]').text()).toBe(step)
+    expect(wrapper.findAll('[role=progressbar] > .bg-track .bg-progress').map(fill => (fill.element as HTMLElement).style.width)).toEqual(widths)
   })
 
   it('後面的分段先做了一部分：那一格依完成比例填黃色，目前這段仍是整格', async () => {
@@ -230,7 +297,7 @@ describe('progress', () => {
   it('全部做完：不寫第幾段，只有一行，按下展開', async () => {
     gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 1], [2, 2], [1, 1], [1, 1])]))
     const { wrapper, bar, titles, button } = await open()
-    expect(wrapper.text()).not.toMatch(/Section \d/)
+    expect(wrapper.find('section header span').exists()).toBe(false)
     expect(bar()).toEqual(['done', 'done', 'done', 'done'])
     expect(titles()).toEqual([])
     await button('All 4 sections done')!.trigger('click')
@@ -275,30 +342,11 @@ describe('progress', () => {
     expect(titles()).toEqual(['S2'])
   })
 
-  it.each([
-    [4, null],
-    [5, '1 more section'],
-    [8, '4 more sections'],
-  ])('還有 %i 段沒做完：先列 4 段，其餘收成 %s', async (left, label) => {
+  it.each([4, 5, 8])('還有 %i 段沒做完：全部列出，沒有收合的按鈕', async (left) => {
     gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 1], ...Array.from({ length: left }).fill([0, 1]) as [number, number][])]))
-    const { titles, buttons, button } = await open()
-    expect(titles()).toEqual(['S2', 'S3', 'S4', 'S5'])
-    expect(buttons().slice(1)).toEqual(label ? [label] : [])
-    if (!label)
-      return
-    await button(label)!.trigger('click')
-    expect(titles()).toHaveLength(left)
+    const { titles, buttons } = await open()
+    expect(titles()).toEqual(Array.from({ length: left }, (_, i) => `S${i + 2}`))
     expect(buttons()).toEqual(['1 section done'])
-  })
-
-  it('用鍵盤展開其餘分段：按鈕消失後焦點移到清單', async () => {
-    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf(...Array.from({ length: 6 }).fill([0, 1]) as [number, number][])]))
-    const { wrapper, button } = await open()
-    const more = button('2 more sections')!.element as HTMLElement
-    more.focus()
-    more.click()
-    await flushPromises()
-    expect(document.activeElement).toBe(wrapper.get('ol').element.parentElement)
   })
 
   describe('展開之後換到別筆', () => {
@@ -309,7 +357,6 @@ describe('progress', () => {
       gateway.getParkedDetail.mockImplementation(withTasks([LONG]))
       const page = await open('x', isParked)
       await page.button('1 section done')!.trigger('click')
-      await page.button('2 more sections')!.trigger('click')
       expect(page.titles()).toHaveLength(7)
       return page
     }
@@ -317,13 +364,16 @@ describe('progress', () => {
     it.each([
       ['另一筆進行中的', 'y', false],
       ['同名的 Parked', 'x', true],
-    ])('%s：恢復收合', async (_, name, isParked) => {
+    ])('%s：做完的恢復收合，清單回到最上面', async (_, name, isParked) => {
       useChangesStore().changes = [active('x'), active('y')]
       useChangesStore().parked = [parked('x')]
-      const { titles } = await expanded()
+      const { wrapper, titles } = await expanded()
+      const scroller = wrapper.get('ol').element.parentElement!.parentElement!
+      scroller.scrollTop = 80
       await useDetailStore().show(name, isParked)
       await flushPromises()
-      expect(titles()).toEqual(['S2', 'S3', 'S4', 'S5'])
+      expect(titles()).toEqual(['S2', 'S3', 'S4', 'S5', 'S6', 'S7'])
+      expect(scroller.scrollTop).toBe(0)
     })
 
     it('名稱以日期開頭的被封存、再搬回進行中：維持展開', async () => {
@@ -336,7 +386,6 @@ describe('progress', () => {
       gateway.getArchivedDetail.mockImplementation(withTasks([LONG]))
       const page = await open(name)
       await page.button('1 section done')!.trigger('click')
-      await page.button('2 more sections')!.trigger('click')
 
       gateway.getGitState.mockResolvedValue(repo([name]))
       useChangesStore().changes = []
@@ -377,6 +426,98 @@ describe('progress', () => {
   })
 })
 
+describe('分段清單的淡出', () => {
+  let resized: () => void
+  let observed: Element[]
+
+  beforeEach(() => {
+    observed = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resized = callback }
+      observe(el: Element) { observed.push(el) }
+      disconnect() {}
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  function listOf(wrapper: Awaited<ReturnType<typeof open>>['wrapper']) {
+    const scroller = wrapper.get('ol').element.parentElement!.parentElement!
+    const size = { scrollHeight: 300, clientHeight: 300, scrollTop: 0 }
+    for (const name of Object.keys(size) as (keyof typeof size)[])
+      Object.defineProperty(scroller, name, { get: () => size[name], set: value => (size[name] = Math.max(0, value)), configurable: true })
+    const resize = async (scrollHeight: number) => {
+      size.scrollHeight = scrollHeight
+      resized()
+      await nextTick()
+    }
+    const scroll = async (scrollTop: number) => {
+      size.scrollTop = scrollTop
+      scroller.dispatchEvent(new Event('scroll'))
+      await nextTick()
+    }
+    return {
+      scroller,
+      resize,
+      scroll,
+      faded: () => Array.from(scroller.classList).some(each => each.startsWith('[mask:')),
+      tabindex: () => scroller.getAttribute('tabindex'),
+    }
+  }
+
+  it('放得下不淡出、Tab 不停；放不下才淡出、Tab 可停；捲到底與剩不到 1px 不淡出', async () => {
+    const { wrapper } = await open()
+    const { resize, scroll, faded, tabindex } = listOf(wrapper)
+    await resize(300)
+    expect([faded(), tabindex()]).toEqual([false, null])
+
+    await resize(500)
+    expect([faded(), tabindex()]).toEqual([true, '0'])
+
+    for (const [scrollTop, expected] of [[200, false], [199.5, false], [198, true]] as const) {
+      await scroll(scrollTop)
+      expect([faded(), tabindex()], `${scrollTop}`).toEqual([expected, '0'])
+    }
+  })
+
+  it('展開做完的分段後放不下才淡出、收起後不淡出：清單與整份內容的大小都有在看', async () => {
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 1], [1, 1], [0, 1])]))
+    const { wrapper, button } = await open()
+    const { scroller, resize, faded, tabindex } = listOf(wrapper)
+    const content = scroller.firstElementChild!
+    const toggle = button('2 sections done')!
+    expect(observed).toEqual([scroller, content])
+    await resize(300)
+    expect(faded()).toBe(false)
+
+    await toggle.trigger('click')
+    const items = wrapper.findAll('li')
+    expect(items).toHaveLength(3)
+    for (const each of [toggle, ...items])
+      expect(content.contains(each.element)).toBe(true)
+    await resize(500)
+    expect([faded(), tabindex()]).toEqual([true, '0'])
+
+    await toggle.trigger('click')
+    await resize(300)
+    expect([faded(), tabindex()]).toEqual([false, null])
+  })
+
+  it('從沒有任務的 change 換到有任務的也會判斷', async () => {
+    useChangesStore().changes = [active('x'), active('y')]
+    gateway.getChangeDetail.mockImplementation(withTasks([]))
+    const { wrapper } = await open('x')
+    expect(observed).toEqual([])
+
+    gateway.getChangeDetail.mockImplementation(withTasks([tasksOf([1, 2])]))
+    await useDetailStore().show('y')
+    await flushPromises()
+    const { scroller, resize, faded } = listOf(wrapper)
+    expect(observed).toEqual([scroller, scroller.firstElementChild])
+    await resize(500)
+    expect(faded()).toBe(true)
+  })
+})
+
 describe('右欄的外觀', () => {
   it('寬 320px、1180px 以下 270px，卡片底色為右欄色', async () => {
     const { wrapper } = await open()
@@ -407,7 +548,10 @@ describe('右欄的外觀', () => {
     }
     for (const each of [current!, ...rest])
       expect(each.name['overflow-wrap']).toBe('anywhere')
-    expect(resolve(css, wrapper.get('ol').element.parentElement!)['overflow-y']).toBe('auto')
+    const scroller = resolve(css, wrapper.get('ol').element.parentElement!.parentElement!)
+    expect(scroller['overflow-y']).toBe('auto')
+    expect(scroller['scrollbar-width']).toBe('none')
+    expect(resolve(css, wrapper.get('section').element)['min-height']).toBe('174px')
     expect(wrapper.text()).not.toContain('t0')
   })
 })

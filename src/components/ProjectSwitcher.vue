@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { ProjectEntry } from '../api'
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { FAILURE_TITLES, useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useViewStore } from '../stores/view'
+import { BOTTOM_FADE, useBottomFade } from '../utils/bottom-fade'
 import PageNav from './PageNav.vue'
 import StatusIcon from './StatusIcon.vue'
 
@@ -45,25 +46,7 @@ const listRef = ref<HTMLElement | null>(null)
 
 const scrollerRef = ref<HTMLElement | null>(null)
 const contentRef = ref<HTMLElement | null>(null)
-const moreBelow = ref(false)
-let resizeObserver: ResizeObserver | undefined
-
-function measureFade(): void {
-  const el = scrollerRef.value
-  moreBelow.value = !!el && el.scrollHeight - el.clientHeight - el.scrollTop > 1
-}
-
-onMounted(() => {
-  measureFade()
-  // jsdom 沒有 ResizeObserver
-  if (typeof ResizeObserver === 'undefined')
-    return
-  resizeObserver = new ResizeObserver(measureFade)
-  resizeObserver.observe(scrollerRef.value!)
-  resizeObserver.observe(contentRef.value!)
-})
-
-onUnmounted(() => resizeObserver?.disconnect())
+const { moreBelow, measure: measureFade } = useBottomFade(scrollerRef, contentRef)
 
 const sortablePaths = computed(() => projects.projects.filter(each => !each.temporary).map(each => each.path))
 
@@ -295,7 +278,7 @@ async function confirmRemove(path: string): Promise<void> {
     <nav
       ref="scrollerRef"
       class="-mt-[4px] min-h-0 scroll-pb-[40px] scroll-pt-[4px] overflow-y-auto px-[10px] pb-[8px] pt-[4px] [scrollbar-width:none]"
-      :class="moreBelow ? '[-webkit-mask:linear-gradient(#000_calc(100%_-_40px),transparent)] [mask:linear-gradient(#000_calc(100%_-_40px),transparent)]' : ''"
+      :class="moreBelow ? BOTTOM_FADE : ''"
       aria-label="Projects"
       @scroll="measureFade"
     >

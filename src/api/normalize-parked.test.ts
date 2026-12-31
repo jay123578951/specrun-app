@@ -74,17 +74,18 @@ describe('normalizeParkedList: 清單', () => {
     expect(result.ok && result.items[0]?.currentSection).toBe(expected)
   })
 
-  it('多筆各自算自己的目前分段；有 tasks 檔但沒有任務也是 null', () => {
+  it('多筆各自算自己的目前分段；一項都沒勾、有 tasks 檔但沒有任務是 null', () => {
     const result = normalizeParkedList(listProbe({
       entries: [
         { name: 'a', tasks: '## 1. 後端\n- [ ] a\n' },
         { name: 'b', tasks: '## 1. 後端\n- [x] a\n## 2. 前端\n- [ ] b\n' },
         { name: 'c', tasks: '## 1. 說明\n\n只有文字\n' },
+        { name: 'd', tasks: '## 1. 測試\n- [ ] a\n- [x] b\n' },
       ],
     }))
 
     expect(result.ok && result.items.map(item => [item.name, item.currentSection]))
-      .toEqual([['a', '後端'], ['b', '前端'], ['c', null]])
+      .toEqual([['a', null], ['b', '前端'], ['c', null], ['d', '測試']])
   })
 
   it('依 park 時間新→舊排序，時間未知的殿後', () => {

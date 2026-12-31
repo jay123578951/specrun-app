@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
 import { useProjectsStore } from '../stores/projects'
 import { useViewStore } from '../stores/view'
+import { BOTTOM_FADE, useBottomFade } from '../utils/bottom-fade'
 import { changeStatusLabel, isParked } from '../utils/change-status'
 import { useNow } from '../utils/now'
 import { currentSection } from '../utils/task-sections'
 import { describeTime } from '../utils/time'
 import GitSection from './GitSection.vue'
 import StatusIcon from './StatusIcon.vue'
-
-const LISTED_LEFT = 4
 
 const changes = useChangesStore()
 const detail = useDetailStore()
@@ -20,6 +19,8 @@ const view = useViewStore()
 const now = useNow()
 
 const list = useTemplateRef<HTMLElement>('list')
+const listContent = useTemplateRef<HTMLElement>('listContent')
+const { overflows, moreBelow, measure: measureFade } = useBottomFade(list, listContent)
 
 const summary = computed(() => {
   const archived = detail.currentArchived
@@ -62,23 +63,13 @@ const tasks = computed(() => ({
   done: detail.sections.reduce((sum, section) => sum + section.completedTasks, 0),
   total: detail.sections.reduce((sum, section) => sum + section.totalTasks, 0),
 }))
+const notStarted = computed(() => !current.value && left.value.length > 0)
 
 const showsDone = ref(false)
-const showsAllLeft = ref(false)
-const listed = computed(() => [
-  ...(showsDone.value ? done.value : []),
-  ...(showsAllLeft.value ? left.value : left.value.slice(0, LISTED_LEFT)),
-])
-const hiddenLeft = computed(() => showsAllLeft.value ? 0 : left.value.length - LISTED_LEFT)
+const listed = computed(() => [...(showsDone.value ? done.value : []), ...left.value])
 
 function noun(n: number): string {
   return n === 1 ? 'section' : 'sections'
-}
-
-function showAllLeft(event: MouseEvent): void {
-  showsAllLeft.value = true
-  if (event.detail === 0)
-    void nextTick(() => list.value?.focus())
 }
 
 watch(() => [detail.switchCount, detail.isParked] as const, ([count], [previousCount]) => {
@@ -86,7 +77,6 @@ watch(() => [detail.switchCount, detail.isParked] as const, ([count], [previousC
   if (restored)
     return
   showsDone.value = false
-  showsAllLeft.value = false
   if (list.value)
     list.value.scrollTop = 0
 })
@@ -132,7 +122,7 @@ watch([showsDone, () => current.value?.index], ([open]) => {
 
     <section
       v-if="detail.detail"
-      class="min-h-[140px] flex flex-1 flex-col bg-aside px-[10px] pb-[10px] pt-[14px]"
+      class="min-h-[174px] flex flex-1 flex-col bg-aside px-[10px] pb-[10px] pt-[14px]"
       :class="summary ? 'border-t border-aside-line rounded-b-lg' : 'rounded-lg'"
       aria-labelledby="progress-heading"
     >
@@ -141,6 +131,7 @@ watch([showsDone, () => current.value?.index], ([open]) => {
           Progress
         </h2>
         <span v-if="current" class="text-ui-note text-text-2 tabular-nums">Section {{ current.index + 1 }} of {{ sections.length }}</span>
+        <span v-else-if="notStarted" class="text-ui-note text-text-2 tabular-nums">{{ `${sections.length} ${noun(sections.length)}` }}</span>
       </header>
 
       <p v-if="!sections.length" class="px-[10px] py-[6px] text-text-2">
@@ -167,61 +158,60 @@ watch([showsDone, () => current.value?.index], ([open]) => {
           </span>
         </div>
 
-        <div
-          ref="list"
-          class="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--sr-line)_transparent] [scrollbar-width:thin] kbd-focus focus-visible:outline-offset-[-2px]"
-          :tabindex="showsAllLeft ? -1 : undefined"
-        >
-          <button
-            v-if="done.length"
-            type="button"
-            class="w-full flex items-center gap-[11px] rounded px-[10px] py-[7px] text-left text-text-2 kbd-focus hover:bg-aside-hover focus-visible:outline-offset-[-2px]"
-            :aria-expanded="showsDone"
-            @click="showsDone = !showsDone"
+        <div class="relative min-h-0 flex flex-1 flex-col [&:has(>:focus-visible)]:outline-solid [&:has(>:focus-visible)]:outline-2 [&:has(>:focus-visible)]:outline-accent-bright [&:has(>:focus-visible)]:outline-offset-[-2px]">
+          <div
+            ref="list"
+            class="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] focus-visible:outline-none"
+            :class="moreBelow ? BOTTOM_FADE : ''"
+            role="group"
+            aria-labelledby="progress-heading"
+            :tabindex="overflows ? 0 : undefined"
+            @scroll="measureFade"
           >
-            <span class="grid h-[16px] w-[16px] shrink-0 place-items-center rounded-full bg-done text-step-tick" aria-hidden="true">
-              <span class="i-lucide-check h-[10px] w-[10px]" />
-            </span>
-            {{ current ? '' : 'All ' }}{{ `${done.length} ${noun(done.length)}` }} done
-            <span
-              class="i-lucide-chevron-right ml-auto h-[13px] w-[13px] shrink-0 text-text-3 transition-transform duration-150 ease-[var(--sr-ease-out)] motion-reduce:transition-none"
-              :class="showsDone ? 'rotate-90' : ''"
-              aria-hidden="true"
-            />
-          </button>
-
-          <ol>
-            <li
-              v-for="section in listed"
-              :key="section.index"
-              class="flex items-start gap-[11px] px-[10px] py-[7px] leading-[1.45]"
-              :class="{ done: 'text-text-3', current: 'text-text font-semibold', left: 'text-text-2' }[section.state]"
-              :aria-current="section.state === 'current' ? 'step' : undefined"
-            >
-              <span
-                class="mt-[2px] grid h-[16px] w-[16px] shrink-0 place-items-center rounded-full"
-                :class="{
-                  done: 'bg-done text-step-tick',
-                  current: 'shadow-[inset_0_0_0_2px_var(--sr-progress)]',
-                  left: 'shadow-[inset_0_0_0_1.5px_var(--sr-step-ring)]',
-                }[section.state]"
-                aria-hidden="true"
+            <div ref="listContent">
+              <button
+                v-if="done.length"
+                type="button"
+                class="w-full flex items-center gap-[11px] rounded px-[10px] py-[7px] text-left text-text-2 kbd-focus hover:bg-aside-hover focus-visible:outline-offset-[-2px]"
+                :aria-expanded="showsDone"
+                @click="showsDone = !showsDone"
               >
-                <span v-if="section.state === 'done'" class="i-lucide-check h-[10px] w-[10px]" />
-                <span v-else-if="section.state === 'current'" class="h-[6px] w-[6px] rounded-full bg-progress" />
-              </span>
-              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ section.title }}</span>
-            </li>
-          </ol>
+                <span class="grid h-[16px] w-[16px] shrink-0 place-items-center rounded-full bg-done text-step-tick" aria-hidden="true">
+                  <span class="i-lucide-check h-[10px] w-[10px]" />
+                </span>
+                {{ current ? '' : 'All ' }}{{ `${done.length} ${noun(done.length)}` }} done
+                <span
+                  class="i-lucide-chevron-right ml-auto h-[13px] w-[13px] shrink-0 text-text-3 transition-transform duration-150 ease-[var(--sr-ease-out)] motion-reduce:transition-none"
+                  :class="showsDone ? 'rotate-90' : ''"
+                  aria-hidden="true"
+                />
+              </button>
 
-          <button
-            v-if="hiddenLeft > 0"
-            type="button"
-            class="ml-[37px] mt-[2px] h-[28px] rounded text-left text-ui-sm text-text-3 kbd-focus hover:text-text"
-            @click="showAllLeft"
-          >
-            {{ `${hiddenLeft} more ${noun(hiddenLeft)}` }}
-          </button>
+              <ol>
+                <li
+                  v-for="section in listed"
+                  :key="section.index"
+                  class="flex items-start gap-[11px] px-[10px] py-[7px] leading-[1.45]"
+                  :class="{ done: 'text-text-3', current: 'text-text font-semibold', left: 'text-text-2' }[section.state]"
+                  :aria-current="section.state === 'current' ? 'step' : undefined"
+                >
+                  <span
+                    class="mt-[2px] grid h-[16px] w-[16px] shrink-0 place-items-center rounded-full"
+                    :class="{
+                      done: 'bg-done text-step-tick',
+                      current: 'shadow-[inset_0_0_0_2px_var(--sr-progress)]',
+                      left: 'shadow-[inset_0_0_0_1.5px_var(--sr-step-ring)]',
+                    }[section.state]"
+                    aria-hidden="true"
+                  >
+                    <span v-if="section.state === 'done'" class="i-lucide-check h-[10px] w-[10px]" />
+                    <span v-else-if="section.state === 'current'" class="h-[6px] w-[6px] rounded-full bg-progress" />
+                  </span>
+                  <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ section.title }}</span>
+                </li>
+              </ol>
+            </div>
+          </div>
         </div>
       </template>
     </section>

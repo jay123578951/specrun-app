@@ -868,6 +868,21 @@ describe('detail store：快取裡的目前分段', () => {
     expect([store.cachedSection('a'), store.cachedSection('b')]).toEqual([null, null])
   })
 
+  it('一項都沒勾是 null；勾第一項立即有分段，取消後回到 null', async () => {
+    gateway.getChangeDetail.mockResolvedValue(tasksOf('## 後端\n- [ ] a\n- [ ] b\n## 前端\n- [ ] c\n'))
+    gateway.toggleTask.mockResolvedValue({ ok: true })
+    const store = useDetailStore()
+    await store.show('a')
+    const section = computed(() => store.cachedSection('a'))
+    expect(section.value).toBeNull()
+
+    const written = store.toggleTask(1)
+    expect(section.value).toBe('後端')
+    await written
+    void store.toggleTask(1)
+    expect(section.value).toBeNull()
+  })
+
   it('只重抓比快取新的與沒有快取的，一次一筆；抓完再叫一次就不抓', async () => {
     gateway.getChangeDetail.mockResolvedValue(tasksOf('- [ ] a'))
     const store = useDetailStore()
@@ -883,7 +898,7 @@ describe('detail store：快取裡的目前分段', () => {
     await flushPromises()
     expect(requested()).toEqual(['newer'])
 
-    release(tasksOf('## B\n- [ ] b'))
+    release(tasksOf('## B\n- [x] a\n- [ ] b'))
     await running
     expect(requested()).toEqual(['newer', 'missing'])
     expect(store.cachedSection('newer')).toBe('B')
@@ -907,7 +922,7 @@ describe('detail store：快取裡的目前分段', () => {
   })
 
   it('重開 App：上一次抓到的分段不用重新讀取就有', async () => {
-    gateway.getChangeDetail.mockResolvedValue(tasksOf('## 前端\n- [ ] a\n'))
+    gateway.getChangeDetail.mockResolvedValue(tasksOf('## 前端\n- [x] z\n- [ ] a\n'))
     await useDetailStore().prefetch(['a'])
     gateway.getChangeDetail.mockClear()
 
@@ -917,14 +932,14 @@ describe('detail store：快取裡的目前分段', () => {
   })
 
   it('勾完目前分段的最後一項：不等寫入完成就換到下一段', async () => {
-    gateway.getChangeDetail.mockResolvedValue(tasksOf('## 後端\n- [ ] a\n## 前端\n- [ ] b\n'))
+    gateway.getChangeDetail.mockResolvedValue(tasksOf('## 後端\n- [x] z\n- [ ] a\n## 前端\n- [ ] b\n'))
     gateway.toggleTask.mockReturnValue(new Promise(() => {}))
     const store = useDetailStore()
     await store.show('a')
     const section = computed(() => store.cachedSection('a'))
     expect(section.value).toBe('後端')
 
-    void store.toggleTask(1)
+    void store.toggleTask(2)
     expect(section.value).toBe('前端')
   })
 
