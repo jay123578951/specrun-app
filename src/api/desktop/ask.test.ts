@@ -17,7 +17,7 @@ const readWithAiTool = vi.fn<(tool: string, request: ReadRequest, runId: string,
 
 beforeEach(() => {
   t = createTestFiles()
-  t.write({ 'real/openspec/specs/badge/spec.md': '# 標章', 'real/.github/ci.yml': 'on: push', 'ui/README.md': '畫面' })
+  t.write({ 'real/openspec/specs/badge/spec.md': '# 會員', 'real/.github/ci.yml': 'on: push', 'ui/README.md': '畫面' })
   t.link('ds', 'real')
   granted = []
   projects = [join(t.root, 'ds'), join(t.root, 'ui')]
@@ -60,7 +60,7 @@ afterEach(() => t.destroy())
 async function ask(over: Partial<AskRequest> = {}, signal = new AbortController().signal) {
   const { askQuestion } = await import('./ask')
   const onStep = vi.fn()
-  return { result: await askQuestion({ id: ID, tool: 'claude', question: '標章？', scope: 'auto', earlier: [], ...over }, onStep, signal), onStep }
+  return { result: await askQuestion({ id: ID, tool: 'claude', question: '會員？', scope: 'auto', earlier: [], ...over }, onStep, signal), onStep }
 }
 
 describe('桌面版提問', () => {
@@ -190,34 +190,34 @@ describe('桌面版提問時使用介紹', () => {
   const blockOf = (name: string) => sent().split(/<block-\d+ name="project">\n/).find(part => part.startsWith(`Name: ${name}\n`))!.split(/\n<\/block-\d+>/)[0]!
 
   it('有介紹：收到介紹、規格、開發項與套件，沒有收到任何檔案的開頭', async () => {
-    store([projects[0]!, '標章管理系統'])
+    store([projects[0]!, '會員管理系統'])
     await ask()
-    expect(blockOf('ds')).toBe(`Name: ds\nPath: ${join(t.root, 'real')}\nSpecs: badge\nRoadmap items: rest-api\nPackages: vue\nIntro: 標章管理系統`)
+    expect(blockOf('ds')).toBe(`Name: ds\nPath: ${join(t.root, 'real')}\nSpecs: badge\nRoadmap items: rest-api\nPackages: vue\nIntro: 會員管理系統`)
   })
 
   it('有的還沒有介紹：有的用介紹，沒有的用 CLAUDE.md 的開頭', async () => {
-    store([projects[0]!, '標章管理系統'])
+    store([projects[0]!, '會員管理系統'])
     await ask()
-    expect(blockOf('ds')).toContain('Intro: 標章管理系統')
+    expect(blockOf('ds')).toContain('Intro: 會員管理系統')
     expect(blockOf('ds')).not.toContain('The beginning of')
     expect(blockOf('ui')).toContain('The beginning of CLAUDE.md:\nui 的開發指令')
     expect(blockOf('ui')).not.toContain('Intro:')
   })
 
   it('每個專案拿到自己的介紹，跟存的順序無關', async () => {
-    store([projects[1]!, '元件展示'], [projects[0]!, '標章管理系統'])
+    store([projects[1]!, '元件展示'], [projects[0]!, '會員管理系統'])
     await ask()
-    expect(blockOf('ds')).toContain('Intro: 標章管理系統')
+    expect(blockOf('ds')).toContain('Intro: 會員管理系統')
     expect(blockOf('ds')).not.toContain('元件展示')
     expect(blockOf('ui')).toContain('Intro: 元件展示')
-    expect(blockOf('ui')).not.toContain('標章管理系統')
+    expect(blockOf('ui')).not.toContain('會員管理系統')
   })
 
   it('指定專案時只帶那一個的介紹', async () => {
-    store([projects[0]!, '標章管理系統'], [projects[1]!, '元件展示'])
+    store([projects[0]!, '會員管理系統'], [projects[1]!, '元件展示'])
     await ask({ scope: [projects[1]!] })
     expect(sent()).toContain('Intro: 元件展示')
-    expect(sent()).not.toContain('標章管理系統')
+    expect(sent()).not.toContain('會員管理系統')
   })
 
   it('介紹改過之後，下一題用改過的', async () => {
@@ -337,6 +337,6 @@ describe('桌面版讀來源', () => {
     const missing = { ok: false, reason: 'Could not find this file. It may have been moved or removed.' }
     expect(await read('openspec/roadmap/ask.md')).toEqual(missing)
     expect(await read('openspec/changes/gone/proposal.md')).toEqual(missing)
-    expect(await read('openspec/specs/badge/spec.md')).toMatchObject({ ok: true, text: '# 標章' })
+    expect(await read('openspec/specs/badge/spec.md')).toMatchObject({ ok: true, text: '# 會員' })
   })
 })

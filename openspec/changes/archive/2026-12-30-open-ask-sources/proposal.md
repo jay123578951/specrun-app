@@ -14,7 +14,7 @@ Ask 的回答會列出來源，但來源只是文字。想查證 AI 說的對不
 
 ```
 +-- Ask -------------+  +------------------------------------------------+
-| 標章申請的流程...  |  |  (Answer) (badge-application)                  |
+| 會員申請的流程...  |  |  (Answer) (badge-application)                  |
 | ds             now |  |  (x) badge-application                  (copy) |
 |                    |  |      ds / openspec/specs/.../spec.md           |
 |                    |  |                                                |

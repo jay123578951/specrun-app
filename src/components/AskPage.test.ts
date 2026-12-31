@@ -160,7 +160,7 @@ async function closeSettings() {
 
 async function loginExpired(page: Awaited<ReturnType<typeof start>>, codexLoggedIn: boolean) {
   await page.goAsk()
-  await page.send('標章怎麼申請？')
+  await page.send('會員怎麼申請？')
   serveTools(false, codexLoggedIn, 'claude')
   await runs[0]!.finish({ kind: 'failed', reason: 'OAuth token has expired.', toolFailed: true })
 }
@@ -371,10 +371,10 @@ describe('登入過期與換一家', () => {
     await openAiSettings()
     expect(settingsRadio('codex').checked).toBe(true)
     await closeSettings()
-    useAskStore().draft = '標章怎麼申請？'
+    useAskStore().draft = '會員怎麼申請？'
     await useAskStore().submit()
     await flushPromises()
-    expect(runs[1]!.request).toMatchObject({ tool: 'codex', question: '標章怎麼申請？' })
+    expect(runs[1]!.request).toMatchObject({ tool: 'codex', question: '會員怎麼申請？' })
   })
 })
 
@@ -417,7 +417,7 @@ describe('在清單裡登入', () => {
     gateway.loginAiTool.mockReturnValue(new Promise(done => finish = done))
     const page = await start()
     await page.goAsk()
-    await page.send('標章怎麼申請？')
+    await page.send('會員怎麼申請？')
     const logIn = () => [...toolList()!.querySelectorAll<HTMLButtonElement>('button')].filter(each => each.textContent!.trim() === 'Log in')
     return {
       ...page,
@@ -439,7 +439,7 @@ describe('在清單裡登入', () => {
     await flushPromises()
     await finishLogin()
     expect(toolList()).toBeNull()
-    expect(input().element.value).toBe('標章怎麼申請？')
+    expect(input().element.value).toBe('會員怎麼申請？')
     expect(document.activeElement).toBe(input().element)
     expect(runs).toHaveLength(0)
   })
@@ -455,7 +455,7 @@ describe('在清單裡登入', () => {
     expect(useAiToolsStore().active).toBe('claude')
     await goAsk()
     expect(toolList()).toBeNull()
-    expect(input().element.value).toBe('標章怎麼申請？')
+    expect(input().element.value).toBe('會員怎麼申請？')
     expect(runs).toHaveLength(0)
   })
 })
@@ -463,7 +463,7 @@ describe('在清單裡登入', () => {
 const SPEC_PATH = 'openspec/specs/badge/spec.md'
 const CODE_PATH = 'src/submit.ts'
 const FILES: Record<string, string> = {
-  [SPEC_PATH]: '# 標章\n\n審核規則\n\n退回\n',
+  [SPEC_PATH]: '# 會員\n\n審核規則\n\n退回\n',
   [CODE_PATH]: 'a\nb\nc\n',
 }
 const SOURCES: Source[] = [
@@ -552,7 +552,7 @@ describe('看原文', () => {
     expect(gateway.readAskSource).toHaveBeenCalledExactlyOnceWith('/ds', SPEC_PATH)
     expect(page.tabs().map(each => each.text())).toEqual(['Answer', 'badge'])
     expect(page.selected()).toEqual(['badge'])
-    expect(page.source().querySelector('h1')!.textContent).toBe('標章')
+    expect(page.source().querySelector('h1')!.textContent).toBe('會員')
     expect(list()).toEqual(before)
     expect(page.input().isVisible()).toBe(false)
     expect(isHidden(page.thread())).toBe(true)

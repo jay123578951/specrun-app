@@ -3,7 +3,7 @@ import { splitInlineCode } from './inline-code'
 
 describe('splitInlineCode：標題拆成文字／code 片段（Roadmap 卡片與面板 header 標題共用）', () => {
   it('無反引號：整段為單一文字片段', () => {
-    expect(splitInlineCode('培訓機構管理')).toEqual([{ text: '培訓機構管理', code: false }])
+    expect(splitInlineCode('會員名單管理')).toEqual([{ text: '會員名單管理', code: false }])
   })
 
   it('單一反引號片段：拆成前後文字＋code 三段', () => {

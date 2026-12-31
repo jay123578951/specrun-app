@@ -33,7 +33,7 @@ beforeEach(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'ask-')))
   ds = join(home, 'ds')
   ui = join(home, 'ui')
-  write('ds/openspec/specs/badge/spec.md', '# 標章')
+  write('ds/openspec/specs/badge/spec.md', '# 會員')
   write('ui/openspec/config.yaml', 'context: 畫面元件')
   listed.paths = [ds, ui]
   tools = createFakeTools(home)
@@ -95,7 +95,7 @@ interface FakeEvent {
 }
 
 function ask(over: Partial<AskRequest> = {}, onStep: (step: FoundStep) => void = () => {}, signal = new AbortController().signal): Promise<AskResult> {
-  return webGateway.askQuestion({ id: ID, tool: 'claude', question: '標章怎麼申請？', scope: 'auto', earlier: [], ...over }, onStep, signal)
+  return webGateway.askQuestion({ id: ID, tool: 'claude', question: '會員怎麼申請？', scope: 'auto', earlier: [], ...over }, onStep, signal)
 }
 
 function reads(path: string): string {
@@ -115,7 +115,7 @@ function waitForPids(count: number): Promise<number[]> {
 
 describe('網頁版提問', () => {
   it.each([
-    ['有介紹', (path: string) => JSON.stringify({ version: 1, intros: [{ path, text: '標章管理系統', by: 'ai' }] }), 'Intro: 標章管理系統', '開發指令'],
+    ['有介紹', (path: string) => JSON.stringify({ version: 1, intros: [{ path, text: '會員管理系統', by: 'ai' }] }), 'Intro: 會員管理系統', '開發指令'],
     ['介紹讀不到', () => '{', '開發指令', 'Intro: '],
   ])('%s：提問照常', async (_, contents, included, excluded) => {
     write('ds/CLAUDE.md', '開發指令')
@@ -144,7 +144,7 @@ describe('網頁版提問', () => {
       answer: { projects: [{ path: ds, name: 'ds' }], conclusion: '分兩步。', body: '', sources: [{ project: { path: ds, name: 'ds' }, path: 'openspec/specs/badge/spec.md', name: 'badge', notes: [{ text: '流程', line: 1, mark: expect.any(String) }] }] },
     })
     expect(steps).toEqual([{ kind: 'read', project: 'ds', label: 'badge spec' }])
-    for (const part of ['標章怎麼申請？', `Path: ${ds}`, `Path: ${ui}`, '畫面元件'])
+    for (const part of ['會員怎麼申請？', `Path: ${ds}`, `Path: ${ui}`, '畫面元件'])
       expect(tools.read('input')).toContain(part)
   }, 15_000)
 
@@ -231,7 +231,7 @@ describe('網頁版提問', () => {
 
   it('前面的問答格式不對時回 400，沒有執行 AI', async () => {
     tools.claude(tools.print('out', answers('好')))
-    const body = JSON.stringify({ id: ID, tool: 'claude', question: '標章？', scope: 'auto', earlier: [{ question: 'q' }] })
+    const body = JSON.stringify({ id: ID, tool: 'claude', question: '會員？', scope: 'auto', earlier: [{ question: 'q' }] })
     const res = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
     expect(res.status).toBe(400)
     expect(tools.args()).toEqual([])
@@ -239,7 +239,7 @@ describe('網頁版提問', () => {
 
   it('不是 application/json 的要求回 400，沒有執行 AI', async () => {
     tools.claude(tools.print('out', answers('好')))
-    const body = JSON.stringify({ id: ID, tool: 'claude', question: '標章？', scope: 'auto', earlier: [] })
+    const body = JSON.stringify({ id: ID, tool: 'claude', question: '會員？', scope: 'auto', earlier: [] })
     const res = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'text/plain' }, body })
     expect(res.status).toBe(400)
     expect(tools.args()).toEqual([])

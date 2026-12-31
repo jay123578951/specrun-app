@@ -34,7 +34,7 @@ let home: string
 let folder: string
 
 function recordOf(id: string, askedAt = 1): AskRecord {
-  return { version: 1, id, turns: [{ question: '標章？', scope: 'auto', tool: 'claude', askedAt, steps: [], status: 'stopped', seconds: 3 }] }
+  return { version: 1, id, turns: [{ question: '會員？', scope: 'auto', tool: 'claude', askedAt, steps: [], status: 'stopped', seconds: 3 }] }
 }
 
 beforeEach(() => {

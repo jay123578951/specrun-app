@@ -96,10 +96,10 @@ const markdownBlock = (start: number, end = start) => [{ top: (start - 1) * BLOC
 
 describe('原文的樣子', () => {
   it('規格：標題、清單與表格照排好的樣子顯示，沒有 # 與 -', async () => {
-    const text = file('# 標章', '', '- 甲', '- 乙', '', '| 欄 |', '| --- |', '| 值 |')
+    const text = file('# 會員', '', '- 甲', '- 乙', '', '| 欄 |', '| --- |', '| 值 |')
     const { wrapper } = await open({ path: 'openspec/specs/badge/spec.md', content: shown('openspec/specs/badge/spec.md', text) })
 
-    expect(wrapper.get('h1').text()).toBe('標章')
+    expect(wrapper.get('h1').text()).toBe('會員')
     expect(wrapper.findAll('li').map(each => each.text())).toEqual(['甲', '乙'])
     expect(wrapper.get('td').text()).toBe('值')
     expect(wrapper.get('.md-body').text()).not.toMatch(/[#|]|- /)

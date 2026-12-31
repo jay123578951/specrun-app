@@ -276,12 +276,12 @@ describe('markdownView', () => {
     const button = document.createElement('button')
     button.className = 'md-ref'
     button.dataset.refKind = 'roadmap'
-    button.dataset.refTarget = '防災士名冊契約化.md'
+    button.dataset.refTarget = '會員名冊欄位整理.md'
     body.appendChild(button)
 
     await wrapper.get('.md-ref').trigger('click')
 
-    expect(wrapper.emitted('ref')).toEqual([[{ kind: 'roadmap', target: '防災士名冊契約化.md' }]])
+    expect(wrapper.emitted('ref')).toEqual([[{ kind: 'roadmap', target: '會員名冊欄位整理.md' }]])
   })
 
   it('點擊 .md-ref 內部的子節點（實際渲染會把 <code> 包在 button 裡）一樣 emit ref——驗證委派走 closest 而非精準命中', async () => {
@@ -356,14 +356,14 @@ describe('roadmap prop 轉傳給 renderMarkdown（design D4）', () => {
   })
 
   it('唯讀模式（未傳 interactive）下，真的渲染出的 .md-ref 仍可點擊', async () => {
-    const resolveRef = () => ({ kind: 'roadmap' as const, target: '防災士名冊契約化.md' })
+    const resolveRef = () => ({ kind: 'roadmap' as const, target: '會員名冊欄位整理.md' })
     const wrapper = mount(MarkdownView, {
-      props: { source: '`防災士名冊契約化.md`', roadmap: { resolveRef } },
+      props: { source: '`會員名冊欄位整理.md`', roadmap: { resolveRef } },
     })
     await waitForRender()
 
     await wrapper.get('.md-ref').trigger('click')
-    expect(wrapper.emitted('ref')).toEqual([[{ kind: 'roadmap', target: '防災士名冊契約化.md' }]])
+    expect(wrapper.emitted('ref')).toEqual([[{ kind: 'roadmap', target: '會員名冊欄位整理.md' }]])
   })
 
   it('roadmap prop 從無到有時會重新渲染，補上原本沒有的 .md-ref', async () => {

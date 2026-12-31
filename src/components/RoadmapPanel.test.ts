@@ -138,7 +138,7 @@ describe('roadmapPanel header', () => {
 
   it('不顯示檔案路徑，也沒有 tabs', () => {
     // 標題刻意與檔名不同——確認消失的是檔名本身，不是碰巧與標題撞字
-    const { wrapper } = openPanel([item('roadmap-item-file.md', 'other', { title: '培訓機構管理' })], 'roadmap-item-file.md')
+    const { wrapper } = openPanel([item('roadmap-item-file.md', 'other', { title: '會員名單管理' })], 'roadmap-item-file.md')
 
     expect(wrapper.text()).not.toContain('roadmap-item-file.md')
     expect(wrapper.find('[role="tab"]').exists()).toBe(false)

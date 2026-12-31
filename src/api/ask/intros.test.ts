@@ -46,7 +46,7 @@ describe('介紹的讀寫', () => {
   })
 
   it('存了再讀相同，只留下一個檔案', async () => {
-    const text = ' -標章「申請」\n$HOME @a "b"？'
+    const text = ' -會員「申請」\n$HOME @a "b"？'
     expect(await save(PATHS[0], text)).toEqual({ ok: true })
     expect(await saved()).toEqual([mine(PATHS[0]!, text)])
     expect([...disk.keys()]).toEqual(['intros.json'])
@@ -156,9 +156,9 @@ describe('請 AI 寫介紹', () => {
 
   beforeEach(() => {
     t = createTestFiles()
-    t.write({ 'ds/README.md': '標章系統', 'ui/README.md': '畫面元件' })
+    t.write({ 'ds/README.md': '會員系統', 'ui/README.md': '畫面元件' })
     paths = [join(t.root, 'ds'), join(t.root, 'ui'), join(t.root, 'gone')]
-    read.mockReset().mockResolvedValue({ kind: 'answered', text: '@intro\n標章管理系統' })
+    read.mockReset().mockResolvedValue({ kind: 'answered', text: '@intro\n會員管理系統' })
   })
 
   afterEach(() => t.destroy())
@@ -170,20 +170,20 @@ describe('請 AI 寫介紹', () => {
   const failed = (reason: string, toolFailed = false) => ({ kind: 'failed', reason, toolFailed })
 
   it('只傳那一個專案的資料夾，寫好後存成 AI 寫的', async () => {
-    expect(await write()).toEqual(written('標章管理系統'))
+    expect(await write()).toEqual(written('會員管理系統'))
     const [tool, reading] = read.mock.calls[0]!
     expect(tool).toBe('claude')
     expect(reading.folders).toEqual([paths[0]])
-    expect(reading.input).toContain('標章系統')
+    expect(reading.input).toContain('會員系統')
     expect(reading.input).not.toContain(paths[1])
-    expect(await saved()).toEqual([{ path: paths[0], text: '標章管理系統', by: 'ai' }])
+    expect(await saved()).toEqual([{ path: paths[0], text: '會員管理系統', by: 'ai' }])
   })
 
   it('重寫時給 AI 的是檔案的開頭，不是存起來的介紹', async () => {
     await saveHere(paths[0]!, '寫錯的舊介紹')
     await write({ replace: true })
     const { input } = read.mock.calls[0]![1]
-    expect(input).toContain('The beginning of README.md:\n標章系統')
+    expect(input).toContain('The beginning of README.md:\n會員系統')
     expect(input).not.toContain('寫錯的舊介紹')
   })
 
@@ -198,11 +198,11 @@ describe('請 AI 寫介紹', () => {
 
   it.each([
     [false, '使用者寫的', 'user'],
-    [true, '標章管理系統', 'ai'],
+    [true, '會員管理系統', 'ai'],
   ] as const)('replace 是 %s 而寫完時已經有介紹', async (replace, text, by) => {
     read.mockImplementation(async () => {
       await saveHere(paths[0]!, '使用者寫的')
-      return { kind: 'answered', text: '@intro\n標章管理系統' }
+      return { kind: 'answered', text: '@intro\n會員管理系統' }
     })
     expect(await write({ replace })).toEqual({ kind: 'written', intro: { path: paths[0], text, by } })
     expect(await saved()).toEqual([{ path: paths[0], text, by }])
@@ -266,16 +266,16 @@ describe('請 AI 寫介紹', () => {
   })
 
   it('用指定的那一家，sample 傳給 AI', async () => {
-    await write({ tool: 'codex', sample: '標章怎麼申請？' })
+    await write({ tool: 'codex', sample: '會員怎麼申請？' })
     const [tool, reading] = read.mock.calls[0]!
     expect(tool).toBe('codex')
-    expect(reading.input).toContain('name="sample">\n標章怎麼申請？\n</block-')
+    expect(reading.input).toContain('name="sample">\n會員怎麼申請？\n</block-')
   })
 
   it('清單上的路徑是捷徑：讓 AI 讀實際的資料夾，介紹記在清單上的路徑', async () => {
     t.link('shortcut', 'ds')
     paths = [join(t.root, 'shortcut')]
-    expect(await write()).toEqual(written('標章管理系統'))
+    expect(await write()).toEqual(written('會員管理系統'))
     expect(read.mock.calls[0]![1].folders).toEqual([join(t.root, 'ds')])
     expect((await saved()).map(intro => intro.path)).toEqual([paths[0]])
   })
@@ -284,10 +284,10 @@ describe('請 AI 寫介紹', () => {
     const controller = new AbortController()
     read.mockImplementation(async () => {
       controller.abort()
-      return { kind: 'answered', text: '@intro\n標章管理系統' }
+      return { kind: 'answered', text: '@intro\n會員管理系統' }
     })
-    expect(await write({}, controller.signal)).toEqual(written('標章管理系統'))
-    expect((await saved()).map(intro => intro.text)).toEqual(['標章管理系統'])
+    expect(await write({}, controller.signal)).toEqual(written('會員管理系統'))
+    expect((await saved()).map(intro => intro.text)).toEqual(['會員管理系統'])
   })
 
   it('存介紹的檔案壞掉：不覆蓋它', async () => {

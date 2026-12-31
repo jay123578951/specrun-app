@@ -146,10 +146,10 @@ describe('roadmapView 清單分組與卡片內容', () => {
 
   it('子項（partOf）在任何組別都顯示 part of 標籤', async () => {
     const wrapper = await mountReady(ok([
-      item('a.md', 'available', { partOf: '培訓機構管理' }),
+      item('a.md', 'available', { partOf: '會員名單管理' }),
     ]))
 
-    expect(wrapper.get('article').text()).toContain('part of 培訓機構管理')
+    expect(wrapper.get('article').text()).toContain('part of 會員名單管理')
   })
 
   it('part of 含行內 code 時以 <code> 呈現，不露反引號', async () => {

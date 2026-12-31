@@ -13,9 +13,9 @@
 
 ```
 +-----------+--------------------+--------------------------------------+
-| Specrun   | Ask       [New]    | 標章申請的流程是怎麼設計的？         |
+| Specrun   | Ask       [New]    | 會員申請的流程是怎麼設計的？         |
 |           |                    |                                      |
-| ? Ask     | 標章申請的流程…    | Looked up 8 places in 19s            |
+| ? Ask     | 會員申請的流程…    | Looked up 8 places in 19s            |
 |           |   ds          2h   | with Claude Code                  >  |
 | Projects  |                    |                                      |
 |  ui       | 消防栓報修送出…    | [ds]                                 |

@@ -243,12 +243,12 @@ describe('/api/ask/intros', () => {
       }
     })
 
-    const writeIntro = (signal = new AbortController().signal) => webGateway.writeProjectIntro({ path: project, tool: 'claude', sample: '標章？', replace: false }, signal)
+    const writeIntro = (signal = new AbortController().signal) => webGateway.writeProjectIntro({ path: project, tool: 'claude', sample: '會員？', replace: false }, signal)
 
     it('寫好後存起來，專案資料夾沒有改變', async () => {
-      tools.claude(tools.print('out', `${JSON.stringify({ type: 'result', is_error: false, result: '@intro\n標章系統' })}\n`))
-      expect(await writeIntro()).toEqual({ kind: 'written', intro: { path: project, text: '標章系統', by: 'ai' } })
-      expect(JSON.parse(stored()).intros).toEqual([{ path: project, text: '標章系統', by: 'ai' }])
+      tools.claude(tools.print('out', `${JSON.stringify({ type: 'result', is_error: false, result: '@intro\n會員系統' })}\n`))
+      expect(await writeIntro()).toEqual({ kind: 'written', intro: { path: project, text: '會員系統', by: 'ai' } })
+      expect(JSON.parse(stored()).intros).toEqual([{ path: project, text: '會員系統', by: 'ai' }])
       expect(readdirSync(project)).toEqual(['README.md'])
     }, 15_000)
 
@@ -272,7 +272,7 @@ describe('/api/ask/intros', () => {
       const other = join(home, 'ui')
       mkdirSync(other)
       listed.paths = [project, other]
-      tools.claude(tools.print('out', answers('@intro\n標章系統')))
+      tools.claude(tools.print('out', answers('@intro\n會員系統')))
       expect(await writeIntro()).toMatchObject({ kind: 'written' })
       expect(tools.args()).toEqual(expect.arrayContaining(['--restricted', '--tools', 'Read,Grep,Glob']))
       const settings = tools.args()[tools.args().indexOf('--settings') + 1]!
@@ -312,7 +312,7 @@ describe('/api/ask/intros', () => {
     }, 15_000)
 
     it('其他網站的要求被擋，不執行 AI', async () => {
-      tools.claude(tools.print('out', answers('@intro\n標章系統')))
+      tools.claude(tools.print('out', answers('@intro\n會員系統')))
       const res = await realFetch(`${base}/api/ask/intros/write`, { method: 'POST', headers: { 'origin': 'http://evil.example', 'content-type': 'application/json' }, body: JSON.stringify({ path: project, tool: 'claude', sample: null, replace: true }) })
       expect(res.status).toBe(403)
       expect(tools.args()).toEqual([])

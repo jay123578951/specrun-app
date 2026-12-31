@@ -203,7 +203,7 @@ describe('webGateway.listRoadmap: 回應形狀', () => {
       targetPath: '/project',
       dirExists: true,
       offExists: false,
-      files: [{ name: 'a.md', content: '# 培訓機構管理        1/4\n', mtime: 1_700_000_000_000 }],
+      files: [{ name: 'a.md', content: '# 會員名單管理        1/4\n', mtime: 1_700_000_000_000 }],
       // 非空 refs：確保斷言驗的是「原樣傳遞」而不是「兩邊都剛好是空陣列」
       refs: { specs: ['spec-a'], changes: ['add-x'], archived: ['2026-01-02-add-y'], parked: ['parked-z'] },
     }
@@ -220,7 +220,7 @@ describe('webGateway.listRoadmap: 回應形狀', () => {
     expect(result.refs).toEqual(probe.refs)
     expect(result.items).toEqual([expect.objectContaining({
       name: 'a',
-      title: '培訓機構管理',
+      title: '會員名單管理',
       statusText: '1/4',
       group: 'in-progress',
       progress: { completed: 1, total: 4 },
@@ -644,7 +644,7 @@ describe('webGateway 的問過的問題：請求與回應', () => {
   }
 
   const id = '11111111-1111-4111-8111-111111111111'
-  const record: AskRecord = { version: 1, id, turns: [{ question: '標章？', scope: 'auto', tool: 'claude', askedAt: 1, steps: [], status: 'stopped', seconds: 3 }] }
+  const record: AskRecord = { version: 1, id, turns: [{ question: '會員？', scope: 'auto', tool: 'claude', askedAt: 1, steps: [], status: 'stopped', seconds: 3 }] }
 
   it('列出用 GET；保存以 JSON 送出整筆；刪除用 DELETE，代號不會變成別的路徑', async () => {
     let fetchMock = respond(JSON.stringify({ ok: true, records: [record] }))
@@ -728,8 +728,8 @@ describe('webGateway 的問過的問題：請求與回應', () => {
 describe('webGateway：提問', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  const request = { id: '11111111-1111-4111-8111-111111111111', tool: 'claude', question: '標章？', scope: 'auto', earlier: [] } satisfies AskRequest
-  const step = { kind: 'search', project: 'ds', label: '標章' }
+  const request = { id: '11111111-1111-4111-8111-111111111111', tool: 'claude', question: '會員？', scope: 'auto', earlier: [] } satisfies AskRequest
+  const step = { kind: 'search', project: 'ds', label: '會員' }
   const result = { kind: 'cancelled' }
 
   function respond(chunks: Uint8Array[], init?: ResponseInit) {

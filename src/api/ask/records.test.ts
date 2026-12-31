@@ -7,7 +7,7 @@ const IDS = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-22
 const ds = { path: '/專案/ds', name: 'ds' }
 const water = { path: '/專案/hydrant-desk', name: 'hydrant-desk' }
 
-const base = { question: '-標章「申請」\n$HOME @a "b"？', scope: 'auto' as const, tool: 'claude' as const, askedAt: 1_000, steps: [] }
+const base = { question: '-會員「申請」\n$HOME @a "b"？', scope: 'auto' as const, tool: 'claude' as const, askedAt: 1_000, steps: [] }
 const done: Turn = {
   ...base,
   scope: [ds, water],

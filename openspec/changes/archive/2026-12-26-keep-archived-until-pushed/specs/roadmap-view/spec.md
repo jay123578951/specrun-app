@@ -19,8 +19,8 @@
 跳轉 MUST NOT 提供返回 Roadmap 的捷徑；回到 Roadmap 頁 SHALL 照「切頁即關與重新載入」為關閉面板的清單。
 
 #### Scenario: 規劃檔互跳
-- **WHEN** 面板開啟中，使用者點擊內容中的 `防災士名冊契約化.md`
-- **THEN** 面板內容換成「防災士名冊契約化」，清單上該筆為選中的底色
+- **WHEN** 面板開啟中，使用者點擊內容中的 `會員名冊欄位整理.md`
+- **THEN** 面板內容換成「會員名冊欄位整理」，清單上該筆為選中的底色
 
 #### Scenario: 跳到封存 change
 - **WHEN** 使用者點擊 `2026-09-22-dpo-role-switcher-unification`

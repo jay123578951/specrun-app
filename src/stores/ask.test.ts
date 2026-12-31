@@ -73,7 +73,7 @@ async function followUp(question: string) {
   await flushPromises()
 }
 
-async function submit(question = '標章怎麼申請？'): Promise<string> {
+async function submit(question = '會員怎麼申請？'): Promise<string> {
   const before = store().records.length
   store().draft = question
   await store().submit()
@@ -136,7 +136,7 @@ describe('送出與回答', () => {
     runs[0]!.step(STEP)
     wait(17)
     await runs[0]!.finish(DONE)
-    expect(turn(id)).toEqual({ question: '標章怎麼申請？', scope: 'auto', tool: 'claude', askedAt: NOW, steps: [{ ...STEP, at: 2 }], status: 'done', seconds: 19, answer: (DONE as { answer: unknown }).answer })
+    expect(turn(id)).toEqual({ question: '會員怎麼申請？', scope: 'auto', tool: 'claude', askedAt: NOW, steps: [{ ...STEP, at: 2 }], status: 'done', seconds: 19, answer: (DONE as { answer: unknown }).answer })
     expect(saved).toEqual([{ id, status: 'running' }, { id, status: 'done' }])
   })
 
@@ -190,7 +190,7 @@ describe('查哪些專案', () => {
 describe('還不能用 AI 的時候', () => {
   it('兩家都沒登入：列出工具，文字與指定的專案留著，沒有多一題；登入後收起，再送一次才問', async () => {
     serveTools(false, false, null)
-    store().draft = '標章？'
+    store().draft = '會員？'
     store().chooseProjects(['/ds'])
     const checked = hold(gateway.checkAiTools)
     const sending = store().submit()
@@ -198,22 +198,22 @@ describe('還不能用 AI 的時候', () => {
     expect(store().sending).toBe(true)
     await checked(await gateway.checkAiTools())
     await sending
-    expect(store()).toMatchObject({ sending: false, listsTools: true, draft: '標章？', scope: [{ path: '/ds', name: 'ds' }], records: [] })
+    expect(store()).toMatchObject({ sending: false, listsTools: true, draft: '會員？', scope: [{ path: '/ds', name: 'ds' }], records: [] })
 
     serveTools(true, false, 'claude')
     gateway.loginAiTool.mockResolvedValue({ kind: 'logged-in', statuses: { claude: { state: 'logged-in' }, codex: { state: 'logged-out' } } })
     await useAiToolsStore().logIn('claude')
     await flushPromises()
-    expect(store()).toMatchObject({ listsTools: false, draft: '標章？', records: [] })
+    expect(store()).toMatchObject({ listsTools: false, draft: '會員？', records: [] })
     expect(gateway.askQuestion).not.toHaveBeenCalled()
 
     await store().submit()
-    expect(runs[0]!.request).toMatchObject({ tool: 'claude', question: '標章？', scope: ['/ds'] })
+    expect(runs[0]!.request).toMatchObject({ tool: 'claude', question: '會員？', scope: ['/ds'] })
   })
 
   it('沒選過、兩家都登入時要先選；改選送不出去時清單再出現', async () => {
     serveTools(true, true, null)
-    store().draft = '標章？'
+    store().draft = '會員？'
     await store().submit()
     expect(store()).toMatchObject({ listsTools: true, records: [] })
     gateway.selectAiTool.mockResolvedValueOnce({ ok: false, message: 'offline' })
@@ -354,8 +354,8 @@ describe('沒有回答成功', () => {
     await runs[0]!.finish(QUOTA)
     await useAiToolsStore().select('codex')
     gateway.getSelectedAiTool.mockResolvedValue('codex')
-    await followUp('標章怎麼申請？')
-    expect(runs[1]!.request).toMatchObject({ id, tool: 'codex', question: '標章怎麼申請？' })
+    await followUp('會員怎麼申請？')
+    expect(runs[1]!.request).toMatchObject({ id, tool: 'codex', question: '會員怎麼申請？' })
     expect(turns(id)).toMatchObject([{ tool: 'claude', status: 'failed', reason: 'You\'ve hit your limit.' }, { tool: 'codex', status: 'running' }])
     expect(store().records).toHaveLength(1)
   })
@@ -404,7 +404,7 @@ describe('追問', () => {
     gateway.getSelectedAiTool.mockResolvedValue('codex')
     await followUp('二')
     await runs[1]!.finish(DONE)
-    expect(runs[1]!.request).toMatchObject({ tool: 'codex', earlier: [{ question: '標章怎麼申請？', answer: '分兩步。' }] })
+    expect(runs[1]!.request).toMatchObject({ tool: 'codex', earlier: [{ question: '會員怎麼申請？', answer: '分兩步。' }] })
     expect(turns(id).map(each => each.tool)).toEqual(['claude', 'codex'])
   })
 
@@ -1105,7 +1105,7 @@ describe('送出問題時補介紹', () => {
   it('沒有指定專案：全部都補，用那一題的工具與文字', async () => {
     await submit()
     expect(written()).toEqual(['/ds', '/ui', '/hydrant-desk'])
-    expect(gateway.writeProjectIntro.mock.calls[0]![0]).toEqual({ path: '/ds', tool: 'claude', sample: '標章怎麼申請？', replace: false })
+    expect(gateway.writeProjectIntro.mock.calls[0]![0]).toEqual({ path: '/ds', tool: 'claude', sample: '會員怎麼申請？', replace: false })
   })
 
   it('都有介紹：只執行回答問題的 AI', async () => {
@@ -1137,7 +1137,7 @@ describe('送出問題時補介紹', () => {
 
   it('還沒登入：問題沒有送出，不補', async () => {
     serveTools(false, false, null)
-    store().draft = '標章？'
+    store().draft = '會員？'
     await store().submit()
     await flushPromises()
     expect(gateway.listProjectIntros).not.toHaveBeenCalled()

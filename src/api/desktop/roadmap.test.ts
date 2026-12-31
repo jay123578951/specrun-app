@@ -120,7 +120,7 @@ describe('desktop/roadmap', () => {
     const shell = makeShell({
       dirs: [REPO, OPENSPEC, ROADMAP, `${ROADMAP}/sub`],
       files: {
-        [`${ROADMAP}/a.md`]: '# 培訓機構管理        1/4\n',
+        [`${ROADMAP}/a.md`]: '# 會員名單管理        1/4\n',
         [`${ROADMAP}/notes.txt`]: 'not markdown',
         [`${ROADMAP}/.hidden.md`]: 'dotfile',
       },
@@ -133,7 +133,7 @@ describe('desktop/roadmap', () => {
     expect(result.ok && result.dirExists).toBe(true)
     expect(result.ok && result.items.map(item => item.file)).toEqual(['a.md'])
     expect(result.ok && result.items[0]).toMatchObject({
-      title: '培訓機構管理',
+      title: '會員名單管理',
       statusText: '1/4',
       updatedAt: 1_700_000_000_000,
     })

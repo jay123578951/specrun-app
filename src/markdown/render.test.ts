@@ -33,8 +33,8 @@ describe('roadmap 選項：引用連結（code_inline）', () => {
   })
 
   it('目標是規劃檔（同頁原地切換）時不附目標頁提示', async () => {
-    const html = await renderMarkdown('`防災士名冊契約化.md`', {
-      roadmap: { resolveRef: () => ({ kind: 'roadmap', target: '防災士名冊契約化.md' }) },
+    const html = await renderMarkdown('`會員名冊欄位整理.md`', {
+      roadmap: { resolveRef: () => ({ kind: 'roadmap', target: '會員名冊欄位整理.md' }) },
     })
 
     expect(html).toContain('data-ref-kind="roadmap"')

@@ -26,7 +26,7 @@
 | question is about.                              |
 |                                                 |
 | ds                                    (Rewrite) |
-| [ 防災士培訓與發證的正式系統...               ] |
+| [ 會員申請與審核的正式系統...                 ] |
 |                                                 |
 | project-1               (o) Reading the project |
 | [                                             ] |

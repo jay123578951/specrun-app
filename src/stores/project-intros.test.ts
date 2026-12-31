@@ -46,7 +46,7 @@ function serveTools(claude: boolean, codex: boolean, selected: 'claude' | null) 
   gateway.checkAiTools.mockResolvedValue({ ok: true, statuses: tools, selected })
 }
 
-async function fill(names = NAMES, question = '標章怎麼申請？') {
+async function fill(names = NAMES, question = '會員怎麼申請？') {
   await store().fill(names.map(name => `/${name}`), 'claude', question)
 }
 
@@ -87,7 +87,7 @@ describe('同時寫幾個', () => {
     for (let i = 0; i < 8; i++)
       await runs[i]!.finish()
     expect(written()).toEqual(NAMES.map(name => `/${name}`))
-    expect(new Set(runs.map(run => run.request.sample))).toEqual(new Set(['標章怎麼申請？']))
+    expect(new Set(runs.map(run => run.request.sample))).toEqual(new Set(['會員怎麼申請？']))
   })
 
   it('其中一個沒寫成：開始下一個', async () => {

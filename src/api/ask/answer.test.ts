@@ -24,9 +24,9 @@ const at = (path: string) => join(t.root, path)
 describe('回答的格式', () => {
   it('完整的格式', async () => {
     const ds = { path: at('ds'), name: 'ds' }
-    expect(await parse(`@projects\n${at('ds')}\n@answer\n送出後等縣市審核。\n@body\n## 流程\n\n- 一\n@sources\n${at('ds/openspec/specs/badge/spec.md')}:4-9 | 審核流程\n${at('ds/src/submit.ts')} | 送出`)).toEqual({
+    expect(await parse(`@projects\n${at('ds')}\n@answer\n送出後等主管審核。\n@body\n## 流程\n\n- 一\n@sources\n${at('ds/openspec/specs/badge/spec.md')}:4-9 | 審核流程\n${at('ds/src/submit.ts')} | 送出`)).toEqual({
       projects: [ds],
-      conclusion: '送出後等縣市審核。',
+      conclusion: '送出後等主管審核。',
       body: '## 流程\n\n- 一',
       sources: [
         { project: ds, path: 'openspec/specs/badge/spec.md', name: 'badge', notes: [{ text: '審核流程', line: 4, endLine: 9 }] },

@@ -25,7 +25,7 @@ describe('copyNameButton', () => {
   })
 
   it('傳 label="title" 時文案換成「Copy title」（Roadmap 卡片／面板用法）', () => {
-    const wrapper = mount(CopyNameButton, { props: { name: '培訓機構管理', label: 'title' } })
+    const wrapper = mount(CopyNameButton, { props: { name: '會員名單管理', label: 'title' } })
     const button = wrapper.get('button')
 
     expect(button.attributes('aria-label')).toBe('Copy title')

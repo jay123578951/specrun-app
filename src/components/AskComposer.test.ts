@@ -54,13 +54,13 @@ describe('輸入框', () => {
   it('打開時游標在輸入框；Enter 送出後換成那一題，輸入框清空', async () => {
     const { wrapper, input } = page()
     expect(document.activeElement).toBe(input().element)
-    await input().setValue('標章怎麼申請？')
+    await input().setValue('會員怎麼申請？')
     await input().trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(requests()).toMatchObject([{ question: '標章怎麼申請？', scope: 'auto', tool: 'claude' }])
+    expect(requests()).toMatchObject([{ question: '會員怎麼申請？', scope: 'auto', tool: 'claude' }])
     expect(input().attributes('placeholder')).toBe('Ask a follow-up')
     expect(document.activeElement).toBe(input().element)
-    expect(wrapper.get('[data-test="asked"]').text()).toBe('標章怎麼申請？')
+    expect(wrapper.get('[data-test="asked"]').text()).toBe('會員怎麼申請？')
     expect(useAskStore().draft).toBe('')
   })
 
@@ -83,7 +83,7 @@ describe('輸入框', () => {
     ['選字剛結束，keyCode 仍是 229', { key: 'Enter', keyCode: 229 }],
   ])('%s 不送出，也不擋瀏覽器原本的動作', async (_, init) => {
     const { input } = page()
-    await input().setValue('標章')
+    await input().setValue('會員')
     const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true })
     input().element.dispatchEvent(event)
     await flushPromises()
@@ -94,7 +94,7 @@ describe('輸入框', () => {
   it('桌面版的順序：先結束選字、再送出一般的 Enter，不送出；過一下再按才送出', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1000 })
     const { input } = page()
-    await input().setValue('標章')
+    await input().setValue('會員')
     await input().trigger('compositionend')
     await input().trigger('keydown', { key: 'Enter' })
     await flushPromises()
@@ -119,7 +119,7 @@ describe('輸入框', () => {
     let answer = (_: string) => {}
     gateway.getSelectedAiTool.mockReturnValue(new Promise(resolve => answer = resolve))
     const { wrapper, input } = page()
-    await input().setValue('標章')
+    await input().setValue('會員')
     await wrapper.get('form').trigger('submit')
     expect(input().attributes('readonly')).toBeDefined()
     expect(wrapper.get('[data-test="send"]').attributes()).toMatchObject({ 'aria-busy': 'true', 'aria-label': 'Checking your AI tools' })
@@ -133,11 +133,11 @@ describe('輸入框', () => {
     const { wrapper, input, scope, option } = page()
     await scope().trigger('click')
     await option('ds').trigger('click')
-    await input().setValue('標章怎麼申請？')
+    await input().setValue('會員怎麼申請？')
     await input().trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(wrapper.get('[data-test="tools"]').text()).toContain('Log in')
-    expect(input().element.value).toBe('標章怎麼申請？')
+    expect(input().element.value).toBe('會員怎麼申請？')
     expect(scope().text()).toBe('ds')
     expect(useAskStore().records).toEqual([])
 
@@ -297,19 +297,19 @@ describe('追問：從輸入框送出', () => {
     ['選字剛結束，keyCode 仍是 229', { key: 'Enter', keyCode: 229 }],
   ])('追問時%s按 Enter：不送出，打的字還在', async (_, init) => {
     const { input } = openedPage(askRecord('a', 'done'))
-    await input().setValue('標章')
+    await input().setValue('會員')
     const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true })
     input().element.dispatchEvent(event)
     await flushPromises()
     expect(requests()).toEqual([])
     expect(event.defaultPrevented).toBe(false)
-    expect(input().element.value).toBe('標章')
+    expect(input().element.value).toBe('會員')
   })
 
   it('追問時桌面版先結束選字、再送出一般的 Enter：不送出；過一下再按才送出', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1000 })
     const { input } = openedPage(askRecord('a', 'done'))
-    await input().setValue('標章')
+    await input().setValue('會員')
     await input().trigger('compositionend')
     await input().trigger('keydown', { key: 'Enter' })
     await flushPromises()

@@ -31,10 +31,10 @@ describe('要傳的內容', () => {
 
   it('有介紹的寫 Intro，還沒有的寫檔案的開頭', () => {
     const text = build({ projects: [
-      overview('ds', { packages: ['vue'], intro: '標章管理系統' }),
+      overview('ds', { packages: ['vue'], intro: '會員管理系統' }),
       overview('ui', { descriptions: [{ file: 'CLAUDE.md', text: '展示版' }] }),
     ] })
-    expect(text).toContain('Packages: vue\nIntro: 標章管理系統\n</block-1>')
+    expect(text).toContain('Packages: vue\nIntro: 會員管理系統\n</block-1>')
     expect(text).toContain('The beginning of CLAUDE.md:\n展示版\n</block-1>')
     expect(text.match(/^Intro: /gm)).toHaveLength(1)
   })

@@ -31,8 +31,8 @@ function itemOf(probe: RoadmapListProbe, name: string): RoadmapSummary {
 
 describe('normalizeRoadmapList: 標題與狀態字', () => {
   it('取最後一段連續兩個以上空白之後的文字為狀態字', () => {
-    const item = itemOf(listProbe([file('培訓機構管理.md', '# 培訓機構管理        1/4\n\n內容\n')]), '培訓機構管理')
-    expect(item.title).toBe('培訓機構管理')
+    const item = itemOf(listProbe([file('會員名單管理.md', '# 會員名單管理        1/4\n\n內容\n')]), '會員名單管理')
+    expect(item.title).toBe('會員名單管理')
     expect(item.statusText).toBe('1/4')
   })
 
@@ -100,8 +100,8 @@ describe('normalizeRoadmapList: 清單分組', () => {
   })
 
   it('一般單段項：無狀態字、內文含規定段落標題之一，歸 Available', () => {
-    const content = '# 標章草稿與退回案可編輯的範圍\n\n說明文字。\n\n## 動工前必知\n\n內容。\n'
-    const item = itemOf(listProbe([file('標章草稿可編輯範圍.md', content)]), '標章草稿可編輯範圍')
+    const content = '# 表單草稿與退回案可編輯的範圍\n\n說明文字。\n\n## 動工前必知\n\n內容。\n'
+    const item = itemOf(listProbe([file('表單草稿可編輯範圍.md', content)]), '表單草稿可編輯範圍')
     expect(item.group).toBe('available')
   })
 
@@ -352,7 +352,7 @@ describe('normalizeRoadmapList: 更新時刻依據 git', () => {
 describe('normalizeRoadmapList: Next／Needs／part of', () => {
   it('進行中項目：Next 取拆分表 ⬅ 接下來那列的範圍欄', () => {
     const content = [
-      '# 培訓機構管理        1/4',
+      '# 會員名單管理        1/4',
       '',
       '## 拆分與進度',
       '',
@@ -362,7 +362,7 @@ describe('normalizeRoadmapList: Next／Needs／part of', () => {
       '| 1 | 七頁不顯示角色切換器 | `2026-09-22-dpo-role-switcher-unification` | ✅ |',
       '',
     ].join('\n')
-    const item = itemOf(listProbe([file('培訓機構管理.md', content)]), '培訓機構管理')
+    const item = itemOf(listProbe([file('會員名單管理.md', content)]), '會員名單管理')
     expect(item.next).toBe('停用機構的下游影響')
   })
 
@@ -406,11 +406,11 @@ describe('normalizeRoadmapList: Next／Needs／part of', () => {
   })
 
   it('part of：屬於行第一個對得到的 .md 引用，解析為父項標題', () => {
-    const parent = file('培訓機構管理.md', '# 培訓機構管理        1/4\n\n內容\n')
+    const parent = file('會員名單管理.md', '# 會員名單管理        1/4\n\n內容\n')
     const childContent = [
       '# 契約化並改吃資料存取層',
       '',
-      '- **屬於**：`培訓機構管理.md`',
+      '- **屬於**：`會員名單管理.md`',
       '',
       '## 動工前必知',
       '',
@@ -419,15 +419,15 @@ describe('normalizeRoadmapList: Next／Needs／part of', () => {
     ].join('\n')
     const child = file('契約化並改吃資料存取層.md', childContent)
     const item = itemOf(listProbe([parent, child]), '契約化並改吃資料存取層')
-    expect(item.partOf).toBe('培訓機構管理')
+    expect(item.partOf).toBe('會員名單管理')
   })
 
   it('part of：屬於行有多個行內 code，跳過非 .md 形狀，取第一個對得到的 .md', () => {
-    const parent = file('培訓機構管理.md', '# 培訓機構管理        1/4\n\n內容\n')
+    const parent = file('會員名單管理.md', '# 會員名單管理        1/4\n\n內容\n')
     const childContent = [
       '# 契約化並改吃資料存取層',
       '',
-      '- **屬於**：見 `某功能代號` 之下的 `培訓機構管理.md`',
+      '- **屬於**：見 `某功能代號` 之下的 `會員名單管理.md`',
       '',
       '## 動工前必知',
       '',
@@ -436,7 +436,7 @@ describe('normalizeRoadmapList: Next／Needs／part of', () => {
     ].join('\n')
     const child = file('契約化並改吃資料存取層.md', childContent)
     const item = itemOf(listProbe([parent, child]), '契約化並改吃資料存取層')
-    expect(item.partOf).toBe('培訓機構管理')
+    expect(item.partOf).toBe('會員名單管理')
   })
 
   it('part of：引用對不到清單內規劃檔時為 null', () => {
@@ -625,8 +625,8 @@ describe('resolveRoadmapRef', () => {
   }
 
   it('規則1：.md 存在於本次清單則連到規劃檔', () => {
-    const resolved = resolveRoadmapRef('培訓機構管理.md', ctx({ roadmapFiles: ['培訓機構管理.md', '其他.md'] }))
-    expect(resolved).toEqual({ kind: 'roadmap', target: '培訓機構管理.md' })
+    const resolved = resolveRoadmapRef('會員名單管理.md', ctx({ roadmapFiles: ['會員名單管理.md', '其他.md'] }))
+    expect(resolved).toEqual({ kind: 'roadmap', target: '會員名單管理.md' })
   })
 
   it('撞名時連到規格：spec 與封存 change 同名，優先 spec', () => {
