@@ -18,6 +18,11 @@ import StatusIcon from './StatusIcon.vue'
 const OPEN_DELAY_MS = 120
 const CLOSE_DELAY_MS = 200
 const ICON_LIMIT = 5
+const MENU_MOTION = {
+  'enter-active-class': '[transition-property:opacity,translate] duration-240 ease-[ease] sr-motion starting:opacity-0 starting:[translate:0_-8px]',
+  'leave-active-class': 'pointer-events-none [transition-property:opacity,translate] duration-150 ease-[ease] sr-motion',
+  'leave-to-class': 'opacity-0 -translate-y-[8px]',
+} as const
 
 const changes = useChangesStore()
 const detail = useDetailStore()
@@ -232,7 +237,7 @@ onUnmounted(() => {
           :completed="shown.completedTasks"
           :total="shown.totalTasks"
         />
-        <span class="flex font-medium" :title="detail.changeName ?? undefined">
+        <span class="flex font-medium" :title="openedBy ? undefined : detail.changeName ?? undefined">
           <span
             class="line-clamp-1 break-all text-left"
             :class="name.head.length > 12 ? (name.tail ? 'min-w-[54px]' : 'min-w-[90px]') : 'shrink-0'"
@@ -260,68 +265,70 @@ onUnmounted(() => {
       </component>
     </h2>
 
-    <div
-      v-if="openedBy"
-      :id="menuId"
-      ref="menu"
-      class="absolute left-0 top-[calc(100%+6px)] z-popover w-[min(560px,62vw)] origin-top-left rounded-modal bg-menu shadow-[var(--sr-shadow-menu)] transition-[opacity,scale] duration-160 ease-[var(--sr-ease-out)] sr-motion before:absolute before:inset-x-0 before:h-[8px] starting:scale-97 starting:opacity-0 before:content-[''] before:-top-[8px]"
-      role="group"
-      aria-label="Switch change"
-    >
-      <div class="overflow-y-auto p-[6px]" :style="{ maxHeight: menuMaxHeight }">
-        <div v-for="(group, index) in groups" :key="group.title" role="group" :aria-labelledby="`${menuId}-group-${index}`">
-          <h2 :id="`${menuId}-group-${index}`" class="px-[10px] pb-[5px] pt-[8px] text-ui-menu text-text-3">
-            {{ group.title }}
-          </h2>
-          <div v-for="row in group.rows" :key="row.key" class="group relative">
-            <button
-              type="button"
-              class="w-full flex items-start gap-[11px] rounded-row px-[10px] py-[9px] text-left text-ui-side text-text kbd-focus"
-              :class="row.selected ? 'bg-selected' : 'hover:bg-menu-hover'"
-              :aria-current="row.selected ? 'true' : undefined"
-              @click="choose(row)"
-            >
-              <StatusIcon
-                class="mt-[3px]"
-                :kind="row.kind"
-                :completed="row.change.completedTasks"
-                :total="row.change.totalTasks"
-              />
-              <span class="min-w-0 flex-1">
-                <span class="flex whitespace-nowrap font-medium" :class="row.kind === 'parked' ? 'text-text-2' : ''" :title="row.change.name">
-                  <span class="truncate">{{ row.name.head }}</span>
-                  <span v-if="row.name.tail" class="shrink-0">{{ row.name.tail }}</span>
+    <Transition v-bind="MENU_MOTION">
+      <div
+        v-if="openedBy"
+        :id="menuId"
+        ref="menu"
+        class="absolute left-0 top-[calc(100%+6px)] z-popover w-[min(560px,62vw)] rounded-modal bg-menu shadow-[var(--sr-shadow-menu)] before:absolute before:inset-x-0 before:h-[8px] before:content-[''] before:-top-[8px]"
+        role="group"
+        aria-label="Switch change"
+      >
+        <div class="overflow-y-auto p-[6px]" :style="{ maxHeight: menuMaxHeight }">
+          <div v-for="(group, index) in groups" :key="group.title" role="group" :aria-labelledby="`${menuId}-group-${index}`">
+            <h2 :id="`${menuId}-group-${index}`" class="px-[10px] pb-[5px] pt-[8px] text-ui-menu text-text-3">
+              {{ group.title }}
+            </h2>
+            <div v-for="row in group.rows" :key="row.key" class="group relative">
+              <button
+                type="button"
+                class="w-full flex items-start gap-[11px] rounded-row px-[10px] py-[9px] text-left text-ui-side text-text kbd-focus"
+                :class="row.selected ? 'bg-selected' : 'hover:bg-menu-hover'"
+                :aria-current="row.selected ? 'true' : undefined"
+                @click="choose(row)"
+              >
+                <StatusIcon
+                  class="mt-[3px]"
+                  :kind="row.kind"
+                  :completed="row.change.completedTasks"
+                  :total="row.change.totalTasks"
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="flex whitespace-nowrap font-medium" :class="row.kind === 'parked' ? 'text-text-2' : ''" :title="row.change.name">
+                    <span class="truncate">{{ row.name.head }}</span>
+                    <span v-if="row.name.tail" class="shrink-0">{{ row.name.tail }}</span>
+                  </span>
+                  <span v-if="row.status || row.section" class="flex gap-[12px] whitespace-nowrap text-ui-sm text-text-3 leading-[1.45]">
+                    <span v-if="row.status" class="shrink-0">{{ row.status }}</span>
+                    <span v-if="row.section" class="truncate text-text-2">{{ row.section }}</span>
+                  </span>
                 </span>
-                <span v-if="row.status || row.section" class="flex gap-[12px] whitespace-nowrap text-ui-sm text-text-3 leading-[1.45]">
-                  <span v-if="row.status" class="shrink-0">{{ row.status }}</span>
-                  <span v-if="row.section" class="truncate text-text-2">{{ row.section }}</span>
+                <span class="shrink-0 text-ui-sm tabular-nums" :class="row.done ? 'text-done' : 'text-text-3'">
+                  {{ row.change.totalTasks ? `${row.change.completedTasks}/${row.change.totalTasks}` : 'No tasks' }}
                 </span>
+                <time
+                  class="min-w-[56px] shrink-0 text-right text-ui-sm text-text-3 tabular-nums"
+                  :class="row.moving ? 'invisible' : row.movable ? 'group-focus-within:invisible group-hover:invisible' : ''"
+                  :datetime="row.time.iso"
+                >{{ row.time.label }}</time>
+              </button>
+              <span
+                v-if="row.movable"
+                class="absolute right-[9px] top-1/2 -translate-y-1/2"
+                :class="row.moving ? '' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'"
+              >
+                <ParkButton
+                  :change="row.movable"
+                  class="icon-btn-menu"
+                  :data-park="row.change.name"
+                  :data-group="group.title"
+                  @click="pin()"
+                />
               </span>
-              <span class="shrink-0 text-ui-sm tabular-nums" :class="row.done ? 'text-done' : 'text-text-3'">
-                {{ row.change.totalTasks ? `${row.change.completedTasks}/${row.change.totalTasks}` : 'No tasks' }}
-              </span>
-              <time
-                class="min-w-[56px] shrink-0 text-right text-ui-sm text-text-3 tabular-nums"
-                :class="row.moving ? 'invisible' : row.movable ? 'group-focus-within:invisible group-hover:invisible' : ''"
-                :datetime="row.time.iso"
-              >{{ row.time.label }}</time>
-            </button>
-            <span
-              v-if="row.movable"
-              class="absolute right-[9px] top-1/2 -translate-y-1/2"
-              :class="row.moving ? '' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'"
-            >
-              <ParkButton
-                :change="row.movable"
-                class="icon-btn-menu"
-                :data-park="row.change.name"
-                :data-group="group.title"
-                @click="pin()"
-              />
-            </span>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </Transition>
   </div>
 </template>
