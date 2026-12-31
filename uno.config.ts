@@ -70,9 +70,11 @@ export default defineConfig<Theme>({
 
     'btn-ghost': '!bg-transparent !shadow-none hover:!bg-control-hover active:!bg-control-active disabled:hover:!bg-transparent disabled:active:!bg-transparent',
 
-    'side-action': 'w-full flex items-center gap-[10px] px-[10px] py-[7px] rounded text-left text-ui-side leading-[1.5] text-text-3 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-side-hover hover:text-text active:bg-panel disabled:cursor-not-allowed disabled:opacity-55 kbd-focus',
+    'side-action': 'w-full h-[36px] flex items-center gap-[12px] px-[10px] rounded text-left text-ui-side leading-[1.5] text-text-2 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-side-hover hover:text-text active:bg-panel disabled:cursor-not-allowed disabled:opacity-55 kbd-focus [&>[data-side-icon]]:text-side-icon [&>[data-side-icon]]:transition-colors [&>[data-side-icon]]:duration-150 [&>[data-side-icon]]:ease-[var(--sr-ease-out)] [&:hover>[data-side-icon]]:text-inherit [&[aria-current]>[data-side-icon]]:text-inherit',
 
-    'page-item': 'w-full flex items-center gap-[10px] py-[7px] pl-[22px] pr-[10px] rounded text-left text-ui-count leading-[1.5] transition-colors duration-150 ease-[var(--sr-ease-out)] kbd-focus',
+    'page-item': 'relative w-full h-[34px] flex items-center gap-[12px] pl-[8px] pr-[10px] rounded text-left text-ui-count leading-[1.5] transition-colors duration-150 ease-[var(--sr-ease-out)] kbd-focus',
+
+    'side-foot': 'h-[32px] flex items-center rounded-full text-left text-ui-sm font-medium text-text-3 transition-[background-color,color,transform] duration-150 ease-[var(--sr-ease-out)] hover:bg-side-foot-hover hover:text-text active:bg-side-foot-active active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-transparent disabled:hover:text-text-3 disabled:active:scale-100 kbd-focus',
 
     // 窄脈絡用：側欄 224px 的就地確認列要並排兩顆，左右內距比主階小、字不加粗
     'btn-sm': '[--sr-control:var(--sr-control-text)] [--sr-control-hover:var(--sr-control-text-hover)] [--sr-control-active:var(--sr-control-text-active)] [--sr-shadow-control:var(--sr-shadow-button)] inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-sm text-text-2 transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover hover:text-text active:bg-control-active disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-text-2 disabled:active:bg-control kbd-focus',
@@ -123,6 +125,20 @@ export default defineConfig<Theme>({
       'line': 'var(--sr-line)',
       'side-hover': 'var(--sr-side-hover)',
       'side-selected': 'var(--sr-side-selected)',
+      'side-quiet': 'var(--sr-side-quiet)',
+      'side-icon': 'var(--sr-side-icon)',
+      'side-branch': 'var(--sr-side-branch)',
+      'update-card': 'var(--sr-update-card)',
+      'update-icon': 'var(--sr-update-icon)',
+      'update-action': 'var(--sr-update-action)',
+      'update-action-hover': 'var(--sr-update-action-hover)',
+      'update-action-active': 'var(--sr-update-action-active)',
+      'update-progress': 'var(--sr-update-progress)',
+      'update-progress-fill': 'var(--sr-update-progress-fill)',
+      'side-foot-hover': 'var(--sr-side-foot-hover)',
+      'side-foot-active': 'var(--sr-side-foot-active)',
+      'side-plus': 'var(--sr-side-plus)',
+      'side-plus-hover': 'var(--sr-side-plus-hover)',
       'row-hover': 'var(--sr-row-hover)',
       'tab': 'var(--sr-tab)',
       'tab-hover': 'var(--sr-tab-hover)',
@@ -188,6 +204,7 @@ export default defineConfig<Theme>({
     },
     text,
     radius,
+    media: { short: '(max-height:639px)' },
   },
 
   // theme 是深合併，字級與圓角要「封閉」得把 preset 預設階整組換掉

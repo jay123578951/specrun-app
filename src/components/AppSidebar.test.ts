@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import type { ProjectEntry } from '../api'
+import type { OpenSpecGateway } from '../api/types'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
+import { useAppUpdateStore } from '../stores/app-update'
 import { useAskStore } from '../stores/ask'
 import { useChangesStore } from '../stores/changes'
 import { useDetailStore } from '../stores/detail'
@@ -31,7 +33,7 @@ const gateway = vi.hoisted(() => ({
   getArchivedDetail: vi.fn(),
   subscribeToChanges: vi.fn(),
   subscribeToGitChanges: vi.fn(),
-  pickFolder: vi.fn(),
+  pickFolder: vi.fn<OpenSpecGateway['pickFolder']>(),
   addProject: vi.fn(),
 }))
 vi.mock('../api', () => ({ gateway }))
@@ -72,12 +74,12 @@ async function sidebar(...entries: ProjectEntry[]) {
 const words = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 describe('側欄：四頁列在目前專案底下', () => {
-  it('只有目前專案底下有四頁，依序附圖示與數量，取不到的留空；目前的頁讀得出來', async () => {
+  it('只有目前專案底下有四頁，依序附數量、沒有圖示，取不到的留空；目前的頁讀得出來', async () => {
     const { item, pages } = await sidebar(project('demo', true), project('side'))
     expect(item('side').find('[aria-label="Pages"]').exists()).toBe(false)
     expect(item('demo').findAll('[aria-label="Pages"] button').map(page => words(page.text()))).toEqual(['Changes2', 'Specs12', 'Archived', 'Roadmap0'])
     for (const page of pages())
-      expect(page.find('[class*="i-lucide-"]').exists()).toBe(true)
+      expect(page.find('[class*="i-lucide-"]').exists()).toBe(false)
     expect(pages().map(page => page.attributes('aria-current'))).toEqual(['page', undefined, undefined, undefined])
   })
 
@@ -139,7 +141,7 @@ describe('側欄：四頁列在目前專案底下', () => {
     expect(wrapper.find('[aria-label="Pages"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('No projects yet.')
     const buttons = wrapper.findAll('button')
-    expect(buttons.map(button => button.text())).toEqual(['Add project', 'Settings'])
+    expect(buttons.map(button => button.attributes('aria-label') ?? button.text())).toEqual(['Add project', 'Settings'])
     vi.spyOn(useSettingsStore(), 'open').mockResolvedValue()
     await buttons[1]!.trigger('click')
     expect(useSettingsStore().open).toHaveBeenCalledExactlyOnceWith()
@@ -202,26 +204,25 @@ describe('側欄：版面', () => {
     expect(scrollers).toHaveLength(1)
     expect(scrollers[0]!.querySelectorAll('li')).toHaveLength(11)
     expect(scrollers[0]!.textContent).not.toMatch(/Projects|Add project|Settings/)
-    for (const label of ['Add project', 'Settings']) {
-      const box = wrapper.findAll('button').find(button => button.text() === label)!.element.parentElement!
-      expect(resolve(css, box)['flex-shrink'], label).toBe('0')
-    }
+    const box = wrapper.get('button[aria-label="Settings"]').element.parentElement!.parentElement!
+    expect(box.textContent).toContain('Add project')
+    expect(resolve(css, box)['flex-shrink']).toBe('0')
   })
 
-  it('尺寸照 design D1', async () => {
+  it('尺寸照 design D3：專案列、四頁與品牌列', async () => {
     const { wrapper, item, pages } = await sidebar(project('demo', true))
     const css = await generate(classesIn(document.body))
     const of = (el: Element) => resolve(css, el)
     const size = (el: Element) => css.match(new RegExp(`${of(el)['font-size']!.match(/var\((--[\w-]+)\)/)![1]}:\\s*([\\d.]+px)`))![1]
     const row = item('demo').get('button').element
-    expect([of(row)['padding-block'], of(row)['padding-inline'], of(row).gap, size(row)]).toEqual(['7px', '10px', '10px', '14.5px'])
+    expect([of(row).height, of(row)['padding-inline'], of(row).gap, size(row)]).toEqual(['36px', '10px', '12px', '14.5px'])
     const page = pages()[0]!.element
-    expect([of(page)['padding-block'], of(page)['padding-left'], of(page)['padding-right'], size(page), size(page.lastElementChild!)]).toEqual(['7px', '22px', '10px', '14px', '12px'])
+    expect([of(page).height, of(page)['padding-left'], of(page)['padding-right'], size(page), size(page.lastElementChild!)]).toEqual(['34px', '8px', '10px', '14px', '12px'])
     const brand = of(wrapper.element.firstElementChild!)
-    expect([brand['padding-top'], brand['padding-right'], brand['padding-bottom'], brand['padding-left'], brand.gap]).toEqual(['6px', '14px', '14px', '14px', '8px'])
+    expect([brand['padding-top'], brand['padding-right'], brand['padding-bottom'], brand['padding-left'], brand.gap]).toEqual(['6px', '14px', '12px', '14px', '8px'])
   })
 
-  it('記號 38×38，置中在 50px 高的位置，品牌列總高 70px 且不換行', async () => {
+  it('記號 38×38，置中在 50px 高的位置，品牌列總高 68px 且不換行', async () => {
     const { wrapper } = await sidebar(project('demo', true))
     const css = await generate(classesIn(document.body))
     const of = (el: Element) => resolve(css, el)
@@ -231,26 +232,243 @@ describe('側欄：版面', () => {
 
     expect([of(mark).height, of(mark).width, of(mark)['flex-shrink'], of(mark)['align-items']]).toEqual(['50px', '38px', '0', 'center'])
     expect([of(svg).height, of(svg).width]).toEqual(['38px', '38px'])
-    expect([of(row)['padding-top'], of(row)['padding-bottom'], of(row)['align-items'], of(row)['flex-shrink']]).toEqual(['6px', '14px', 'center', '0'])
+    expect([of(row)['padding-top'], of(row)['padding-bottom'], of(row)['align-items'], of(row)['flex-shrink']]).toEqual(['6px', '12px', 'center', '0'])
     expect(of(row)['flex-wrap']).toBeUndefined()
     expect([...row.children]).toEqual([mark, row.querySelector('span')])
   })
 })
 
+describe('側欄：明暗', () => {
+  const token = (name: string) => expect.stringContaining(`var(--sr-${name})`)
+
+  async function look(...entries: ProjectEntry[]) {
+    const context = await sidebar(...entries)
+    const css = await generate(classesIn(document.body))
+    return { ...context, of: (el: Element, states: ('hover' | 'active')[] = []) => resolve(css, el, states) }
+  }
+
+  it('側欄的 Projects 標題是最暗的一階、比專案名稱小，滑過沒有任何變化', async () => {
+    const { wrapper, item, of } = await look(project('demo', true), project('side'))
+    const title = wrapper.findAll('p').find(p => p.text() === 'Projects')!.element
+    expect(of(title).color).toEqual(token('side-quiet'))
+    expect(of(title, ['hover'])).toEqual(of(title))
+    expect(of(title)['font-size']).toContain('ui-menu')
+    expect(of(item('side').get('button').element)['font-size']).toContain('ui-side')
+  })
+
+  it('目前的專案與目前的頁最亮，其他專案次亮，其他三頁再暗一階', async () => {
+    const { item, pages, of } = await look(project('demo', true), project('side'), project('other'))
+    expect(of(item('demo').get('button').element).color).toEqual(token('text'))
+    for (const name of ['side', 'other'])
+      expect(of(item(name).get('button').element).color, name).toEqual(token('text-2'))
+    const [current, ...rest] = pages().map(page => of(page.element))
+    expect([current!.color, current!['background-color']]).toEqual([token('text'), token('side-selected')])
+    for (const page of rest) {
+      expect(page.color).toEqual(token('text-3'))
+      expect(page['background-color'] ?? 'transparent').toBe('transparent')
+    }
+  })
+
+  it('其他每個專案的圖示比名稱暗，滑過時跟名稱一起變亮並出現底色；目前專案的圖示跟名稱同色', async () => {
+    const { item, of } = await look(project('demo', true), project('side'), project('other'))
+    for (const name of ['side', 'other']) {
+      const row = item(name).get('button').element
+      const icon = row.querySelector('[data-side-icon]')!
+      expect(of(icon).color, name).toEqual(token('side-icon'))
+      expect(of(icon, ['hover']).color, name).toBe('inherit')
+      expect([of(row, ['hover']).color, of(row, ['hover'])['background-color']], name).toEqual([token('text'), token('side-hover')])
+    }
+    expect(of(item('demo').get('[data-side-icon]').element).color).toBe('inherit')
+  })
+
+  it('四頁的數量平常是最暗的一階，滑過換成 text-3，目前的頁換成 text-2', async () => {
+    const { pages, of } = await look(project('demo', true))
+    const counts = pages().map(page => page.element.lastElementChild!)
+    expect(of(counts[0]!).color).toEqual(token('text-2'))
+    for (const count of counts.slice(1)) {
+      expect(of(count).color).toEqual(token('side-quiet'))
+      expect(of(count, ['hover']).color).toEqual(token('text-3'))
+    }
+  })
+
+  it('每個暫時項的 temp 是最暗的一階，所在的列有底色時換成 text-3', async () => {
+    const temporary = (name: string) => ({ ...project(name), temporary: true })
+    const { item, of } = await look(temporary('one'), temporary('two'), project('demo', true))
+    for (const name of ['one', 'two']) {
+      const mark = item(name).findAll('span').find(span => span.text() === 'temp')!.element
+      expect(of(mark).color, name).toEqual(token('side-quiet'))
+      expect(of(mark, ['hover']).color, name).toEqual(token('text-3'))
+    }
+  })
+
+  it('切換途中其他專案變淡、游標表示不能按，按下的底色不變', async () => {
+    const { item, of } = await look(project('demo', true), project('side'), project('other'))
+    useProjectsStore().busy = true
+    await flushPromises()
+    for (const name of ['side', 'other']) {
+      const style = of(item(name).get('button').element, ['hover', 'active'])
+      expect([style.opacity, style.cursor, style['background-color']], name).toEqual(['55%', 'not-allowed', token('side-hover')])
+    }
+    expect(of(item('demo').get('button').element).opacity).not.toBe('55%')
+  })
+})
+
+describe('側欄：分支線與左緣', () => {
+  async function look(...entries: ProjectEntry[]) {
+    const context = await sidebar(...entries)
+    const css = await generate(classesIn(document.body))
+    return {
+      ...context,
+      of: (el: Element) => resolve(css, el),
+      line: (sheet = css) => context.pages().map(page => resolve(sheet, page.element, [], 'before')),
+    }
+  }
+
+  const px = (value: string | undefined) => Number.parseFloat(value!)
+
+  it('每一頁各有一段線：左與下兩邊、左下圓角、由透明漸漸變清楚，停在灰底左邊、不超出自己那一頁的下緣', async () => {
+    const { line } = await look(project('demo', true), project('side'))
+    expect(line()).toHaveLength(4)
+    for (const each of line()) {
+      expect([each['border-left-width'], each['border-bottom-width'], each['border-top-width'], each['border-right-width']]).toEqual(['1px', '1px', undefined, undefined])
+      expect(Object.values(each).join(' ')).toContain('var(--sr-side-branch)')
+      expect(each['border-bottom-left-radius']).toContain('radius')
+      expect(each.mask).toMatch(/linear-gradient\(transparent,\s*#000 55%\)/)
+      expect(each['-webkit-mask']).toMatch(/linear-gradient\(transparent,\s*#000 55%\)/)
+      expect(px(each.left) + px(each['border-left-width']) + px(each.width)).toBe(0)
+      expect(px(each.top) + px(each.height) + px(each['border-bottom-width'])).toBeLessThan(34)
+    }
+  })
+
+  it('目前專案出現移除確認時，第一段線從確認框下緣開始；取消後回到圖示下方', async () => {
+    const { item, line, of } = await look(project('demo', true))
+    const groupTop = () => px(of(item('demo').get('[aria-label="Pages"]').element)['padding-top'])
+    await item('demo').get('[data-remove]').trigger('click')
+    expect(item('demo').text()).toContain('Nothing on disk is deleted')
+    const confirming = line(await generate(classesIn(document.body)))
+    expect(-px(confirming[0]!.top)).toBe(groupTop())
+    expect(confirming.slice(1).map(each => each.top)).toEqual(['-18px', '-18px', '-18px'])
+    expect(px(confirming[0]!.top) + px(confirming[0]!.height)).toBe(17.5)
+
+    await item('demo').findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
+    expect(line()[0]!.top).toBe('-11px')
+  })
+
+  it('專案名稱、四頁名稱與 Show n more 的左緣都距離側欄 48px，四頁的灰底從 40px 開始', async () => {
+    const { wrapper, item, pages, of } = await look(project('demo', true), ...Array.from({ length: 12 }, (_, i) => project(`p${i}`)))
+    const nav = px(of(wrapper.get('nav').element)['padding-inline'])
+    const row = of(item('p0').get('button').element)
+    expect(nav + px(row['padding-inline']) + px(of(item('p0').get('[data-side-icon]').element).width) + px(row.gap)).toBe(48)
+
+    const grey = nav + px(of(item('demo').get('[aria-label="Pages"]').element)['padding-left'])
+    expect(grey).toBe(40)
+    expect(grey + px(of(pages()[0]!.element)['padding-left'])).toBe(48)
+
+    const more = wrapper.findAll('button').find(button => button.text().startsWith('Show'))!
+    expect(nav + px(of(more.element)['padding-left'])).toBe(48)
+  })
+
+  it('沒有 Ask 時 Projects 標題上方是 8px', async () => {
+    const { wrapper, of } = await look()
+    const title = wrapper.findAll('p').find(p => p.text() === 'Projects')!.element
+    expect(of(title)['padding-top']).toBe('8px')
+  })
+
+  it('清單第一列的焦點框不會被捲動區切掉', async () => {
+    const { wrapper, item, of } = await look(project('demo', true))
+    const css = await generate(classesIn(document.body))
+    const ring = resolve(css, item('demo').get('button').element, ['focus-visible'])
+    const nav = of(wrapper.get('nav').element)
+    expect(nav['overflow-y']).toBe('auto')
+    const room = px(nav['padding-top'] ?? nav['padding-block'] ?? '0px')
+    expect(room).toBeGreaterThanOrEqual(px(ring['outline-width']) + px(ring['outline-offset']))
+  })
+})
+
 describe('側欄：組成與各專案的數量', () => {
-  it('由上到下為品牌、Projects、清單、Add project、Settings，後兩者外觀相同且沒有虛線框', async () => {
+  it('由上到下為品牌、Projects、清單、貼底的一排；Add project 有圖示與文字，Settings 只有齒輪', async () => {
     const { wrapper } = await sidebar(project('demo', true), project('side'))
     const text = words(wrapper.text())
-    const order = ['Specrun', 'Projects', 'demo', 'Changes', 'Roadmap', 'side', 'Add project', 'Settings'].map(label => text.indexOf(label))
+    const order = ['Specrun', 'Projects', 'demo', 'Changes', 'Roadmap', 'side', 'Add project'].map(label => text.indexOf(label))
     expect(order).not.toContain(-1)
     expect(order).toEqual([...order].sort((a, b) => a - b))
 
+    const settings = wrapper.get('button[aria-label="Settings"]')
+    expect([settings.text(), settings.attributes('title')]).toEqual(['', 'Settings'])
+    const add = wrapper.findAll('button').find(button => button.text() === 'Add project')!
+    expect(add.element.nextElementSibling).toBe(settings.element)
     const css = await generate(classesIn(document.body))
-    const [add, settings] = ['Add project', 'Settings'].map(label => wrapper.findAll('button').find(button => button.text() === label)!)
-    expect(resolve(css, add!.element)).toEqual(resolve(css, settings!.element))
-    expect(resolve(css, add!.element)['--un-border-style']).toBeUndefined()
-    for (const button of [add!, settings!])
+    for (const button of [add, settings]) {
+      expect(resolve(css, button.element)['background-color'] ?? 'transparent').toBe('transparent')
+      expect(resolve(css, button.element)['--un-border-style']).toBeUndefined()
       expect(button.find('[class*="i-lucide-"]').exists()).toBe(true)
+    }
+  })
+
+  it('滑過齒輪與 Add project：一起變亮並出現圓形底色；加號在淡色圓底裡；各段之間沒有分隔線', async () => {
+    const { wrapper } = await sidebar(project('demo', true))
+    const css = await generate(classesIn(document.body))
+    const gear = wrapper.get('button[aria-label="Settings"]').element
+    const add = gear.previousElementSibling!
+    const look = (el: Element, states: ('hover' | 'active')[] = []) => resolve(css, el, states)
+
+    expect(look(gear).color).toContain('var(--sr-side-icon)')
+    expect(look(add).color).toContain('var(--sr-text-3)')
+    for (const button of [gear, add]) {
+      expect(look(button, ['hover']).color).toContain('var(--sr-text)')
+      expect(look(button, ['hover'])['background-color']).toContain('var(--sr-side-foot-hover)')
+      expect(look(button, ['hover', 'active'])['background-color']).toContain('var(--sr-side-foot-active)')
+      expect(look(button)['border-radius']).toContain('infinity')
+      expect(look(button)['transition-property']?.split(',')).toEqual(expect.arrayContaining(['background-color', 'scale']))
+      expect(look(button)['--un-scale-x']).toBe('1')
+      expect([look(button, ['hover', 'active'])['--un-scale-x'], look(button, ['hover', 'active'])['--un-scale-y']]).toEqual(['0.96', '0.96'])
+    }
+    add.setAttribute('disabled', '')
+    expect(look(add, ['hover', 'active'])['--un-scale-x']).toBe('100%')
+    add.removeAttribute('disabled')
+    const circle = add.firstElementChild!
+    expect([look(circle).width, look(circle).height]).toEqual(['24px', '24px'])
+    expect(look(circle)['background-color']).toContain('var(--sr-side-plus)')
+    expect(look(circle, ['hover'])['background-color']).toContain('var(--sr-side-plus-hover)')
+    expect(look(circle)['border-radius']).toContain('infinity')
+
+    const bottom = gear.parentElement!.parentElement!
+    for (const section of [...wrapper.element.children, bottom, wrapper.get('nav').element])
+      expect(Object.entries(look(section)).filter(([name, value]) => name.startsWith('border') && !/^0(?:px)? solid$/.test(value))).toEqual([])
+    expect(wrapper.find('hr').exists()).toBe(false)
+  })
+
+  it('沒有專案時底部與更新卡片照常', async () => {
+    const { wrapper } = await sidebar()
+    useAppUpdateStore().state = { kind: 'available', version: '0.8.0' }
+    await flushPromises()
+    expect(wrapper.findAll('button').map(button => button.attributes('aria-label') ?? button.text())).toEqual(['Update', 'Add project', 'Settings'])
+  })
+
+  it('鍵盤順序為更新、Add project、Settings', async () => {
+    const { wrapper } = await sidebar(project('demo', true))
+    useAppUpdateStore().state = { kind: 'available', version: '0.8.0' }
+    await flushPromises()
+    const last = wrapper.findAll('button').slice(-3)
+    expect(last.map(button => button.attributes('aria-label') ?? button.text())).toEqual(['Update', 'Add project', 'Settings'])
+    for (const button of last)
+      expect(button.attributes('tabindex')).toBeUndefined()
+  })
+
+  it('切換專案途中 Add project 不能按；按 Add project 會收掉開著的移除確認', async () => {
+    const { wrapper, item } = await sidebar(project('demo', true), project('side'))
+    const add = () => wrapper.findAll('button').find(button => button.text() === 'Add project')!
+    useProjectsStore().busy = true
+    await flushPromises()
+    expect(add().attributes('disabled')).toBeDefined()
+
+    useProjectsStore().busy = false
+    await flushPromises()
+    await item('side').get('[data-remove]').trigger('click')
+    gateway.pickFolder.mockResolvedValue({ status: 'canceled' })
+    await add().trigger('click')
+    await flushPromises()
+    expect(item('side').text()).not.toContain('Nothing on disk is deleted')
   })
 
   it('其他每個專案各讀得到自己的筆數，沒有或取不到的空白', async () => {
@@ -266,7 +484,7 @@ describe('側欄：組成與各專案的數量', () => {
   it('在 Specs 頁打開 Settings：頁不變、底色仍在 Specs，Settings 沒有底色', async () => {
     const { wrapper, pages } = await sidebar(project('demo', true))
     await pages()[1]!.trigger('click')
-    const settings = wrapper.findAll('button').find(button => button.text() === 'Settings')!
+    const settings = wrapper.get('button[aria-label="Settings"]')
     vi.spyOn(useSettingsStore(), 'open').mockResolvedValue()
     await settings.trigger('click')
 
@@ -290,28 +508,32 @@ describe('側欄：組成與各專案的數量', () => {
     expect(useViewStore().currentView).toBe('changes')
   })
 
-  it('尺寸照 design D1：標題、四頁與下一個專案的間距、圖示、底部', async () => {
+  it('尺寸照 design D3：標題、四頁的左緣與下一個專案的間距、底部', async () => {
     const { wrapper, item, pages } = await sidebar(project('demo', true), project('side'))
     const css = await generate(classesIn(document.body))
     const of = (el: Element) => resolve(css, el)
     const title = wrapper.findAll('p').find(p => p.text() === 'Projects')!.element
-    expect([of(title)['padding-top'], of(title)['padding-inline'], of(title)['font-weight']]).toEqual(['4px', '18px', expect.stringContaining('medium')])
+    expect([of(title)['padding-top'], of(title)['padding-bottom'], of(title)['padding-inline'], of(title)['font-weight']]).toEqual(['26px', '8px', '20px', expect.stringContaining('medium')])
     expect(of(title)['text-transform']).toBeUndefined()
 
     const group = item('demo').get('[aria-label="Pages"]').element
-    expect([of(group).gap, of(group)['padding-bottom'], of(item('demo').element.parentElement!).gap]).toEqual(['1px', '11px', undefined])
-    const icon = of(pages()[0]!.element.firstElementChild!)
-    expect([icon.width, icon.height]).toEqual(['15px', '15px'])
-    const bottom = wrapper.findAll('button').find(button => button.text() === 'Settings')!.element.parentElement!
-    expect([of(bottom)['padding-bottom'], of(bottom)['padding-inline']]).toEqual(['12px', '10px'])
+    expect([of(group).gap, of(group)['padding-left'], of(group)['padding-top'], of(group)['padding-bottom'], of(item('demo').element.parentElement!).gap]).toEqual(['2px', '30px', '3px', '16px', '2px'])
+    const line = pages().map(page => resolve(css, page.element, [], 'before'))
+    expect(line.map(each => [each.top, each.height])).toEqual([['-11px', '28.5px'], ['-18px', '35.5px'], ['-18px', '35.5px'], ['-18px', '35.5px']])
+    expect([line[0]!.left, line[0]!.width, line[0]!['box-sizing'], line[0]!['pointer-events']]).toEqual(['-12.5px', '11.5px', 'content-box', 'none'])
+    const gear = wrapper.get('button[aria-label="Settings"]').element
+    const bottom = gear.parentElement!.parentElement!
+    expect([of(bottom)['padding-top'], of(bottom)['padding-bottom'], of(bottom)['padding-inline']]).toEqual(['12px', '14px', '12px'])
+    const add = gear.previousElementSibling!
+    expect([of(add).height, of(add)['padding-left'], of(add).gap, of(add.firstElementChild!).width, of(gear).width, of(gear).height]).toEqual(['32px', '4px', '8px', '24px', '32px', '32px'])
   })
 })
 
 describe('側欄：整個 App 裡的四頁', () => {
-  async function app() {
+  async function app(entries = [project('demo', true)]) {
     Element.prototype.scrollIntoView = vi.fn()
     const list = (length: number) => Array.from({ length }, (_, i) => i)
-    const snapshot = { projects: [project('demo', true)], currentPath: '/demo', badgesIncluded: true }
+    const snapshot = { projects: entries, currentPath: '/demo', badgesIncluded: true }
     gateway.subscribeToChanges.mockReturnValue(() => {})
     gateway.listProjects.mockResolvedValue({ ok: true, snapshot })
     gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '', changes: list(6).map(i => change(`c${i}`)) })
@@ -366,6 +588,61 @@ describe('側欄：整個 App 裡的四頁', () => {
       expect(wrapper.find('main header [title="c0"]').exists(), `${from}`).toBe(next === 0)
       expect(pages().map(page => words(page.text()))).toEqual(['Changes6', 'Specs12', 'Archived46', 'Roadmap7'])
     }
+  })
+
+  async function switching() {
+    const context = await app([project('demo', true), project('side'), project('other')])
+    await context.goTo(1)
+    const button = (name: string) => context.wrapper.get<HTMLButtonElement>(`aside button[data-project-path="/${name}"]`)
+    let settle!: (result: unknown) => void
+    gateway.switchProject.mockReturnValue(new Promise(resolve => settle = resolve))
+    button('side').element.focus()
+    const pressed = button('side').element
+    await button('side').trigger('click')
+    await flushPromises()
+    return { ...context, button, pressed, settle }
+  }
+
+  it('鍵盤切換專案：途中焦點留在按下的那一顆，按第三個沒有反應也沒有提示；完成後仍在該專案上', async () => {
+    const { wrapper, pages, button, pressed, settle } = await switching()
+    expect(document.activeElement).toBe(pressed)
+    for (const name of ['side', 'other']) {
+      expect(button(name).element.disabled, name).toBe(false)
+      expect(button(name).attributes('aria-disabled'), name).toBe('true')
+    }
+
+    useViewStore().currentView = 'specs'
+    const toasts = () => useChangesStore().toasts.length
+    const before = toasts()
+    await button('other').trigger('click')
+    await flushPromises()
+    expect(gateway.switchProject).toHaveBeenCalledExactlyOnceWith('/side')
+    expect(useViewStore().currentView).toBe('specs')
+    expect(toasts()).toBe(before)
+    expect(document.activeElement).toBe(pressed)
+
+    const snapshot = { projects: [project('demo'), project('side', true), project('other')], currentPath: '/side', badgesIncluded: true }
+    gateway.listProjects.mockResolvedValue({ ok: true, snapshot })
+    settle({ ok: true, snapshot })
+    await flushPromises()
+    expect(useProjectsStore().currentPath).toBe('/side')
+    expect(useViewStore().currentView).toBe('changes')
+    expect(pages()).toHaveLength(4)
+    expect(document.activeElement).toBe(pressed)
+    expect(button('side').element).toBe(pressed)
+    expect(wrapper.findAll('aside [aria-disabled]')).toHaveLength(0)
+  })
+
+  it('鍵盤切換專案失敗：出現失敗的提示，焦點仍在剛才按下的專案上', async () => {
+    const { wrapper, button, pressed, settle } = await switching()
+    expect(pressed.disabled).toBe(false)
+    settle({ ok: false, message: 'switch went wrong' })
+    await flushPromises()
+    expect(document.body.textContent).toContain('switch went wrong')
+    expect(useProjectsStore().currentPath).toBe('/demo')
+    expect(document.activeElement).toBe(pressed)
+    expect(button('side').element).toBe(pressed)
+    expect(wrapper.findAll('aside [aria-disabled]')).toHaveLength(0)
   })
 
   it('側欄寬 224', async () => {

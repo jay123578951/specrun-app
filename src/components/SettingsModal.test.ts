@@ -11,7 +11,7 @@ import { useChangesStore } from '../stores/changes'
 import { useProjectsStore } from '../stores/projects'
 import { useSettingsStore } from '../stores/settings'
 import { classesIn, generate, resolve } from '../styles/uno-styles'
-import AppUpdateRow from './AppUpdateRow.vue'
+import AppUpdateCard from './AppUpdateCard.vue'
 import SettingsModal from './SettingsModal.vue'
 
 const gateway = vi.hoisted(() => ({
@@ -1152,9 +1152,9 @@ describe('settings 的 Specrun 區塊', () => {
       })
       gateway.checkAppUpdate.mockClear()
 
-      const row = mount(AppUpdateRow)
-      mounted.push(row)
-      await row.get('button').trigger('click')
+      const card = mount(AppUpdateCard)
+      mounted.push(card)
+      await card.get('button').trigger('click')
       progress({ downloadedBytes: 7_200_000, totalBytes: 18_000_000 })
       await useSettingsStore().open()
       await flushPromises()
@@ -1162,7 +1162,7 @@ describe('settings 的 Specrun 區塊', () => {
       progress({ downloadedBytes: 9_000_000, totalBytes: 18_000_000 })
       await nextTick()
       expect(text()).toContain('Downloading 0.8.0… 50% · 9.0 MB')
-      expect(row.text()).toContain('50%')
+      expect(card.text()).toContain('50%')
       expect(gateway.installAppUpdate).toHaveBeenCalledOnce()
       expect(gateway.checkAppUpdate).not.toHaveBeenCalled()
     })

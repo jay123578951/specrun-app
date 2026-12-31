@@ -7,6 +7,7 @@ import { nextTick } from 'vue'
 import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useViewStore } from '../stores/view'
+import { classesIn, generate, resolve } from '../styles/uno-styles'
 import ProjectSwitcher from './ProjectSwitcher.vue'
 
 enableAutoUnmount(afterEach)
@@ -75,6 +76,43 @@ describe('projectSwitcher 的 Git 失敗記號位置', () => {
   })
 })
 
+describe('projectSwitcher 專案列右側的空間', () => {
+  const badge = [{ completedTasks: 1, totalTasks: 2 }] as ProjectEntry['badge']
+  const failure = { state: null, running: null, failure: { action: 'push' as const, reason: 'r', output: 'o', branch: 'dev', seenAt: null } }
+
+  async function rows(entries: ProjectEntry[], failed: string[]) {
+    const { wrapper } = setup(entries)
+    const git = useGitStore()
+    for (const name of failed)
+      git.entries[`/p/${name}`] = failure
+    await nextTick()
+    const css = await generate(classesIn(wrapper.element))
+    const button = (name: string) => wrapper.get(`button[data-project-path="/p/${name}"]`).element
+    const reserved = (name: string) => [...button(name).querySelectorAll(':scope > span[aria-hidden="true"]:not([data-side-icon])')]
+      .map(each => resolve(css, each).width)
+    return { css, button, reserved }
+  }
+
+  it('目前的專案一直空著 ✕ 的 20px，沒有圖示的其他專案也是；只有紅色警示時空 8px', async () => {
+    const { reserved } = await rows([entry('A', { badge }), entry('B'), entry('C'), entry('D'), entry('E'), entry('F', { badge })], ['A', 'D', 'E', 'F'])
+    expect(['A', 'B', 'C'].map(reserved)).toEqual([['20px'], ['20px'], ['20px']])
+    expect(['D', 'E'].map(reserved)).toEqual([['8px'], ['8px']])
+    expect(reserved('F')).toEqual([])
+  })
+
+  it('紅色警示與狀態圖示之間只有列本身的 12px 間隔', async () => {
+    const { css, button } = await rows([entry('A'), entry('B', { badge }), entry('C', { badge })], ['B', 'C'])
+    for (const name of ['B', 'C']) {
+      const mark = button(name).querySelector('[data-test="git-failure"]')!
+      const icons = mark.nextElementSibling!
+      expect(icons.querySelector('svg'), name).not.toBeNull()
+      expect(resolve(css, button(name)).gap, name).toBe('12px')
+      for (const each of [mark, icons])
+        expect(Object.entries(resolve(css, each)).filter(([property, value]) => property.startsWith('margin') && !/^0(?:px)?$/.test(value)), name).toEqual([])
+    }
+  })
+})
+
 describe('projectSwitcher 鍵盤排序', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
@@ -140,6 +178,44 @@ describe('projectSwitcher 鍵盤排序', () => {
     const { wrapper } = setup([entry('T', { temporary: true }), entry('A')])
     expect(wrapper.get('button[data-project-path="/p/A"]').attributes('title')).toContain('Alt+↑ / Alt+↓')
     expect(wrapper.get('button[data-project-path="/p/T"]').attributes('title')).not.toContain('Alt')
+  })
+})
+
+describe('projectSwitcher 切換途中', () => {
+  async function switching() {
+    const context = setup([entry('A'), entry('B'), entry('C')])
+    const button = (name: string) => context.wrapper.get<HTMLButtonElement>(`button[data-project-path="/p/${name}"]`)
+    button('B').element.focus()
+    await button('B').trigger('click')
+    context.store.busy = true
+    await nextTick()
+    context.switchTo.mockClear()
+    return { ...context, button }
+  }
+
+  it('按下的專案焦點不掉；其他專案用 aria-disabled 標示，按下不換頁也不切換', async () => {
+    const { button, switchTo } = await switching()
+    const view = useViewStore()
+    view.currentView = 'specs'
+    for (const name of ['B', 'C']) {
+      expect(button(name).attributes('aria-disabled')).toBe('true')
+      expect(button(name).element.disabled).toBe(false)
+    }
+    await button('C').trigger('click')
+    expect(switchTo).not.toHaveBeenCalled()
+    expect(view.currentView).toBe('specs')
+    expect(document.activeElement).toBe(button('B').element)
+  })
+
+  it('完成後焦點仍在該專案上，可以接著按 Alt+↓', async () => {
+    const { store, reorder, button } = await switching()
+    store.projects = [entry('A', { current: false }), entry('B', { current: true }), entry('C')]
+    store.busy = false
+    await nextTick()
+    expect(document.activeElement).toBe(button('B').element)
+    expect(button('C').attributes('aria-disabled')).toBeUndefined()
+    await button('B').trigger('keydown', { key: 'ArrowDown', altKey: true })
+    expect(reorder).toHaveBeenCalledExactlyOnceWith(paths('A', 'C', 'B'))
   })
 })
 
@@ -543,5 +619,81 @@ describe('projectSwitcher 狀態圖示', () => {
     await nextTick()
     expect(icons(wrapper, 'B')).toEqual([])
     expect(row(wrapper, 'B').text()).toBe('B')
+  })
+})
+
+describe('projectSwitcher 的清單淡出', () => {
+  let resized: () => void
+  const observed: Element[] = []
+
+  beforeEach(() => {
+    observed.length = 0
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resized = callback }
+      observe(el: Element) { observed.push(el) }
+      disconnect() {}
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  function list() {
+    const { wrapper } = setup([entry('A'), entry('B')])
+    const nav = wrapper.get('nav')
+    const size = { scrollHeight: 300, clientHeight: 300, scrollTop: 0 }
+    for (const name of Object.keys(size) as (keyof typeof size)[])
+      Object.defineProperty(nav.element, name, { get: () => size[name] })
+    const faded = () => nav.classes().some(each => each.startsWith('[mask:'))
+    return { nav, size, faded }
+  }
+
+  it('放得下沒有淡出；放不下才有；捲到底沒有', async () => {
+    const { nav, size, faded } = list()
+    resized()
+    await nextTick()
+    expect(faded()).toBe(false)
+
+    size.scrollHeight = 500
+    resized()
+    await nextTick()
+    expect(faded()).toBe(true)
+
+    size.scrollTop = 200
+    await nav.trigger('scroll')
+    expect(faded()).toBe(false)
+
+    size.scrollTop = 100
+    await nav.trigger('scroll')
+    expect(faded()).toBe(true)
+  })
+
+  it('捲到底時高度有小數、差不到 1px 不淡出；下面還多於 1px 才淡出', async () => {
+    const { nav, size, faded } = list()
+    size.scrollHeight = 500
+    for (const [scrollTop, expected] of [[198.5, true], [199, false], [198, true], [199.5, false]] as const) {
+      size.scrollTop = scrollTop
+      await nav.trigger('scroll')
+      expect(faded(), `${scrollTop}`).toBe(expected)
+    }
+  })
+
+  it('清單不顯示捲軸', async () => {
+    const { nav } = list()
+    expect(resolve(await generate(classesIn(nav.element)), nav.element)['scrollbar-width']).toBe('none')
+  })
+
+  it('淡出的高度是 40px，鍵盤選到的項目捲動時避開同樣的高度', async () => {
+    const { nav, size } = list()
+    size.scrollHeight = 500
+    resized()
+    await nextTick()
+    const style = resolve(await generate(classesIn(nav.element)), nav.element)
+    for (const property of ['mask', '-webkit-mask'])
+      expect(style[property], property).toBe('linear-gradient(#000 calc(100% - 40px),transparent)')
+    expect(style['scroll-padding-bottom']).toBe('40px')
+  })
+
+  it('清單本身與內容的大小改變都會重新判斷', () => {
+    const { nav } = list()
+    expect(observed).toEqual([nav.element, nav.element.firstElementChild])
   })
 })

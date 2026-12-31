@@ -87,6 +87,42 @@ describe('tokens.css 色票', () => {
     expect(token(name)).toEqual(parseHexColor(hex))
   })
 
+  it.each([
+    ['side-quiet', '#7b7b84'],
+    ['side-icon', '#8b8b95'],
+    ['side-branch', '#4b4b52'],
+  ])('側欄的 %s 是 %s', (name, hex) => {
+    expect(token(name)).toEqual(parseHexColor(hex))
+  })
+
+  it.each([
+    ['side-foot-hover', 0.1],
+    ['side-foot-active', 0.14],
+    ['side-plus', 0.08],
+    ['side-plus-hover', 0.14],
+    ['update-icon', 0.07],
+    ['update-action', 0.1],
+    ['update-action-hover', 0.16],
+    ['update-action-active', 0.2],
+    ['update-progress', 0.05],
+    ['update-progress-fill', 0.1],
+  ])('側欄底部與更新卡片的 %s 是不透明度 %f 的白', (name, alpha) => {
+    expect(tokensCss.match(new RegExp(`--sr-${name}:\\s*([^;]+);`))?.[1]).toBe(`rgb(255 255 255 / ${alpha})`)
+  })
+
+  it('側欄最暗的一階在視窗底色上、換亮的文字在各自的底色上都不低於 4.5:1', () => {
+    expectReadable('side-quiet', ['bg'])
+    expectReadable('text-3', ['side-hover'])
+    expectReadable('text-2', ['side-selected'])
+  })
+
+  it('側欄由亮到暗：text、text-2、text-3、side-quiet；專案圖示比名稱暗', () => {
+    const levels = ['text', 'text-2', 'text-3', 'side-quiet'].map(name => luminance(token(name)))
+    expect(levels).toEqual([...levels].sort((a, b) => b - a))
+    expect(new Set(levels).size).toBe(levels.length)
+    expect(luminance(token('side-icon'))).toBeLessThan(luminance(token('text-2')))
+  })
+
   it('ask 頁的問題、輸入框與它的提示文字不低於 4.5:1', () => {
     expectReadable('text', ['question', 'composer'])
     expectReadable('placeholder', ['composer'])

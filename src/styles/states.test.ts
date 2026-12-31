@@ -548,7 +548,7 @@ describe('側欄', () => {
     expect(style(current)['font-weight']).toContain('semibold')
     expect(current.querySelectorAll('svg')).toHaveLength(0)
     for (const other of [a, c]) {
-      expect(style(other).color).toEqual(token('text-3'))
+      expect(style(other).color).toEqual(token('text-2'))
       expect(style(other)['font-weight']).toBeUndefined()
       expect(other.querySelectorAll('svg')).toHaveLength(3)
     }

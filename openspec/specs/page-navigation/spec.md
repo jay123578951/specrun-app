@@ -7,11 +7,11 @@
 ## Requirements
 
 ### Requirement: 四頁列在目前專案底下
-側欄 SHALL 在目前專案的正下方列出四頁：Changes、Specs、Archived、Roadmap，順序固定，每一項有圖示、名稱與數量。其他專案底下 MUST NOT 列出。目前的頁 SHALL 以灰底標示，並讓輔助工具讀得出來。點擊另一頁 SHALL 切換過去。離開 Specs、Archived、Roadmap 時 SHALL 收合開啟中的詳情；離開 Changes 時 SHALL 記住正在看的那一筆，回來時接著看（見 `changes-page`）。點擊目前的頁 SHALL 沒有反應，MUST NOT 重新載入。詳情開啟時四頁 SHALL 仍看得到、點得到。
+側欄 SHALL 在目前專案的正下方列出四頁：Changes、Specs、Archived、Roadmap，順序固定，每一項有名稱與數量，MUST NOT 有圖示。名稱 SHALL 與專案名稱左緣對齊，並以分支線接回該專案的資料夾圖示：每一頁各有一段線，頂端透明、往下漸漸變清楚，以圓角彎向該頁，最後一頁之後 MUST NOT 再有線。目前專案出現移除確認時，第一段線 SHALL 從確認框的下緣開始，MUST NOT 疊在框上。其他專案底下 MUST NOT 列出。目前的頁 SHALL 以灰底標示，灰底 SHALL 從分支線的右側開始，MUST NOT 跟第一層項目一樣寬，並讓輔助工具讀得出來。點擊另一頁 SHALL 切換過去。離開 Specs、Archived、Roadmap 時 SHALL 收合開啟中的詳情；離開 Changes 時 SHALL 記住正在看的那一筆，回來時接著看（見 `changes-page`）。點擊目前的頁 SHALL 沒有反應，MUST NOT 重新載入。詳情開啟時四頁 SHALL 仍看得到、點得到。
 
 #### Scenario: 開啟 App
 - **WHEN** 側欄有兩個專案，目前專案為 `specrun-app`，主區在 Changes 頁
-- **THEN** `specrun-app` 底下依序列出四頁，Changes 為灰底；另一個專案底下沒有
+- **THEN** `specrun-app` 底下依序列出四頁，各有一段分支線接回 `specrun-app` 的圖示，Changes 為灰底；另一個專案底下沒有
 
 #### Scenario: 切換頁面
 - **WHEN** 使用者在 Changes 頁點擊側欄的 Archived
@@ -32,6 +32,14 @@
 #### Scenario: 鍵盤操作
 - **WHEN** 使用者以 Tab 移到側欄的 Roadmap 並按 Enter
 - **THEN** 主區換成 Roadmap 頁，焦點留在該項
+
+#### Scenario: 跟其他專案分得出來
+- **WHEN** 目前專案的上面與下面都有別的專案
+- **THEN** 專案前面都有資料夾圖示，四頁前面沒有圖示、只有分支線；Roadmap 之後的線結束，與下一個專案之間的距離比四頁彼此之間大
+
+#### Scenario: 拖曳目前的專案
+- **WHEN** 使用者拖曳目前的專案調整順序
+- **THEN** 四頁與分支線跟著該專案一起移動
 
 ### Requirement: 側欄各頁的數量
 側欄 SHALL 在各頁名稱右側顯示數量：Changes 為 active change 數，Specs 為 spec 數，Archived 為封存數，Roadmap 為規劃檔數。使用者不必先進入該頁就看得到。數量 SHALL 在背景取得，MUST NOT 延後 Changes 清單的顯示。取不到時 SHALL 留空，MUST NOT 顯示 0 或錯誤，也 MUST NOT 跳出提示。

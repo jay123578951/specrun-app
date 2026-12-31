@@ -475,7 +475,7 @@ Settings 的 `Updates` SHALL 有一區「Project workflow files」，每次開�
 
 ### Requirement: Specrun 區塊
 
-Settings 的 `Updates` SHALL 在最上方呈現 `Specrun` 區塊，以一行寫出名稱、執行中的 App 版本與更新狀態（見 app-update）；更新失敗時的原因與按鈕 SHALL 接在這一行下面。App 版本 SHALL 與該次發佈產物對外標示的版本相同。更新狀態 SHALL 就地呈現，MUST NOT 以自動消失的 toast 呈現，且 SHALL 與側欄更新列同步。不檢查新版的執行形態 SHALL 只列版本。版本 SHALL 接在名稱後面，寫成 `Specrun 0.7.1`，還沒取得時以 `—` 代替版本號。下載中 SHALL 寫成 `Downloading 0.8.0…`，後面接已下載的大小，知道總大小時再加百分比；大小以 MB 表示到小數一位，1 MB 為 1,000,000 bytes。
+Settings 的 `Updates` SHALL 在最上方呈現 `Specrun` 區塊，以一行寫出名稱、執行中的 App 版本與更新狀態（見 app-update）；更新失敗時的原因與按鈕 SHALL 接在這一行下面。App 版本 SHALL 與該次發佈產物對外標示的版本相同。更新狀態 SHALL 就地呈現，MUST NOT 以自動消失的 toast 呈現，且 SHALL 與側欄更新卡片同步。不檢查新版的執行形態 SHALL 只列版本。版本 SHALL 接在名稱後面，寫成 `Specrun 0.7.1`，還沒取得時以 `—` 代替版本號。下載中 SHALL 寫成 `Downloading 0.8.0…`，後面接已下載的大小，知道總大小時再加百分比；大小以 MB 表示到小數一位，1 MB 為 1,000,000 bytes。
 
 #### Scenario: 版本與下載到的產物一致
 

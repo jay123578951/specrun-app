@@ -69,8 +69,8 @@ xattr -d com.apple.quarantine /Applications/Specrun.app
 
 0.8.0 起，Specrun 會自己檢查有沒有新版，在 App 裡就能更新：
 
-1. 有新版時，側欄的 Settings 上方會出現 `Update to x.x.x`。按下去開始下載，下載時 App 照常能用
-2. 下載完會變成 `Restart to update`。按下去，App 會關閉並以新版重新打開。不想馬上重開也可以，下次打開就是新版
+1. 有新版時，側欄下方、`Add project` 的上面會出現一張寫著 `New version` 的卡片。按卡片上的 `Update` 開始下載，按鈕會換成進度條，下載時 App 照常能用
+2. 下載完，卡片會寫 `Update ready`。按 `Restart`，App 會關閉並以新版重新打開。不想馬上重開也可以，下次打開就是新版
 
 想先看這版改了什麼，打開 Settings，在 `Updates` 分頁最上面的 Specrun 那一行按 `What's new`。
 

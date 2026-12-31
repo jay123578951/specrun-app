@@ -164,7 +164,7 @@ describe('按鈕看得出是按鈕', () => {
 })
 
 describe('不算獨立按鈕的控制項與清單列', () => {
-  it.each(['side-action', 'page-item'])('%s 靜止時沒有按鈕底色與淡邊', async (name) => {
+  it.each(['side-action', 'page-item', 'side-foot'])('%s 靜止時沒有按鈕底色與淡邊', async (name) => {
     const css = await generate([name])
     const rest = resolve(css, element(name))
     expect(rest['background-color'] ?? 'transparent').not.toContain('--sr-control')
