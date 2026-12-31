@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import type { ProjectEntry } from '../api'
 import type { OpenSpecGateway } from '../api/types'
+import type { State } from '../styles/uno-styles'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -148,11 +151,11 @@ describe('側欄：四頁列在目前專案底下', () => {
   })
 })
 
-describe('側欄：Ask', () => {
+describe('側欄：Ask AI', () => {
   it('在 Projects 上方、不跟著清單捲動、沒有數量；點了換到 Ask，四頁都不是灰底，目前專案不變', async () => {
     const { wrapper, pages } = await sidebar(project('demo', true))
     const button = wrapper.get('[data-test="ask"]')
-    expect(words(button.text())).toBe('Ask')
+    expect(words(button.text())).toBe('Ask AIAbout your projects')
     expect(button.element.closest('nav')).toBeNull()
     expect(button.element.compareDocumentPosition(wrapper.get('nav').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await pages()[1]!.trigger('click')
@@ -186,13 +189,181 @@ describe('側欄：Ask', () => {
     ask.records = [askRecord('a', 'done'), askRecord('b', 'running')]
     ask.unseen.add('a')
     await flushPromises()
-    expect(label()).toBe('AskLooking things up')
+    expect(label()).toBe('Ask AIAbout your projectsLooking things up')
     ask.records = [askRecord('a', 'done'), askRecord('b', 'done')]
     await flushPromises()
-    expect(label()).toBe('AskNew result')
+    expect(label()).toBe('Ask AIAbout your projectsNew result')
     ask.unseen.clear()
     await flushPromises()
-    expect(label()).toBe('Ask')
+    expect(label()).toBe('Ask AIAbout your projects')
+  })
+  it('有專案但還沒有目前專案時不列出', async () => {
+    const { wrapper } = await sidebar(project('demo'), project('side'))
+    expect(wrapper.findAll('li')).toHaveLength(2)
+    expect(wrapper.find('[data-test="ask"]').exists()).toBe(false)
+  })
+
+  it('名稱與專案名稱左緣相同，圖示是星星、有淡色底；滑過或目前的頁時那層底消失', async () => {
+    const { wrapper, item } = await sidebar(project('demo', true))
+    const css = await generate(classesIn(document.body))
+    const of = (el: Element) => resolve(css, el)
+    const px = (value: string | undefined) => Number.parseFloat(value!)
+    const button = wrapper.get('[data-test="ask"]')
+    const icon = wrapper.get('[data-test="ask-icon"]')
+    const outer = px(of(button.element.parentElement!)['padding-inline'])
+    const left = px(of(button.element)['padding-left'])
+    const row = of(item('demo').get('button').element)
+    const folder = item('demo').get('[data-side-icon]').element
+    const projectNameLeft = px(of(wrapper.get('nav').element)['padding-inline']) + px(row['padding-inline']) + px(of(folder).width) + px(row.gap)
+    expect(projectNameLeft).toBe(48)
+    expect(outer + left + px(of(icon.element).width) + px(of(button.element).gap)).toBe(projectNameLeft)
+    expect(left + px(of(icon.element).width) / 2).toBe(px(row['padding-inline']) + px(of(folder).width) / 2)
+    expect(icon.find('.i-lucide-sparkles').exists()).toBe(true)
+    expect(button.find('[class*="question"]').exists()).toBe(false)
+    expect(of(icon.element)['background-color']).toContain('var(--sr-side-plus)')
+
+    expect(resolve(css, icon.element, ['hover'])['background-color']).toContain('transparent')
+    await button.trigger('click')
+    expect(resolve(css, icon.element)['background-color']).toContain('transparent')
+  })
+
+  it('尺寸與顏色照 design D1、D3', async () => {
+    const { wrapper } = await sidebar(project('demo', true))
+    const css = await generate(classesIn(document.body))
+    const of = (el: Element) => resolve(css, el)
+    const size = (el: Element) => css.match(new RegExp(`${of(el)['font-size']!.match(/var\((--[\w-]+)\)/)![1]}:\\s*([\\d.]+px)`))![1]
+    const button = wrapper.get('[data-test="ask"]').element
+    const icon = wrapper.get('[data-test="ask-icon"]').element
+    const glyph = icon.firstElementChild!
+    const name = wrapper.get('.ask-ai-name').element
+    const about = wrapper.get('.ask-ai-about').element
+    expect([of(button).height, of(button)['border-radius']]).toEqual(['42px', expect.stringMatching(/10px|radius-row/)])
+    expect([of(icon).width, of(icon).height, of(icon)['border-radius']]).toEqual(['30px', '30px', '9px'])
+    expect([of(glyph).width, of(glyph).height]).toEqual(['16px', '16px'])
+    expect([size(name), of(name)['line-height'], of(name)['font-weight'], of(name).color]).toEqual(['14.5px', '20px', expect.stringContaining('medium'), expect.stringContaining('var(--sr-text)')])
+    expect([size(about), of(about)['line-height'], of(about).color]).toEqual(['12px', '16px', expect.stringContaining('var(--sr-text-3)')])
+    expect(of(icon)['transition-duration']).toBe('150ms')
+  })
+
+  it('整項的底色：滑過、按下、目前的頁各一種；目前的頁在滑過與按下時維持選取色', async () => {
+    const { wrapper } = await sidebar(project('demo', true))
+    const button = wrapper.get('[data-test="ask"]')
+    const background = async (states: State[] = []) => resolve(await generate(classesIn(document.body)), button.element, states)['background-color'] ?? 'transparent'
+    expect(await background()).toBe('transparent')
+    expect(await background(['hover'])).toContain('var(--sr-side-hover)')
+    expect(await background(['hover', 'active'])).toContain('var(--sr-panel)')
+    await button.trigger('click')
+    for (const states of [[], ['hover'], ['hover', 'active']] as State[][])
+      expect(await background(states)).toContain('var(--sr-side-selected)')
+  })
+
+  describe('說明的出現與收起', () => {
+    const source = readFileSync(join(import.meta.dirname, '../styles/interactions.css'), 'utf8')
+
+    interface Env { finePointer?: boolean, reducedMotion?: boolean }
+
+    function sheetFor({ finePointer = true, reducedMotion = false }: Env): string {
+      const applies: Record<string, boolean> = {
+        '(hover: hover) and (pointer: fine)': finePointer,
+        '(prefers-reduced-motion: reduce)': reducedMotion,
+      }
+      const style = document.createElement('style')
+      style.textContent = source
+      document.head.append(style)
+      const longhands = (body: string) => body.replace(/(?<![-\w])transition:\s*([^;]+);?/g, (_, value: string) => {
+        const [property, duration = '0s', easing = 'ease', delay = '0s'] = value.trim().split(/\s+/)
+        return `transition-property: ${property}; transition-duration: ${duration}; transition-timing-function: ${easing}; transition-delay: ${delay};`
+      })
+      const flatten = (rules: CSSRuleList): string[] => [...rules].flatMap((rule) => {
+        if (rule instanceof CSSStyleRule)
+          return rule.selectorText.includes('.ask-ai') ? [`${rule.selectorText} { ${longhands(rule.style.cssText)} }`] : []
+        if (rule instanceof CSSMediaRule)
+          return applies[rule.media.mediaText] ? flatten(rule.cssRules) : []
+        return []
+      })
+      const css = flatten(style.sheet!.cssRules).join('\n')
+      style.remove()
+      return css
+    }
+
+    async function parts() {
+      const { wrapper } = await sidebar(project('demo', true))
+      const name = wrapper.get('.ask-ai-name').element
+      const about = wrapper.get('.ask-ai-about').element
+      const utilities = await generate(classesIn(document.body))
+      const look = (el: Element, states: State[] = [], env: Env = {}) => resolve(`${utilities}\n${sheetFor(env)}`, el, states)
+      return { wrapper, name, about, look }
+    }
+
+    const motion = (property: string, duration: string, delay: string) => ({
+      'transition-property': property,
+      'transition-duration': duration,
+      'transition-timing-function': 'var(--sr-ease-out)',
+      'transition-delay': delay,
+    })
+
+    it('平常名稱下移 8px、說明透明但輔助工具讀得到；停在 Ask 頁也一樣', async () => {
+      const { wrapper, name, about, look } = await parts()
+      const button = wrapper.get('[data-test="ask"]')
+      for (const current of [false, true]) {
+        if (current)
+          await button.trigger('click')
+        expect(look(name).transform).toBe('translateY(8px)')
+        expect(look(about).opacity).toBe('0')
+        expect(look(about).display).not.toBe('none')
+        expect(look(about).visibility).toBeUndefined()
+        expect(about.textContent).toBe('About your projects')
+        expect(about.closest('[aria-hidden]')).toBeNull()
+        expect(button.element.contains(about)).toBe(true)
+      }
+    })
+
+    it('滑鼠停留等一下才動（滑鼠只是經過就不出現），離開不等', async () => {
+      const { name, about, look } = await parts()
+      expect(look(name, ['hover'])).toMatchObject({ transform: 'none', ...motion('transform', '180ms', '100ms') })
+      expect(look(about, ['hover'])).toMatchObject({ opacity: '1', ...motion('opacity', '150ms', '140ms') })
+      expect(look(name)).toMatchObject(motion('transform', '120ms', '0s'))
+      expect(look(about)).toMatchObject(motion('opacity', '100ms', '0s'))
+    })
+
+    it('沒有滑鼠停留能力的裝置，停留樣式不套用', async () => {
+      const { name, about, look } = await parts()
+      const env = { finePointer: false }
+      expect(look(name, ['hover'], env).transform).toBe('translateY(8px)')
+      expect(look(about, ['hover'], env).opacity).toBe('0')
+    })
+
+    it('鍵盤選到直接到位、直接出現，滑鼠同時停在上面也一樣', async () => {
+      const { name, about, look } = await parts()
+      for (const states of [['focus-visible'], ['focus-visible', 'hover']] as State[][]) {
+        for (const finePointer of [true, false]) {
+          expect(look(name, states, { finePointer })).toMatchObject({ 'transform': 'none', 'transition-property': 'none', 'transition-duration': '0s', 'transition-delay': '0s' })
+          expect(look(about, states, { finePointer })).toMatchObject({ 'opacity': '1', 'transition-property': 'none', 'transition-duration': '0s', 'transition-delay': '0s' })
+        }
+      }
+    })
+
+    it('減少動態時名稱出現與收起都沒有移動的過程，說明仍淡入', async () => {
+      const { name, about, look } = await parts()
+      const env = { reducedMotion: true }
+      expect(look(name, [], env)['transition-duration']).toBe('0s')
+      expect(look(name, ['hover'], env)).toMatchObject({ 'transform': 'none', 'transition-duration': '0s' })
+      expect(look(about, ['hover'], env)).toMatchObject({ opacity: '1', ...motion('opacity', '150ms', '140ms') })
+    })
+
+    it('出現前後這一項的高度與 Projects 標題的版面不變：只有透明度、位移、顏色在變', async () => {
+      const { wrapper, look } = await parts()
+      const block = wrapper.get('[data-test="ask"]').element.parentElement!
+      const title = wrapper.findAll('p').find(each => each.text() === 'Projects')!.element
+      const elements = [block, ...block.querySelectorAll('*'), title]
+      const paintOnly = /^(?:--|opacity$|transform$|transition|color$|background-color$|outline)/
+      const layout = (el: Element, states: State[]) => Object.fromEntries(Object.entries(look(el, states)).filter(([property]) => !paintOnly.test(property)))
+      for (const states of [['hover'], ['focus-visible'], ['hover', 'active']] as State[][]) {
+        for (const el of elements)
+          expect(layout(el, states)).toEqual(layout(el, []))
+      }
+      expect(look(block.firstElementChild!).height).toBe('42px')
+    })
   })
 })
 
@@ -368,7 +539,7 @@ describe('側欄：分支線與左緣', () => {
     expect(nav + px(of(more.element)['padding-left'])).toBe(48)
   })
 
-  it('沒有 Ask 時 Projects 標題上方是 8px', async () => {
+  it('沒有 Ask AI 時 Projects 標題上方是 8px', async () => {
     const { wrapper, of } = await look()
     const title = wrapper.findAll('p').find(p => p.text() === 'Projects')!.element
     expect(of(title)['padding-top']).toBe('8px')

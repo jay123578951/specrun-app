@@ -61,7 +61,7 @@ useFocusFallback(list, [confirming, () => ask.records.length, () => ask.history.
   <section class="min-w-0 flex flex-col overflow-hidden rounded-lg bg-panel" aria-label="Questions">
     <header class="flex shrink-0 items-center gap-[12px] px-[16px] py-[14px]" data-tauri-drag-region>
       <h1 class="min-w-0 flex-1 pl-[6px] text-ui-page text-text font-medium">
-        Ask
+        Ask AI
       </h1>
       <button type="button" class="icon-btn" aria-label="New question" title="New question" data-test="new-question" @click="emit('new')">
         <span class="i-lucide-square-pen h-[15px] w-[15px]" aria-hidden="true" />

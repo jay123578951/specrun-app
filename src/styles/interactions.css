@@ -58,7 +58,44 @@
   }
 }
 
+.ask-ai-name {
+  transform: translateY(8px);
+  transition: transform 120ms var(--sr-ease-out);
+}
+
+.ask-ai-about {
+  opacity: 0;
+  transition: opacity 100ms var(--sr-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ask-ai:hover .ask-ai-name {
+    transform: none;
+    transition: transform 180ms var(--sr-ease-out) 100ms;
+  }
+
+  .ask-ai:hover .ask-ai-about {
+    opacity: 1;
+    transition: opacity 150ms var(--sr-ease-out) 140ms;
+  }
+}
+
+.ask-ai:focus-visible .ask-ai-name {
+  transform: none;
+  transition: none;
+}
+
+.ask-ai:focus-visible .ask-ai-about {
+  opacity: 1;
+  transition: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .ask-ai-name,
+  .ask-ai:hover .ask-ai-name {
+    transition-duration: 0s;
+  }
+
   /* 降級不是關閉：留下顏色與透明度變化，移除位移與循環動畫 */
   *,
   *::before,

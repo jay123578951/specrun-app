@@ -37,6 +37,12 @@ async function page(...records: AskRecord[]) {
 }
 
 describe('問題清單', () => {
+  it('左上角的頁名是 Ask AI，送出按鈕仍叫 Ask', async () => {
+    const { wrapper } = await page()
+    expect(wrapper.get('[aria-label="Questions"] h1').text()).toBe('Ask AI')
+    expect(wrapper.get('[data-test="send"]').attributes('aria-label')).toBe('Ask')
+  })
+
   it('還沒問過：寫明問過的會列在這裡', async () => {
     const { wrapper } = await page()
     expect(wrapper.get('[data-test="history-empty"]').text()).toBe('Questions you ask will be listed here.')

@@ -27,14 +27,19 @@ const hasWindowButtons = isMacDesktopApp()
     <div v-if="projects.hasProject" class="shrink-0 px-[10px]">
       <button
         type="button"
-        class="side-action"
-        :class="view.currentView === 'ask' ? '!bg-side-selected !text-text' : ''"
+        class="ask-ai h-[42px] w-full flex items-center gap-[5px] rounded-row pl-[3px] pr-[10px] text-left text-text-2 leading-[1.5] transition-colors duration-150 ease-[var(--sr-ease-out)] kbd-focus hover:bg-side-hover active:bg-panel"
+        :class="view.currentView === 'ask' ? '!bg-side-selected' : ''"
         :aria-current="view.currentView === 'ask' ? 'page' : undefined"
         data-test="ask"
         @click="view.show('ask')"
       >
-        <span data-side-icon class="i-lucide-message-circle-question-mark h-[16px] w-[16px] shrink-0" aria-hidden="true" />
-        <span class="flex-1">Ask</span>
+        <span class="h-[30px] w-[30px] flex shrink-0 items-center justify-center rounded-[9px] bg-side-plus text-text transition-colors duration-150 ease-[var(--sr-ease-out)] [.ask-ai:hover_&]:bg-transparent [.ask-ai[aria-current]_&]:bg-transparent" data-test="ask-icon">
+          <span class="i-lucide-sparkles h-[16px] w-[16px]" aria-hidden="true" />
+        </span>
+        <span class="min-w-0 flex-1 whitespace-nowrap">
+          <span class="ask-ai-name block text-ui-side text-text font-medium leading-[20px]">Ask AI</span>
+          <span class="ask-ai-about block text-ui-tag text-text-3 leading-[16px]">About your projects</span>
+        </span>
         <span v-if="ask.sidebarStatus === 'running'" class="flex shrink-0" title="Looking things up" data-test="ask-running">
           <span class="i-lucide-loader-circle h-[14px] w-[14px] animate-spin" aria-hidden="true" />
           <span class="sr-only">Looking things up</span>

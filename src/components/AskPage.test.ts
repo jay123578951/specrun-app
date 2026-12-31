@@ -177,7 +177,7 @@ describe('打開 Ask 頁', () => {
     expect(gateway.getSelectedAiTool).not.toHaveBeenCalled()
   })
 
-  it('離開再回來，打開的仍是同一題；已經在 Ask 頁時點 Ask 沒有反應', async () => {
+  it('離開再回來，打開的仍是同一題；已經在 Ask 頁時點 Ask AI 沒有反應', async () => {
     const { wrapper, goAsk, leave, row, click } = await start(askRecord('a', 'done'), askRecord('b', 'done'))
     await goAsk()
     await click(row('b').get('[data-test="question"]'))
@@ -216,20 +216,20 @@ describe('側欄的查詢狀態', () => {
     const second = (await send('第二題'))!
     await newQuestion()
     await leave()
-    expect(words(side().text())).toBe('AskLooking things up')
+    expect(words(side().text())).toBe('Ask AIAbout your projectsLooking things up')
     await runs[0]!.finish(DONE)
-    expect(words(side().text())).toBe('AskLooking things up')
+    expect(words(side().text())).toBe('Ask AIAbout your projectsLooking things up')
     await runs[1]!.finish({ kind: 'failed', reason: 'x', toolFailed: false })
-    expect(words(side().text())).toBe('AskNew result')
+    expect(words(side().text())).toBe('Ask AIAbout your projectsNew result')
     expect(useChangesStore().toasts).toEqual([])
     await goAsk()
     expect(row(first).find('[data-test="unseen"]').exists()).toBe(true)
     expect(row(second).find('[data-test="unseen"]').exists()).toBe(true)
     await click(row(first).get('[data-test="question"]'))
     expect(row(first).find('[data-test="unseen"]').exists()).toBe(false)
-    expect(words(side().text())).toBe('AskNew result')
+    expect(words(side().text())).toBe('Ask AIAbout your projectsNew result')
     await click(row(second).get('[data-test="question"]'))
-    expect(words(side().text())).toBe('Ask')
+    expect(words(side().text())).toBe('Ask AIAbout your projects')
   })
 
   it('自己按 Stop 的不算沒看過', async () => {
@@ -239,12 +239,12 @@ describe('側欄的查詢狀態', () => {
     await click(wrapper.get('[data-test="stop"]'))
     await leave()
     await runs[0]!.finish(DONE)
-    expect(words(side().text())).toBe('Ask')
+    expect(words(side().text())).toBe('Ask AIAbout your projects')
   })
 })
 
 describe('移除專案', () => {
-  it('在 Ask 頁移除最後一個專案：側欄沒有 Ask，主區離開 Ask 頁，正在查的繼續', async () => {
+  it('在 Ask 頁移除最後一個專案：側欄沒有 Ask AI，主區離開 Ask 頁，正在查的繼續', async () => {
     serveProjects([askProject('ds', true)])
     const { wrapper, goAsk, send } = await start()
     await goAsk()
@@ -303,7 +303,7 @@ describe('清單上的刪除', () => {
     await runs[0]!.finish(DONE)
     expect(wrapper.findAll('[data-record]')).toHaveLength(0)
     expect(wrapper.find('textarea').exists()).toBe(true)
-    expect(words(side().text())).toBe('Ask')
+    expect(words(side().text())).toBe('Ask AIAbout your projects')
   })
 })
 
