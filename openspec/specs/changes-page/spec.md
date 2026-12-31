@@ -662,7 +662,7 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 - **THEN** `design` 分頁留在原位；重開 App 或從別處打開這筆封存時，只列有檔案的分頁，`specs` 排在 `proposal` 後面
 
 ### Requirement: 推上遠端後換走
-App 讀到正在看的封存已經推上任何一條遠端分支時，主區 SHALL 換到進行中與還沒推的封存之中最近修改的一筆，從最上面開始；一筆都沒有時 SHALL 顯示 `No active changes`。專案沒有遠端時，封存並 commit 後 SHALL 同樣換走。在 App 或別的工具推送 SHALL 一樣處理。MUST NOT 要求它已經合併，也 MUST NOT 要求分支已經刪除。還不能確定推上去時 MUST NOT 換走。還沒封存的 change MUST NOT 因為推送而換走。
+App 讀到正在看的封存已經推上任何一條遠端分支時，主區 SHALL 換到進行中與還沒推的封存之中最近修改的一筆，從最上面開始；一筆都沒有時 SHALL 顯示 `No active changes`。專案沒有遠端時，封存並 commit 後 SHALL 同樣換走。在 App 或別的工具推送 SHALL 一樣處理；在別的工具推送時 MUST NOT 要求使用者切回 App 視窗。MUST NOT 要求它已經合併，也 MUST NOT 要求分支已經刪除。還不能確定推上去時 MUST NOT 換走。還沒封存的 change MUST NOT 因為推送而換走。
 
 #### Scenario: 在 App 裡推送
 - **WHEN** 使用者正在看還沒推的 `add-report`，另有 `fix-login` 進行中，按下 Git 區的 `Push` 且推送成功
@@ -671,6 +671,14 @@ App 讀到正在看的封存已經推上任何一條遠端分支時，主區 SHA
 #### Scenario: 在別的工具推送
 - **WHEN** 使用者正在看還沒推的 `add-report`，在終端機推送成功，再切回 App 視窗
 - **THEN** 主區換成最近修改的那一筆
+
+#### Scenario: 並排時推送
+- **WHEN** App 與終端機並排，使用者正在看還沒推的 `add-report`，在終端機推送成功，沒有點 App
+- **THEN** 約 1 秒後主區換成最近修改的那一筆，並出現 `add-report pushed`
+
+#### Scenario: 分好幾次推送
+- **WHEN** App 與終端機並排，使用者正在看還沒推的 `add-report`，另有還沒推的 `fix-login` 是最近修改的，在終端機先推 `add-report`，十幾秒後再推 `fix-login`
+- **THEN** 主區先換到 `fix-login` 並出現 `add-report pushed`，之後再換到下一筆並出現 `fix-login pushed`
 
 #### Scenario: 只推了開發分支
 - **WHEN** 使用者正在看還沒推的 `add-report`，把 `feat/add-report` 推上遠端，還沒合併進 `dev`

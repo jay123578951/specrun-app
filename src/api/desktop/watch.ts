@@ -1,10 +1,11 @@
-import { isInside, join } from './paths'
+import { createNotifier, GIT_MAX_WAIT_MS, isIgnoredGitChange } from '../watch-notify'
+import { isInside, join, toRelative } from './paths'
 import { resolveTarget, subscribeToCurrentProjectChange } from './projects'
-import { unwatchPaths, watchPaths } from './shell'
+import { statPath, unwatchPaths, watchPaths } from './shell'
 
 /**
  * 桌面形態下目標專案 `openspec/changes/**`、`openspec/roadmap/**` 與 `openspec/roadmap.off`
- * 的變動來源：整個 App 共用一個監看，事件經尾端合併後通知所有訂閱者。語意與 web 形態
+ * 的變動來源：整個 App 共用一份監看，事件經尾端合併後通知所有訂閱者。語意與 web 形態
  * 那側（server/utils/change-watcher.ts）一致——換的只有持有者與執行形態，不是使用者
  * 看到的結果。
  *
@@ -20,19 +21,20 @@ import { unwatchPaths, watchPaths } from './shell'
  * 切專案的重接由這裡自己訂閱 projects.ts 的出口跟上，不推給呼叫端（design D3）。
  */
 
-/** trailing debounce：git 操作／AI agent 批次改檔的連環寫入合併成一則通知 */
-const DEBOUNCE_MS = 400
-
 /**
  * fs plugin 的監看延遲只合併「多久收一批」，一批之內仍是逐則送上來，所以它在這裡
- * 只當作壓跨行程訊息量的節流——畫面上什麼時候真的重取由 DEBOUNCE_MS 決定（design D2）。
+ * 只當作壓跨行程訊息量的節流——畫面上什麼時候真的重取由 watch-notify.ts 的合併決定（design D2）。
  */
 const CHANNEL_DELAY_MS = 100
 
 type Listener = () => void
 
 const listeners = new Set<Listener>()
+const gitListeners = new Set<Listener>()
+const notify = createNotifier(listeners)
+const notifyGit = createNotifier(gitListeners, GIT_MAX_WAIT_MS)
 let rid: number | null = null
+let gitRid: number | null = null
 /**
  * 同一個目標只嘗試接一次：接不上就是失去通知能力，不重試
  * （自動發現 openspec 專案是 non-goal）。換目標才由 remount 重置。
@@ -40,10 +42,9 @@ let rid: number | null = null
 let mounted = false
 /** 每次重接 +1；接上途中若被換掉，那一輪的結果直接丟棄 */
 let generation = 0
-let timer: ReturnType<typeof setTimeout> | null = null
 
 /**
- * 監看目前有沒有接上（環境診斷用）。無目標專案、兩層目錄都監看不了皆為 false；
+ * `openspec/` 的監看目前有沒有接上（環境診斷用）。無目標專案、兩層目錄都監看不了皆為 false；
  * 接上之後恆為 true——外殼的監看通道不回報中斷，這個形態取不到失效訊號，
  * 語意因此是「有沒有接上」而不是「此刻是否仍有效」（design D6）。
  */
@@ -60,6 +61,14 @@ export function subscribeToChanges(listener: Listener): () => void {
   }
 }
 
+export function subscribeToGitChanges(listener: Listener): () => void {
+  gitListeners.add(listener)
+  void ensureWatching()
+  return () => {
+    gitListeners.delete(listener)
+  }
+}
+
 // 加入、移除、切換三個動作換掉目前專案時，監看跟著換目標（design D3）
 subscribeToCurrentProjectChange(() => {
   void remount()
@@ -73,7 +82,7 @@ async function remount(): Promise<void> {
   generation++
   stopWatching()
   mounted = false
-  if (listeners.size)
+  if (listeners.size || gitListeners.size)
     await ensureWatching()
 }
 
@@ -90,26 +99,50 @@ async function ensureWatching(): Promise<void> {
   if (!target.ok || mine !== generation)
     return
 
-  const openspecDir = join(target.targetPath, 'openspec')
-  const changesDir = join(openspecDir, 'changes')
-  const roadmapDir = join(openspecDir, 'roadmap')
-  const roadmapOff = join(openspecDir, 'roadmap.off')
-  const created = await tryWatch(openspecDir, (paths) => {
-    if (paths.some(each => each === roadmapOff || isInside(each, changesDir) || isInside(each, roadmapDir)))
-      notify()
-  })
-  if (created === null)
-    return
+  const [openspec, git] = await Promise.all([
+    watchOpenspec(target.targetPath),
+    watchGit(target.targetPath),
+  ])
 
   // 接上途中目標被換掉，或最後一個訂閱者已經離開：這一輪沒有用處，立刻收掉，
   // 不留下沒有訂閱者的監看
-  if (mine !== generation || listeners.size === 0) {
+  if (mine !== generation || (listeners.size === 0 && gitListeners.size === 0)) {
     if (mine === generation)
       mounted = false
-    void closeWatch(created)
+    for (const created of [openspec, git]) {
+      if (created !== null)
+        void closeWatch(created)
+    }
     return
   }
-  rid = created
+  rid = openspec
+  gitRid = git
+}
+
+function watchOpenspec(targetPath: string): Promise<number | null> {
+  const openspecDir = join(targetPath, 'openspec')
+  const changesDir = join(openspecDir, 'changes')
+  const roadmapDir = join(openspecDir, 'roadmap')
+  const roadmapOff = join(openspecDir, 'roadmap.off')
+  return tryWatch(openspecDir, (paths) => {
+    if (paths.some(each => each === roadmapOff || isInside(each, changesDir) || isInside(each, roadmapDir)))
+      notify()
+  })
+}
+
+async function watchGit(targetPath: string): Promise<number | null> {
+  const gitDir = join(targetPath, '.git')
+  try {
+    if (!(await statPath(gitDir)).isDirectory)
+      return null
+  }
+  catch {
+    return null
+  }
+  return tryWatch(gitDir, (paths) => {
+    if (paths.some(each => isInside(each, gitDir) && !isIgnoredGitChange(toRelative(each, gitDir))))
+      notifyGit()
+  })
 }
 
 async function tryWatch(dir: string, onEvent: (paths: string[]) => void): Promise<number | null> {
@@ -122,10 +155,12 @@ async function tryWatch(dir: string, onEvent: (paths: string[]) => void): Promis
 }
 
 function stopWatching(): void {
-  const current = rid
+  for (const current of [rid, gitRid]) {
+    if (current !== null)
+      void closeWatch(current)
+  }
   rid = null
-  if (current !== null)
-    void closeWatch(current)
+  gitRid = null
 }
 
 /** 取消監看失敗＝外殼那側已經沒有這個資源，沒有第二條路可走，也沒有畫面可報 */
@@ -136,21 +171,4 @@ async function closeWatch(id: number): Promise<void> {
   catch {
     // 收不掉就算了
   }
-}
-
-function notify(): void {
-  if (timer)
-    clearTimeout(timer)
-
-  timer = setTimeout(() => {
-    timer = null
-    for (const listener of [...listeners]) {
-      try {
-        listener()
-      }
-      catch {
-        // 單一訂閱者失敗不能影響其他人
-      }
-    }
-  }, DEBOUNCE_MS)
 }

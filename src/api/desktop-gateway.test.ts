@@ -36,7 +36,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
     const parked = { listParked: vi.fn(), getParkedDetail: vi.fn() }
     const archived = { listArchived: vi.fn(), getArchivedDetail: vi.fn() }
     const roadmap = { listRoadmap: vi.fn() }
-    const watch = { subscribeToChanges: vi.fn() }
+    const watch = { subscribeToChanges: vi.fn(), subscribeToGitChanges: vi.fn() }
     const folderPicker = { pickFolder: vi.fn() }
     const opener = { revealPath: vi.fn(), openUrl: vi.fn() }
     const git = { getGitState: vi.fn(), previewMerge: vi.fn(), mergeBranch: vi.fn(), pushBranch: vi.fn(), getGitHistory: vi.fn(), getGitCommit: vi.fn(), fetchRemotes: vi.fn(), getUncommittedChanges: vi.fn(), commitFiles: vi.fn() }
@@ -59,6 +59,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       getChangeDetail: vi.fn(),
       toggleTask: vi.fn(),
       subscribeToChanges: vi.fn(),
+      subscribeToGitChanges: vi.fn(),
       listProjects: vi.fn(),
       addProject: vi.fn(),
       removeProject: vi.fn(),
@@ -144,6 +145,7 @@ describe('api/desktop-gateway: 桌面實作接線，不再落回 web 形態', ()
       getChangeDetail: reads.getChangeDetail,
       toggleTask: tasks.toggleTask,
       subscribeToChanges: watch.subscribeToChanges,
+      subscribeToGitChanges: watch.subscribeToGitChanges,
       listProjects: projects.listProjects,
       addProject: projects.addProject,
       removeProject: projects.removeProject,

@@ -3,23 +3,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { webGateway } from './web-gateway'
 
 /**
- * 最小可控的 EventSource stub：只模擬 subscribeToChanges 用得到的三個 hook
- * （onmessage／onerror／onopen）與 close，讓測試能手動觸發「斷線」「重連成功」。
+ * 最小可控的 EventSource stub：事件由測試手動送出，讓測試能觸發「斷線」「重連成功」。
  */
-class FakeEventSource {
+class FakeEventSource extends EventTarget {
   static instances: FakeEventSource[] = []
-  onmessage: (() => void) | null = null
-  onerror: (() => void) | null = null
-  onopen: (() => void) | null = null
   closed = false
 
   constructor(public url: string) {
+    super()
     FakeEventSource.instances.push(this)
+  }
+
+  emit(type: 'message' | 'git' | 'error' | 'open'): void {
+    this.dispatchEvent(new Event(type))
   }
 
   close(): void {
     this.closed = true
   }
+}
+
+const unsubscribers: Array<() => void> = []
+
+function subscribe(kind: 'subscribeToChanges' | 'subscribeToGitChanges', onChange: () => void) {
+  const unsubscribe = webGateway[kind](onChange)
+  unsubscribers.push(unsubscribe)
+  return unsubscribe
 }
 
 describe('webGateway.subscribeToChanges: 重連補償', () => {
@@ -29,62 +38,107 @@ describe('webGateway.subscribeToChanges: 重連補償', () => {
   })
 
   afterEach(() => {
+    while (unsubscribers.length)
+      unsubscribers.pop()!()
     vi.unstubAllGlobals()
   })
 
   it('首次建連 open 不觸發補償（掛載載入已涵蓋）', () => {
     const onChange = vi.fn()
-    webGateway.subscribeToChanges(onChange)
+    subscribe('subscribeToChanges', onChange)
 
     const source = FakeEventSource.instances[0]!
-    source.onopen?.()
+    source.emit('open')
 
     expect(onChange).not.toHaveBeenCalled()
   })
 
   it('斷線後再次 open 視同一次變動通知，補一次重載', () => {
     const onChange = vi.fn()
-    webGateway.subscribeToChanges(onChange)
+    subscribe('subscribeToChanges', onChange)
 
     const source = FakeEventSource.instances[0]!
-    source.onopen?.() // 首次建連
-    source.onerror?.() // 斷線
-    source.onopen?.() // 重連成功
+    source.emit('open') // 首次建連
+    source.emit('error') // 斷線
+    source.emit('open') // 重連成功
 
     expect(onChange).toHaveBeenCalledTimes(1)
   })
 
   it('連續多次斷線重連，各自補一次，不會漏也不會多補', () => {
     const onChange = vi.fn()
-    webGateway.subscribeToChanges(onChange)
+    subscribe('subscribeToChanges', onChange)
 
     const source = FakeEventSource.instances[0]!
-    source.onopen?.()
-    source.onerror?.()
-    source.onopen?.()
-    source.onerror?.()
-    source.onopen?.()
+    source.emit('open')
+    source.emit('error')
+    source.emit('open')
+    source.emit('error')
+    source.emit('open')
 
     expect(onChange).toHaveBeenCalledTimes(2)
   })
 
-  it('onmessage 收到訊息時照常觸發 onChange，不受重連旗標影響', () => {
+  it('message 事件時照常觸發 onChange，不受重連旗標影響', () => {
     const onChange = vi.fn()
-    webGateway.subscribeToChanges(onChange)
+    subscribe('subscribeToChanges', onChange)
 
     const source = FakeEventSource.instances[0]!
-    source.onmessage?.()
+    source.emit('message')
 
     expect(onChange).toHaveBeenCalledTimes(1)
   })
 
   it('unsubscribe 會關閉底層連線', () => {
-    const unsubscribe = webGateway.subscribeToChanges(() => {})
+    const unsubscribe = subscribe('subscribeToChanges', () => {})
     const source = FakeEventSource.instances[0]!
 
     unsubscribe()
 
     expect(source.closed).toBe(true)
+  })
+
+  it('git 事件與原本的事件各自只通知自己的訂閱者', () => {
+    const change = vi.fn()
+    const git = vi.fn()
+    subscribe('subscribeToChanges', change)
+    subscribe('subscribeToGitChanges', git)
+    const source = FakeEventSource.instances[0]!
+
+    source.emit('git')
+    expect(git).toHaveBeenCalledTimes(1)
+    expect(change).not.toHaveBeenCalled()
+
+    source.emit('message')
+    expect(change).toHaveBeenCalledTimes(1)
+    expect(git).toHaveBeenCalledTimes(1)
+  })
+
+  it('兩個訂閱共用一條連線，都取消才關閉', () => {
+    const offChange = subscribe('subscribeToChanges', () => {})
+    const offGit = subscribe('subscribeToGitChanges', () => {})
+    expect(FakeEventSource.instances).toHaveLength(1)
+    const source = FakeEventSource.instances[0]!
+
+    offChange()
+    expect(source.closed).toBe(false)
+    offGit()
+    expect(source.closed).toBe(true)
+  })
+
+  it('重連後只有檔案變動的訂閱者收到一次', () => {
+    const change = vi.fn()
+    const git = vi.fn()
+    subscribe('subscribeToChanges', change)
+    subscribe('subscribeToGitChanges', git)
+    const source = FakeEventSource.instances[0]!
+
+    source.emit('open')
+    source.emit('error')
+    source.emit('open')
+
+    expect(change).toHaveBeenCalledTimes(1)
+    expect(git).not.toHaveBeenCalled()
   })
 })
 

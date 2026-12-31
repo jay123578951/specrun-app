@@ -48,6 +48,25 @@ import { normalizeArchivedDetail, normalizeArchivedList } from './normalize-arch
 import { normalizeParkedDetail, normalizeParkedList } from './normalize-parked'
 import { normalizeRoadmapList } from './normalize-roadmap'
 
+let watchSource: EventSource | null = null
+const watchSubscriptions = new Set<AbortController>()
+
+function listenToWatch(listen: (source: EventSource, options: { signal: AbortSignal }) => void): () => void {
+  watchSource ??= new EventSource('/api/watch')
+  const subscription = new AbortController()
+  watchSubscriptions.add(subscription)
+  listen(watchSource, { signal: subscription.signal })
+
+  return () => {
+    subscription.abort()
+    watchSubscriptions.delete(subscription)
+    if (watchSubscriptions.size === 0) {
+      watchSource?.close()
+      watchSource = null
+    }
+  }
+}
+
 /** web（Vite dev／Nitro 部署）版 gateway：向本地 route 取 CLI 原始輸出，再交給 shared normalize */
 export const webGateway: OpenSpecGateway = {
   async listChanges(): Promise<ChangeListResult> {
@@ -115,22 +134,28 @@ export const webGateway: OpenSpecGateway = {
   },
 
   subscribeToChanges(onChange: () => void): () => void {
-    const source = new EventSource('/api/watch')
-    // 斷線後才需要補償；首次建連（掛載載入已涵蓋）不算，靠這個旗標分辨兩者
-    let reconnecting = false
-    source.onmessage = () => onChange()
-    source.onerror = () => {
-      // EventSource 自帶重連：斷線期間不通知、全程不對外拋錯
-      reconnecting = true
-    }
-    source.onopen = () => {
-      // 斷線期間的變動可能已遺失且不會重播，重連成功視同收到一次通知，補一次重載補齊
-      if (reconnecting) {
-        reconnecting = false
-        onChange()
-      }
-    }
-    return () => source.close()
+    return listenToWatch((source, options) => {
+      // 斷線後才需要補償；首次建連（掛載載入已涵蓋）不算，靠這個旗標分辨兩者
+      let reconnecting = false
+      source.addEventListener('message', () => onChange(), options)
+      source.addEventListener('error', () => {
+        // EventSource 自帶重連：斷線期間不通知、全程不對外拋錯
+        reconnecting = true
+      }, options)
+      source.addEventListener('open', () => {
+        // 斷線期間的變動可能已遺失且不會重播，重連成功視同收到一次通知，補一次重載補齊
+        if (reconnecting) {
+          reconnecting = false
+          onChange()
+        }
+      }, options)
+    })
+  },
+
+  subscribeToGitChanges(onChange: () => void): () => void {
+    return listenToWatch((source, options) => {
+      source.addEventListener('git', () => onChange(), options)
+    })
   },
 
   listProjects(): Promise<ProjectActionResult> {

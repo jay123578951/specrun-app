@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  * await 鏈跑完。
  */
 
-function makeShell(watchable: (dir: string) => boolean = () => true) {
+function makeShell(watchable: (dir: string) => boolean = () => true, gitIsFolder = false) {
   const handlers = new Map<number, (paths: string[]) => void>()
   let lastRid = 0
   return {
@@ -27,6 +27,7 @@ function makeShell(watchable: (dir: string) => boolean = () => true) {
     unwatchPaths: vi.fn(async (rid: number) => {
       handlers.delete(rid)
     }),
+    statPath: vi.fn(async (_path: string) => ({ isDirectory: gitIsFolder })),
   }
 }
 
@@ -461,5 +462,218 @@ describe('desktop/watch', () => {
     expect(shell.unwatchPaths).toHaveBeenCalledWith(101)
     expect(shell.handlers.has(101)).toBe(false)
     expect(isWatching()).toBe(true)
+  })
+})
+
+describe('desktop/watch: .git', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+  })
+
+  async function start(shell = makeShell(undefined, true), projects = makeProjects('/real/a')) {
+    vi.doMock('./shell', () => shell)
+    vi.doMock('./projects', () => projects)
+    const mod = await import('./watch')
+    const change = vi.fn()
+    const git = vi.fn()
+    const offChange = mod.subscribeToChanges(change)
+    const offGit = mod.subscribeToGitChanges(git)
+    await settle()
+    return { ...mod, shell, projects, change, git, offChange, offGit }
+  }
+
+  const GIT_RID = 2
+
+  it('監看實際位置底下的 .git', async () => {
+    const { shell } = await start()
+
+    expect(shell.watchPaths.mock.calls.map(call => call[0])).toEqual([['/real/a/openspec'], ['/real/a/.git']])
+    expect(shell.statPath).toHaveBeenCalledWith('/real/a/.git')
+  })
+
+  it('.git 是檔案時不監看，openspec/ 照常', async () => {
+    const { shell, isWatching } = await start(makeShell())
+
+    expect(shell.watchPaths).toHaveBeenCalledTimes(1)
+    expect(isWatching()).toBe(true)
+  })
+
+  it.each([
+    ['.git', true],
+    ['openspec', false],
+  ])('%s 監看失敗不影響另一個', async (failing, watching) => {
+    const { shell, isWatching } = await start(makeShell(dir => !dir.endsWith(failing), true))
+
+    expect(shell.handlers.size).toBe(1)
+    expect(isWatching()).toBe(watching)
+  })
+
+  it('兩種通知互不相干，停 400ms 送出', async () => {
+    const { shell, change, git } = await start()
+
+    shell.emit(GIT_RID, ['/real/a/.git/refs/heads/main'])
+    await vi.advanceTimersByTimeAsync(399)
+    expect(git).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(git).toHaveBeenCalledTimes(1)
+    expect(change).not.toHaveBeenCalled()
+
+    shell.emit(1, ['/real/a/openspec/changes/x/tasks.md'])
+    await vi.advanceTimersByTimeAsync(400)
+    expect(change).toHaveBeenCalledTimes(1)
+    expect(git).toHaveBeenCalledTimes(1)
+  })
+
+  it('滿 2 秒還沒停時先送一次', async () => {
+    const { shell, git } = await start()
+
+    for (let index = 0; index < 13; index++) {
+      shell.emit(GIT_RID, ['/real/a/.git/index'])
+      await vi.advanceTimersByTimeAsync(200)
+    }
+    expect(git).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(git).toHaveBeenCalledTimes(2)
+  })
+
+  it('只有 App 讀取會寫到的檔案時不通知，同批有別的變動時通知一則', async () => {
+    const { shell, git } = await start()
+
+    const own = ['/real/a/.git/specrun-commit-read-abc', '/real/a/.git/specrun-commit-read-abc.lock']
+    shell.emit(GIT_RID, [...own, '/real/a/.git/index.lock', '/real/a/.git/objects/ab/cdef', '/real/a/.git'])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(git).not.toHaveBeenCalled()
+
+    shell.emit(GIT_RID, [...own, '/real/a/.git/refs/heads/main'])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(git).toHaveBeenCalledTimes(1)
+  })
+
+  it('換專案時兩個監看都換', async () => {
+    const { shell, projects } = await start()
+
+    projects.setTarget('/real/b')
+    projects.fireProjectChange()
+    await settle()
+
+    expect(shell.unwatchPaths.mock.calls).toEqual([[1], [2]])
+    expect(shell.watchPaths.mock.calls.slice(2).map(call => call[0])).toEqual([['/real/b/openspec'], ['/real/b/.git']])
+  })
+
+  it('接上途中訂閱者都離開，那一輪兩個監看都收掉', async () => {
+    const shell = makeShell(undefined, true)
+    const { offChange, offGit, isWatching, projects } = await start(shell)
+    let release: () => void = () => {}
+    shell.statPath.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ isDirectory: true })
+    }))
+
+    projects.setTarget('/real/b')
+    projects.fireProjectChange()
+    await settle()
+    offChange()
+    offGit()
+    release()
+    await settle()
+
+    expect(shell.handlers.size).toBe(0)
+    expect(isWatching()).toBe(false)
+  })
+
+  it('接上途中又換專案，過期那一輪的兩個監看都收掉，留下新專案的', async () => {
+    const shell = makeShell(undefined, true)
+    const { git, isWatching, projects } = await start(shell)
+    let release: () => void = () => {}
+    shell.statPath.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ isDirectory: true })
+    }))
+
+    projects.setTarget('/real/b')
+    projects.fireProjectChange()
+    await settle()
+    projects.setTarget('/real/c')
+    projects.fireProjectChange()
+    await settle()
+    release()
+    await settle()
+
+    const watched = shell.watchPaths.mock.calls.map(call => call[0]![0])
+    expect(watched.slice(2)).toEqual(['/real/b/openspec', '/real/c/openspec', '/real/c/.git', '/real/b/.git'])
+    expect([...shell.handlers.keys()]).toEqual([4, 5])
+    expect(isWatching()).toBe(true)
+    shell.emit(5, ['/real/c/.git/HEAD'])
+    await vi.advanceTimersByTimeAsync(400)
+    expect(git).toHaveBeenCalledTimes(1)
+  })
+
+  it('一直不停時每 2 秒都送一次，不只第一次', async () => {
+    const { shell, git } = await start()
+
+    const sentAt: number[] = []
+    const startedAt = Date.now()
+    git.mockImplementation(() => sentAt.push(Date.now() - startedAt))
+    for (let index = 0; index < 31; index++) {
+      shell.emit(GIT_RID, ['/real/a/.git/index'])
+      await vi.advanceTimersByTimeAsync(200)
+    }
+    await vi.advanceTimersByTimeAsync(2000)
+
+    expect(sentAt).toEqual([2000, 4000, 6000, 6400])
+  })
+
+  it('停下送出之後，下一波從自己的第一個事件起算 2 秒', async () => {
+    const { shell, git } = await start()
+
+    shell.emit(GIT_RID, ['/real/a/.git/index'])
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(git).toHaveBeenCalledTimes(1)
+
+    for (let index = 0; index < 9; index++) {
+      shell.emit(GIT_RID, ['/real/a/.git/index'])
+      await vi.advanceTimersByTimeAsync(200)
+    }
+    expect(git).toHaveBeenCalledTimes(1)
+    shell.emit(GIT_RID, ['/real/a/.git/index'])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(git).toHaveBeenCalledTimes(2)
+  })
+
+  it('每個 git 訂閱者都收到不帶細節的通知，取消的那個不再收到', async () => {
+    const { shell, git, subscribeToGitChanges } = await start()
+    const second = vi.fn()
+    const off = subscribeToGitChanges(second)
+
+    shell.emit(GIT_RID, ['/real/a/.git/HEAD'])
+    await vi.advanceTimersByTimeAsync(400)
+    expect(git.mock.calls).toEqual([[]])
+    expect(second.mock.calls).toEqual([[]])
+
+    off()
+    shell.emit(GIT_RID, ['/real/a/.git/HEAD'])
+    await vi.advanceTimersByTimeAsync(400)
+    expect(git).toHaveBeenCalledTimes(2)
+    expect(second).toHaveBeenCalledTimes(1)
+  })
+
+  it('只有 git 的訂閱者時也會接上監看，換專案後跟著換', async () => {
+    const shell = makeShell(undefined, true)
+    const projects = makeProjects('/real/a')
+    vi.doMock('./shell', () => shell)
+    vi.doMock('./projects', () => projects)
+    const { subscribeToGitChanges } = await import('./watch')
+    const git = vi.fn()
+    subscribeToGitChanges(git)
+    await settle()
+
+    projects.setTarget('/real/b')
+    projects.fireProjectChange()
+    await settle()
+    expect(shell.handlers.size).toBe(2)
+
+    shell.emit(4, ['/real/b/.git/HEAD'])
+    await vi.advanceTimersByTimeAsync(400)
+    expect(git).toHaveBeenCalledTimes(1)
   })
 })

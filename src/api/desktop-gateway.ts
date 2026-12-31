@@ -17,7 +17,7 @@ import { getChangeDetail, getSpecContent, listChanges, listSpecs } from './deskt
 import { listRoadmap } from './desktop/roadmap'
 import { toggleTask } from './desktop/tasks'
 import { listTerminals, openInTerminal, selectTerminal } from './desktop/terminals'
-import { subscribeToChanges } from './desktop/watch'
+import { subscribeToChanges, subscribeToGitChanges } from './desktop/watch'
 import { listWorkflowFiles, updateWorkflowFiles } from './desktop/workflow-files'
 
 /**
@@ -61,6 +61,7 @@ export const desktopGateway: OpenSpecGateway = {
   getDiagnostics: diagnostics,
 
   subscribeToChanges,
+  subscribeToGitChanges,
 
   revealPath,
   openUrl,

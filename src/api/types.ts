@@ -294,6 +294,8 @@ export interface OpenSpecGateway {
    */
   subscribeToChanges: (onChange: () => void) => () => void
 
+  subscribeToGitChanges: (onChange: () => void) => () => void
+
   /** 專案清單（含目前專案標示與徽章數）；徽章取不到的項回 null */
   listProjects: () => Promise<ProjectActionResult>
   /** 加入並立即切換；已在清單中則回 `alreadyExisted` 並照樣切過去 */

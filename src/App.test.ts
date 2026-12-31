@@ -9,6 +9,8 @@ import ArchivedPanel from './components/ArchivedPanel.vue'
 import ArchivedView from './components/ArchivedView.vue'
 import AskPage from './components/AskPage.vue'
 import ChangesPage from './components/ChangesPage.vue'
+import { branch, onDev, ready, uncommitted } from './components/git-fixture'
+import { detail, graph, sha } from './components/history-fixture'
 import RoadmapPanel from './components/RoadmapPanel.vue'
 import RoadmapView from './components/RoadmapView.vue'
 import SpecPanel from './components/SpecPanel.vue'
@@ -16,6 +18,7 @@ import SpecsView from './components/SpecsView.vue'
 import { useArchivedStore } from './stores/archived'
 import { useChangesStore } from './stores/changes'
 import { useDetailStore } from './stores/detail'
+import { useGitStore } from './stores/git'
 import { useProjectsStore } from './stores/projects'
 import { useRoadmapStore } from './stores/roadmap'
 import { useSettingsStore } from './stores/settings'
@@ -35,7 +38,15 @@ import { classesIn, generate, resolve } from './styles/uno-styles'
 
 const gateway = vi.hoisted(() => ({
   getGitState: vi.fn(async () => ({ kind: 'not-a-repo' as const })),
+  getGitHistory: vi.fn(),
+  getGitCommit: vi.fn(),
+  pushBranch: vi.fn(),
+  previewMerge: vi.fn(),
+  getUncommittedChanges: vi.fn(),
+  draftCommitMessage: vi.fn(),
+  getSelectedAiTool: vi.fn(),
   subscribeToChanges: vi.fn(() => () => {}),
+  subscribeToGitChanges: vi.fn(() => () => {}),
   getDiagnostics: vi.fn(),
   listProjects: vi.fn(),
   listChanges: vi.fn(),
@@ -1358,6 +1369,66 @@ describe('app.vue：Git 狀態的讀取時機', () => {
     expect(gitReads()).toEqual(['/p', '/p'])
   })
 
+  function gitChanged() {
+    const [onChange] = gateway.subscribeToGitChanges.mock.lastCall as unknown as [() => void]
+    onChange()
+  }
+
+  it('git 變動通知：只重讀 git，不重讀 change 清單', async () => {
+    await start()
+    gateway.listChanges.mockClear()
+
+    gitChanged()
+    await settle()
+
+    expect(gitReads()).toEqual(['/p', '/p'])
+    expect(gateway.listChanges).not.toHaveBeenCalled()
+  })
+
+  it('沒有目前專案時收到 git 變動通知不讀取也不出錯', async () => {
+    gateway.listProjects.mockResolvedValue({ ok: true, snapshot: { projects: [], currentPath: null, badgesIncluded: true } })
+    await start()
+
+    gitChanged()
+    await settle()
+
+    expect(gitReads()).toEqual([])
+  })
+
+  it('打開著 History 時，git 變動通知連樹狀圖一起重讀', async () => {
+    gateway.getGitHistory.mockResolvedValue({ kind: 'read-failed', output: 'boom' })
+    await start()
+    await useGitStore().openHistory('/p')
+    gateway.getGitHistory.mockClear()
+
+    gitChanged()
+    await settle()
+
+    expect(gateway.getGitHistory).toHaveBeenCalledTimes(1)
+  })
+
+  it('自己推送進行中收到 git 變動通知：不重讀，仍是推送中', async () => {
+    gateway.pushBranch.mockReturnValue(new Promise(() => {}))
+    await start()
+    void useGitStore().push('/p', { branch: 'main', destination: { remote: 'origin', branch: 'main' } } as never)
+    gateway.getGitState.mockClear()
+
+    gitChanged()
+    await settle()
+
+    expect(gitReads()).toEqual([])
+    expect(useGitStore().runningOf('/p')).toBe('push')
+  })
+
+  it('卸載時取消 git 變動的訂閱', async () => {
+    const unsubscribe = vi.fn()
+    gateway.subscribeToGitChanges.mockReturnValue(unsubscribe)
+    await start()
+    wrapper.unmount()
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+    await start()
+  })
+
   it('3 秒內再次切回視窗：只重讀 git，不重讀 change 清單', async () => {
     await start()
     window.dispatchEvent(new Event('focus'))
@@ -1563,6 +1634,12 @@ describe('app.vue：正在看哪一筆與 git、清單回來的先後', () => {
     return onChange()
   }
 
+  async function gitChanged() {
+    const [onChange] = gateway.subscribeToGitChanges.mock.lastCall as unknown as [() => void]
+    onChange()
+    await settle()
+  }
+
   async function goTo(page: 'specs' | 'changes') {
     useViewStore().show(page)
     await settle()
@@ -1764,6 +1841,169 @@ describe('app.vue：正在看哪一筆與 git、清單回來的先後', () => {
     expect(text().includes('No active changes')).toBe(expected === null)
   })
 
+  it('沒有 focus 事件，正在看的封存被推上去後收到 git 變動通知：換走並提示，不重讀清單', async () => {
+    archiveAddReport()
+    await start()
+    expect(shown()).toEqual(['add-report', 'archived'])
+    archive!.open = false
+    gateway.listChanges.mockClear()
+
+    await gitChanged()
+
+    expect(shown()).toEqual(['fix-login', 'active'])
+    expect(document.body.textContent).toContain('add-report pushed')
+    expect(gateway.listChanges).not.toHaveBeenCalled()
+  })
+
+  it('沒有 focus 事件，分兩次推送：每次換走並提示那一筆', async () => {
+    let unpushed = ['add-report', 'fix-login']
+    const at: Record<string, number> = { 'add-report': 3, 'fix-login': 4 }
+    active = [['older', 1]]
+    const answer = gateway.getGitState.getMockImplementation() as unknown as (path: string) => Promise<{ state: object }>
+    gateway.getGitState.mockImplementation((async (path: string) => {
+      const { state } = await answer(path)
+      return { kind: 'ready', state: { ...state, openArchives: unpushed.map(name => ({ dir: dir(name), stage: 'unpushed' })), archiveDirs: ['add-report', 'fix-login'].map(dir) } }
+    }) as never)
+    gateway.listArchived.mockImplementation(async () => ({
+      ok: true,
+      targetPath: '/p',
+      items: ['add-report', 'fix-login'].map(name => ({ dir: dir(name), name, archivedAt: null, completedTasks: 1, totalTasks: 1, status: 'complete', lastModified: at[name] })),
+    }))
+    await start()
+    void useDetailStore().showArchived(useChangesStore().archived.find(each => each.name === 'add-report')!)
+    await settle()
+    expect(shown()).toEqual(['add-report', 'archived'])
+
+    unpushed = ['fix-login']
+    await gitChanged()
+
+    expect(shown()).toEqual(['fix-login', 'archived'])
+    expect(document.body.textContent).toContain('add-report pushed')
+    expect(document.body.textContent).not.toContain('fix-login pushed')
+
+    unpushed = []
+    await gitChanged()
+
+    expect(shown()).toEqual(['older', 'active'])
+    expect(document.body.textContent).toContain('fix-login pushed')
+  })
+
+  it('還沒封存就推送：收到 git 變動通知後仍是同一筆，分頁與捲動位置不變', async () => {
+    active = [['add-report', 2], ['fix-login', 1]]
+    await start()
+    useDetailStore().selectTab('design')
+    await settle()
+    scroller().scrollTop = 200
+    const names = recordNames()
+
+    await gitChanged()
+
+    expect([shown(), names, useDetailStore().currentTab, scroller().scrollTop]).toEqual([['add-report', 'active'], [], 'design', 200])
+    expect(document.body.textContent).not.toContain('add-report pushed')
+  })
+
+  it('收到通知後這次讀不到 git：留著，下一次讀到已經推上去才換走', async () => {
+    archiveAddReport()
+    await start()
+    archive!.open = false
+    gateway.getGitState.mockResolvedValueOnce({ kind: 'read-failed', output: 'boom' } as never)
+
+    await gitChanged()
+
+    expect(shown()).toEqual(['add-report', 'archived'])
+    expect(document.body.textContent).not.toContain('add-report pushed')
+
+    await gitChanged()
+
+    expect(shown()).toEqual(['fix-login', 'active'])
+    expect(document.body.textContent).toContain('add-report pushed')
+  })
+
+  it('切換專案後的 git 變動通知讀的是新專案', async () => {
+    await start()
+    await switchTo('/q')
+    gateway.getGitState.mockClear()
+
+    await gitChanged()
+
+    expect((gateway.getGitState.mock.calls as unknown as [string][]).map(([path]) => path)).toEqual(['/q'])
+  })
+
+  it('切換選單：封存 commit 後收到通知，從還沒 commit 那一組移到還沒推那一組', async () => {
+    archiveAddReport()
+    let stage = 'uncommitted'
+    const answer = gateway.getGitState.getMockImplementation() as unknown as (path: string) => Promise<{ state: object }>
+    gateway.getGitState.mockImplementation((async (path: string) => {
+      const { state } = await answer(path)
+      return { kind: 'ready', state: { ...state, openArchives: [{ dir: dir('add-report'), stage }] } }
+    }) as never)
+    await start()
+    document.querySelector<HTMLElement>('main header [title]')!.click()
+    await settle()
+    const titles = () => [...document.querySelectorAll('[aria-label="Switch change"] [role="group"] > h2')].map(each => each.textContent!.trim())
+    expect(titles()).toEqual(['Active', 'Archived, not committed'])
+
+    stage = 'unpushed'
+    await gitChanged()
+
+    expect(titles()).toEqual(['Active', 'Archived, not pushed'])
+  })
+
+  describe('彈窗開著時收到 git 變動通知', () => {
+    const dialog = () => document.querySelector('dialog')
+
+    async function openDialog(action: 'merge' | 'commit') {
+      gateway.getGitState.mockImplementation((async () => ready({ branches: [branch('dev'), branch('main'), branch('feat/x')], ...uncommitted('src/a.ts') })) as never)
+      await start()
+      document.querySelector<HTMLElement>(`[data-test="${action}"]`)!.click()
+      await settle()
+      expect(dialog()).not.toBeNull()
+      gateway.getGitState.mockClear()
+    }
+
+    beforeEach(() => {
+      HTMLDialogElement.prototype.showModal = function () {
+        this.open = true
+      }
+      HTMLDialogElement.prototype.close = function () {
+        this.open = false
+        this.dispatchEvent(new Event('close'))
+      }
+    })
+
+    it('合併的彈窗與選好的目標都留著', async () => {
+      gateway.previewMerge.mockResolvedValue({ kind: 'unknown' })
+      await openDialog('merge')
+      const into = () => dialog()!.querySelector('select')!
+      into().value = 'main'
+      into().dispatchEvent(new Event('change'))
+      await settle()
+      const opened = dialog()
+
+      await gitChanged()
+
+      expect(gateway.getGitState).toHaveBeenCalledTimes(1)
+      expect(dialog()).toBe(opened)
+      expect(into().value).toBe('main')
+    })
+
+    it('commit 的彈窗：收到一次通知只重讀一次檔案', async () => {
+      const files = [{ path: 'src/a.ts', status: 'M', id: 'a', otherRepo: false }]
+      gateway.getSelectedAiTool.mockResolvedValue('claude')
+      gateway.draftCommitMessage.mockResolvedValue({ kind: 'written', tool: 'claude', branch: 'feat/x', message: 'feat: one', files: files.map(file => ({ ...file, leftOut: null, partlyRead: false })) })
+      gateway.getUncommittedChanges.mockResolvedValue({ kind: 'ready', files })
+      await openDialog('commit')
+      gateway.getUncommittedChanges.mockClear()
+
+      await gitChanged()
+      await settle()
+
+      expect(gateway.getGitState).toHaveBeenCalledTimes(1)
+      expect(gateway.getUncommittedChanges).toHaveBeenCalledTimes(1)
+      expect(dialog()).not.toBeNull()
+    })
+  })
+
   describe('離開期間沒有 focus 事件，切回時先重讀 git', () => {
     const title = () => document.querySelector<HTMLElement>('main header [title]')?.title ?? null
 
@@ -1884,6 +2124,153 @@ describe('app.vue：正在看哪一筆與 git、清單回來的先後', () => {
 
       expect([shown(), title(), scroller().scrollTop]).toEqual([['fix-login', 'active'], 'fix-login', 0])
     })
+  })
+})
+
+describe('app.vue：收到 git 變動通知後 Git 區與 History 更新', () => {
+  let wrapper: ReturnType<typeof mount>
+
+  const find = (test: string) => document.querySelector<HTMLElement>(`[data-test="${test}"]`)
+  const card = () => find('git-card')!.textContent
+  const panelRows = () => [...document.querySelectorAll('[data-row]')].map(row => row.getAttribute('data-row'))
+
+  async function settle() {
+    for (let i = 0; i < 3; i++) {
+      await flushPromises()
+      await new Promise(resolve => setImmediate(resolve))
+    }
+  }
+
+  async function gitChanged() {
+    const [onChange] = gateway.subscribeToGitChanges.mock.lastCall as unknown as [() => void]
+    onChange()
+    await settle()
+  }
+
+  async function start(state = ready()) {
+    gateway.getGitState.mockResolvedValue(state as never)
+    wrapper = mount(App, { attachTo: document.body })
+    await settle()
+  }
+
+  const serve = (value: ReturnType<typeof graph>) =>
+    gateway.getGitHistory.mockResolvedValue({ kind: 'ready', graph: value, fetchedAt: Date.now() })
+
+  async function openHistory() {
+    find('history')!.click()
+    await settle()
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    Element.prototype.scrollIntoView = vi.fn()
+    useViewStore().currentView = 'changes'
+    gateway.subscribeToChanges.mockReturnValue(() => {})
+    gateway.subscribeToGitChanges.mockReturnValue(() => {})
+    gateway.checkAppUpdate.mockResolvedValue({ status: 'current' })
+    gateway.getDiagnostics.mockResolvedValue({ projectPath: '/p', watching: true })
+    gateway.listProjects.mockResolvedValue({ ok: true, snapshot: { projects: [{ path: '/p', name: 'p', current: true, temporary: false, badge: null }], currentPath: '/p', badgesIncluded: true } })
+    gateway.listChanges.mockResolvedValue({ ok: true, targetPath: '/p', changes: [{ name: 'a', completedTasks: 1, totalTasks: 2, status: 'in-progress', lastModified: 1, createdAt: null, summary: '' }] })
+    gateway.listParked.mockResolvedValue({ ok: true, parkAvailable: true, items: [] })
+    gateway.listArchived.mockResolvedValue({ ok: true, targetPath: '/p', items: [] })
+    gateway.listSpecs.mockResolvedValue({ ok: true, targetPath: '/p', specs: [] })
+    gateway.listRoadmap.mockResolvedValue({ ok: true, targetPath: '/p', dirExists: true, offExists: false, items: [], refs: { specs: [], changes: [], archived: [], parked: [] } })
+    gateway.getChangeDetail.mockResolvedValue({ ok: true, detail: { name: 'a', artifacts: [] } })
+    serve(graph())
+    document.body.replaceChildren()
+  })
+  afterEach(() => wrapper.unmount())
+
+  it('沒有 focus 事件：commit、推送、切換分支後 Git 區跟著換，鍵盤焦點不動', async () => {
+    await start(onDev(0, 0, uncommitted('src/a.ts', 'src/b.ts', 'src/c.ts')))
+    expect(card()).toContain('3 uncommitted')
+    const held = find('history')!
+    held.focus()
+
+    gateway.getGitState.mockResolvedValue(onDev(1, 0) as never)
+    await gitChanged()
+    expect(card()).not.toContain('uncommitted')
+    expect(card()).not.toContain('Everything is committed and pushed')
+
+    gateway.getGitState.mockResolvedValue(onDev(0, 0) as never)
+    await gitChanged()
+    expect(card()).toContain('Everything is committed and pushed')
+
+    gateway.getGitState.mockResolvedValue(ready() as never)
+    await gitChanged()
+    expect(find('branch')!.textContent).toContain('feat/x')
+    expect(find('history')).toBe(held)
+    expect(document.activeElement).toBe(held)
+  })
+
+  it('自己推送進行中收到通知：畫面維持 Pushing…', async () => {
+    gateway.pushBranch.mockReturnValue(new Promise(() => {}))
+    await start(onDev(2, 0))
+    void useGitStore().push('/p', { branch: 'dev', sha: 'dev-sha', destination: { remote: 'origin', branch: 'dev', setUpstream: false } })
+    await settle()
+    expect(card()).toContain('Pushing…')
+    const before = card()
+    gateway.getGitState.mockResolvedValue(onDev(0, 0) as never)
+
+    await gitChanged()
+
+    expect(card()).toBe(before)
+  })
+
+  it('沒打開或已經收起 History 時不讀樹狀圖', async () => {
+    await start()
+    await gitChanged()
+    expect(gateway.getGitHistory).not.toHaveBeenCalled()
+
+    await openHistory()
+    find('close')!.click()
+    await settle()
+    gateway.getGitHistory.mockClear()
+
+    await gitChanged()
+    expect(gateway.getGitHistory).not.toHaveBeenCalled()
+  })
+
+  it('開著 History 時 commit：出現新的 commit，展開的部分與捲動位置不變', async () => {
+    serve(graph({}, 5))
+    await start()
+    await openHistory()
+    expect(panelRows()).toEqual([sha(5)])
+    document.querySelector<HTMLElement>('[data-test="gap"] button')!.click()
+    await settle()
+    expect(panelRows()).toEqual([5, 4, 3, 2, 1].map(sha))
+    const list = document.querySelector<HTMLElement>('[data-row]')!.parentElement!
+    const scrolled = list.closest<HTMLElement>('.overflow-y-auto')!
+    scrolled.scrollTop = 120
+
+    serve(graph({}, 6))
+    await gitChanged()
+
+    expect(panelRows()).toEqual([6, 4, 3, 2, 1].map(sha))
+    expect(scrolled.isConnected).toBe(true)
+    expect(scrolled.scrollTop).toBe(120)
+  })
+
+  it('在別處合併並刪掉分支：分支從樹狀圖消失，正在看的 commit 內容留著', async () => {
+    const at = (name: string, n: number) => ({ name, sha: sha(n), kind: 'local' as const, upstream: null })
+    serve(graph({ branches: [at('jay', 3), at('feat/x', 3)] }))
+    gateway.getGitCommit.mockResolvedValue({ kind: 'ready', commit: detail(3) })
+    await start()
+    await openHistory()
+    document.querySelector<HTMLElement>('[data-test="subject"]')!.click()
+    await settle()
+    const labels = () => [...document.querySelectorAll('[data-test="branch-label"]')].map(each => each.textContent).join(' ')
+    expect(labels()).toContain('feat/x')
+
+    const moved = graph({ head: sha(9), branches: [at('jay', 9)] })
+    serve({ ...moved, commits: [{ ...moved.commits[0]!, sha: sha(9), parents: [] }] })
+    await gitChanged()
+
+    expect(labels()).not.toContain('feat/x')
+    expect(panelRows()).toEqual([sha(9)])
+    expect(find('commit-subject')!.textContent).toContain('feat: commit 3')
   })
 })
 

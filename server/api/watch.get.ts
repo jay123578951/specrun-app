@@ -1,4 +1,4 @@
-import { subscribeToChanges } from '../utils/change-watcher'
+import { subscribeToChanges, subscribeToGitChanges } from '../utils/change-watcher'
 
 /**
  * `GET /api/watch`：以 SSE 推播「有變動」事件（design D2）。
@@ -18,8 +18,14 @@ export default defineEventHandler(async (event) => {
     void stream.push('changed')
   })
 
+  // 具名事件不進 onmessage，和檔案變動分得開
+  const unsubscribeGit = subscribeToGitChanges(() => {
+    void stream.push({ event: 'git', data: '' })
+  })
+
   stream.onClosed(async () => {
     unsubscribe()
+    unsubscribeGit()
     await stream.close()
   })
 

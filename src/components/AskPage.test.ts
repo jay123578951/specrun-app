@@ -19,6 +19,7 @@ import { askProject, askRecord } from './ask-fixture'
 const gateway = vi.hoisted(() => ({
   getGitState: vi.fn(),
   subscribeToChanges: vi.fn(),
+  subscribeToGitChanges: vi.fn(),
   getDiagnostics: vi.fn(),
   getCliSettings: vi.fn(),
   listWorkflowFiles: vi.fn(),

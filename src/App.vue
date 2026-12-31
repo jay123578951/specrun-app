@@ -65,6 +65,7 @@ const panelOpen = computed(() => {
 })
 
 let unsubscribe: (() => void) | null = null
+let unsubscribeGit: (() => void) | null = null
 
 watch(
   [() => git.stateOf(projects.currentPath), () => store.generation],
@@ -74,6 +75,7 @@ watch(
 onMounted(async () => {
   // 檔案變動的自動重載從這裡起訂閱；通知已在 server 端 debounce 過。
   unsubscribe = gateway.subscribeToChanges(() => syncFromWatcher())
+  unsubscribeGit = gateway.subscribeToGitChanges(() => void git.refresh(projects.currentPath))
 
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('focus', onFocus)
@@ -94,6 +96,8 @@ onMounted(async () => {
 onUnmounted(() => {
   unsubscribe?.()
   unsubscribe = null
+  unsubscribeGit?.()
+  unsubscribeGit = null
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('focus', onFocus)
   appUpdate.stop()

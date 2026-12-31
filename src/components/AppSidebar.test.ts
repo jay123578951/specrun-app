@@ -30,6 +30,7 @@ const gateway = vi.hoisted(() => ({
   getSpecContent: vi.fn(),
   getArchivedDetail: vi.fn(),
   subscribeToChanges: vi.fn(),
+  subscribeToGitChanges: vi.fn(),
   pickFolder: vi.fn(),
   addProject: vi.fn(),
 }))
