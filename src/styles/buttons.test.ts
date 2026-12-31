@@ -72,10 +72,10 @@ describe('按鈕看得出是按鈕', () => {
       expect(sizeOf(state)).toEqual(sizeOf(rest))
   })
 
-  it.each([...BUTTONS, 'btn-sm btn-danger'])('%s 停用時移上去與按下維持停用靜止的樣子，仍與一般狀態分得出來', (name) => {
+  it.each([...BUTTONS, 'btn-sm btn-danger'].flatMap(name => [[name, 'disabled'], [name, 'aria-disabled']] as const))('%s 以 %s 停用時移上去與按下維持停用靜止的樣子，仍與一般狀態分得出來', (name, attribute) => {
     const el = element(name)
     const enabled = resolve(css, el)
-    el.setAttribute('disabled', '')
+    el.setAttribute(attribute, 'true')
     const rest = resolve(css, el)
 
     for (const states of [['hover'], ['hover', 'active']] as State[][]) {
@@ -88,6 +88,31 @@ describe('按鈕看得出是按鈕', () => {
     expect(rest.opacity).toBe('55%')
     expect(rest.opacity).not.toBe(enabled.opacity)
     expect(rest.cursor).toBe('not-allowed')
+  })
+
+  it('文字按鈕移上去時文字跟底色一起變亮', () => {
+    for (const name of ['btn', 'btn-sm']) {
+      expect(resolve(css, element(name)).color, name).toEqual(fill('text-2'))
+      expect(resolve(css, element(name), ['hover']).color, name).toEqual(fill('text'))
+    }
+  })
+
+  it('圓形按鈕轉圈時不能按但不變淡，移上去也不變色；文字按鈕照樣變淡', () => {
+    const busy = (name: string) => {
+      const el = element(name)
+      el.setAttribute('aria-disabled', 'true')
+      el.setAttribute('aria-busy', 'true')
+      return el
+    }
+    expect(resolve(css, busy('icon-btn')).opacity).toBe('100%')
+    expect(resolve(css, busy('icon-btn'), ['hover'])['background-color']).toEqual(fill('control'))
+    expect(resolve(css, busy('btn')).opacity).toBe('55%')
+  })
+
+  it('壓在圖上的按鈕不透明，移上去與按下各亮一階', () => {
+    const levels = ['control-solid', 'control-solid-hover', 'control-solid-active'].map(name => contrast(token(name), token('bg')))
+    expect(levels).toEqual([...levels].sort((a, b) => a - b))
+    expect(new Set(levels).size).toBe(3)
   })
 
   it('btn-primary 是亮底深字、沒有淡邊；移上去、按下各換一階底色，停用時維持靜止的底色', async () => {
@@ -222,12 +247,13 @@ describe('清單上的按鈕', () => {
 
     const css = await generate(classesIn(park))
     const rest = resolve(css, park)
-    expect(rest.color).toEqual(fill('text-3'))
+    expect(rest.color).toEqual(fill('icon'))
+    expect(rest.opacity).toBe('55%')
     expect(rest.cursor).toBe('not-allowed')
     for (const states of [['hover'], ['hover', 'active']] as State[][]) {
       const styles = resolve(css, park, states)
       expect(styles['background-color']).toEqual(fill('control'))
-      expect(styles.color).toEqual(fill('text-3'))
+      expect(styles.color).toEqual(fill('icon'))
     }
   })
 

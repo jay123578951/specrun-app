@@ -22,7 +22,6 @@ function checkAll(): void {
   <button
     type="button"
     class="btn-sm h-[32px] shrink-0 whitespace-nowrap max-[960px]:w-[32px] max-[960px]:px-0"
-    :class="disabled ? 'cursor-not-allowed opacity-55 hover:bg-control hover:text-text-2 active:bg-control' : ''"
     :aria-disabled="disabled"
     :aria-busy="writing"
     aria-label="Check all"

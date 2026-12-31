@@ -346,14 +346,14 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <div v-if="buttons.length > 0 || blocked" class="mt-[12px] flex items-center gap-[6px]" :class="viewStore.gitCentered ? '' : 'max-[1180px]:gap-[4px]'" data-test="actions">
+      <div v-if="buttons.length > 0 || blocked" class="btn-gap mt-[12px] flex items-center" :class="viewStore.gitCentered ? '' : 'max-[1180px]:gap-[4px]'" data-test="actions">
         <!-- 動作進行中用 aria-disabled：原生 disabled 會讓焦點掉到 body -->
         <button
           v-for="button in buttons"
           :key="button.action"
           type="button"
           class="btn shrink-0 !h-[30px]"
-          :class="[running ? '!cursor-not-allowed opacity-55 active:!scale-100' : '', buttonPadding]"
+          :class="buttonPadding"
           :aria-disabled="running ? true : undefined"
           :aria-busy="button.busy ? true : undefined"
           :data-test="button.action"

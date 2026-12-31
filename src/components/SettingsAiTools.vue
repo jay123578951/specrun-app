@@ -19,7 +19,7 @@ onMounted(() => aiTools.check())
 
     <button
       type="button"
-      class="mt-[10px] btn text-text aria-disabled:cursor-default aria-disabled:active:scale-100 aria-disabled:active:bg-control aria-disabled:hover:bg-control"
+      class="mt-[10px] btn"
       :aria-disabled="aiTools.checking"
       :aria-busy="aiTools.checking"
       @click="aiTools.check()"

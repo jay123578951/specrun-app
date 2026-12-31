@@ -38,7 +38,7 @@ async function step(offset: number): Promise<void> {
     ref="tablist"
     role="tablist"
     aria-label="Artifacts"
-    class="min-w-0 flex flex-1 gap-[6px] overflow-x-auto [scrollbar-width:none] -mx-[4px] -my-[6px] scroll-px-[24px] px-[4px] py-[6px] max-[960px]:gap-[4px]"
+    class="min-w-0 btn-gap flex flex-1 overflow-x-auto [scrollbar-width:none] -mx-[4px] -my-[6px] scroll-px-[24px] px-[4px] py-[6px] max-[960px]:gap-[4px]"
     data-tauri-drag-region
     @keydown.left.exact.prevent="step(-1)"
     @keydown.right.exact.prevent="step(1)"

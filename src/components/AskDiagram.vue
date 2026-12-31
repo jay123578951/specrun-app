@@ -5,7 +5,10 @@ import { toastCopy } from '../utils/copy-toast'
 import { copyDiagramImage } from '../utils/diagram-png'
 
 const props = defineProps<{ source: string }>()
+
 const emit = defineEmits<{ rendered: [] }>()
+
+const SOLID = '[--sr-control:var(--sr-control-solid)] [--sr-control-hover:var(--sr-control-solid-hover)] [--sr-control-active:var(--sr-control-solid-active)]'
 
 const figure = useTemplateRef<HTMLElement>('figure')
 const host = useTemplateRef<HTMLElement>('host')
@@ -74,16 +77,16 @@ function onZoomClose(): void {
     </template>
 
     <template v-else>
-      <div class="absolute right-[10px] top-[10px] flex gap-[6px] opacity-0 transition-opacity duration-150 ease-[var(--sr-ease-out)] group-focus-within:opacity-100 group-hover:opacity-100">
-        <button type="button" class="btn relative !h-[28px] !gap-[6px] !bg-selected !px-[11px] !text-ui-menu before:absolute before:inset-x-0 before:content-[''] before:-inset-y-[8px] hover:!bg-tab-active hover:!text-bright" data-test="copy-image" @click="copyImage">
+      <div class="btn-gap absolute right-[10px] top-[10px] flex opacity-0 transition-opacity duration-150 ease-[var(--sr-ease-out)] group-focus-within:opacity-100 group-hover:opacity-100">
+        <button type="button" class="btn relative !h-[28px] !gap-[6px] !px-[11px] !text-ui-menu before:absolute before:inset-x-0 before:content-[''] before:-inset-y-[8px]" :class="SOLID" data-test="copy-image" @click="copyImage">
           <span class="i-lucide-copy h-[13px] w-[13px]" aria-hidden="true" />
           Copy image
         </button>
-        <button type="button" class="btn relative !h-[28px] !gap-[6px] !bg-selected !px-[11px] !text-ui-menu before:absolute before:inset-x-0 before:content-[''] before:-inset-y-[8px] hover:!bg-tab-active hover:!text-bright" title="Copy the text this diagram is drawn from" data-test="copy-mermaid" @click="copySource">
+        <button type="button" class="btn relative !h-[28px] !gap-[6px] !px-[11px] !text-ui-menu before:absolute before:inset-x-0 before:content-[''] before:-inset-y-[8px]" :class="SOLID" title="Copy the text this diagram is drawn from" data-test="copy-mermaid" @click="copySource">
           <span class="i-lucide-copy h-[13px] w-[13px]" aria-hidden="true" />
           Copy Mermaid
         </button>
-        <button ref="zoomButton" type="button" class="icon-btn !h-[28px] !w-[28px] !bg-selected before:!-inset-x-[3px] before:!-inset-y-[8px] hover:!bg-tab-active" aria-label="Enlarge diagram" title="Enlarge" data-test="enlarge" @click="enlarge">
+        <button ref="zoomButton" type="button" class="icon-btn !h-[28px] !w-[28px] before:!-inset-x-[3px] before:!-inset-y-[8px]" :class="SOLID" aria-label="Enlarge diagram" title="Enlarge" data-test="enlarge" @click="enlarge">
           <span class="i-lucide-expand h-[13px] w-[13px]" aria-hidden="true" />
         </button>
       </div>

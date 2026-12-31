@@ -43,11 +43,8 @@ function runAction(): void {
   <button
     type="button"
     class="icon-btn"
-    :class="[
-      disabled ? 'cursor-not-allowed text-text-3 hover:bg-control hover:text-text-3 active:bg-control' : '',
-      disabled && !pending ? 'opacity-55' : '',
-    ]"
     :aria-disabled="disabled"
+    :aria-busy="pending"
     :aria-label="actionTitle"
     :title="actionTitle"
     @click="runAction()"
@@ -56,7 +53,7 @@ function runAction(): void {
       class="h-4 w-4"
       :class="pending
         ? 'i-lucide-loader-circle animate-spin'
-        : (parked ? 'i-lucide-play' : 'i-lucide-pause')"
+        : (parked ? 'i-specrun-restore' : 'i-specrun-park')"
       aria-hidden="true"
     />
   </button>

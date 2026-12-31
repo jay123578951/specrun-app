@@ -9,7 +9,7 @@ const reasonId = useId()
 </script>
 
 <template>
-  <div class="flex shrink-0 items-center gap-[10px]" data-tauri-drag-region>
+  <div class="flex shrink-0 items-center gap-[12px]" data-tauri-drag-region>
     <span class="whitespace-nowrap text-ui-sm text-text-2" role="status" :title="reason">{{ label }}</span>
     <span :id="reasonId" class="sr-only">{{ reason }}</span>
     <button

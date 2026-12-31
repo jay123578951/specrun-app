@@ -58,7 +58,7 @@ const describedBy = computed(() => [
 
         <span
           v-if="$slots.actions"
-          class="wide-only inline-flex shrink-0 gap-[5px] opacity-0 transition-opacity duration-150 ease-[var(--sr-ease-out)] group-focus-within:opacity-100 group-hover:opacity-100"
+          class="wide-only inline-flex shrink-0 btn-gap opacity-0 transition-opacity duration-150 ease-[var(--sr-ease-out)] group-focus-within:opacity-100 group-hover:opacity-100"
           @click.stop
         >
           <slot name="actions" />

@@ -36,7 +36,7 @@ const PADDING_MOTION = 'transition-[padding] duration-280 ease-[var(--sr-ease-dr
 
       <button
         type="button"
-        class="icon-btn disabled:!opacity-100"
+        class="icon-btn"
         :disabled="busy"
         :aria-busy="busy"
         aria-label="Refresh"

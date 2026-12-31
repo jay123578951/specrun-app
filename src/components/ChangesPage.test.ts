@@ -300,7 +300,7 @@ describe('標題列', () => {
     })
   })
 
-  it('右欄的開關：收起後右欄消失、箭頭朝左並加上 Details，同一顆按鈕、底色與旁邊的相同', async () => {
+  it('右欄的開關：收起後右欄消失，按鈕只換圖示，大小與底色一直跟旁邊的相同', async () => {
     const wrapper = await page([active('a')])
     const toggle = button(wrapper, 'Details')
     expect(wrapper.find('aside').exists()).toBe(true)
@@ -309,21 +309,24 @@ describe('標題列', () => {
     expect(toggle.find('.i-lucide-panel-right-close').exists()).toBe(true)
 
     const { element } = toggle
+    const look = async () => {
+      const css = await generate(classesIn(wrapper.element))
+      return [element, button(wrapper, 'Copy change name').element].map((el) => {
+        const style = resolve(css, el)
+        return [style.width, style.height, style['background-color'], style.color]
+      })
+    }
+    const [expanded, copyBefore] = await look()
+    expect(expanded).toEqual(copyBefore)
+    expect(expanded!.slice(0, 2)).toEqual(['32px', '32px'])
+
     await toggle.trigger('click')
     expect(wrapper.find('aside').exists()).toBe(false)
     expect(button(wrapper, 'Details').element).toBe(element)
     expect(toggle.attributes('aria-expanded')).toBe('false')
-    expect(toggle.text()).toBe('Details')
+    expect(toggle.text()).toBe('')
     expect(toggle.find('.i-lucide-panel-right-open').exists()).toBe(true)
-
-    const css = await generate(classesIn(wrapper.element))
-    const wide = css.replace(/@media \(max-width: 960px\)\{[\s\S]*?\n\}/g, '')
-    const copy = button(wrapper, 'Copy change name').element
-    expect(resolve(wide, element)['background-color']).toBe(resolve(wide, copy)['background-color'])
-    expect([resolve(wide, element).height, resolve(wide, element).width]).toEqual(['32px', 'auto'])
-    const word = toggle.findAll('span').at(-1)!.element
-    expect([resolve(wide, word).display, resolve(css, word).display]).toEqual([undefined, 'none'])
-    expect(resolve(css, element).width).toBe('32px')
+    expect(await look()).toEqual([expanded, copyBefore])
   })
 
   it('沒有進行中的、打開著 Parked：最左邊有關閉鈕，按下回到 No active changes；還有進行中的就沒有', async () => {
@@ -1126,7 +1129,7 @@ describe('不能 Park 的專案', () => {
     await settle()
     await wrapper.get('header [aria-controls]').trigger('click')
 
-    const inHeader = wrapper.findAll('header .icon-btn').filter(el => el.find('.i-lucide-pause').exists())
+    const inHeader = wrapper.findAll('header .icon-btn').filter(el => el.find('.i-specrun-park').exists())
     expect(inHeader).toHaveLength(3)
     expect(inHeader.map(el => el.attributes('title'))).toEqual([title, title, title])
     for (const park of inHeader) {
@@ -1366,7 +1369,7 @@ describe('正在看的從進行中消失、git 還判斷不出來', () => {
   }
 
   function controls(wrapper: Wrapper) {
-    const park = wrapper.get('header').findAll('button').find(el => el.find('.i-lucide-pause').exists())!
+    const park = wrapper.get('header').findAll('button').find(el => el.find('.i-specrun-park').exists())!
     const boxes = wrapper.findAll('input[type="checkbox"]')
     return {
       park: [park.attributes('aria-disabled'), park.attributes('title')],

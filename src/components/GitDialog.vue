@@ -39,7 +39,7 @@ defineExpose({ close })
         <slot />
       </div>
 
-      <footer v-if="$slots.footer" class="mt-[12px] flex shrink-0 justify-end gap-[8px] pb-[18px] pt-[14px]">
+      <footer v-if="$slots.footer" class="btn-gap mt-[12px] flex shrink-0 justify-end pb-[18px] pt-[14px]">
         <slot name="footer" />
       </footer>
     </div>

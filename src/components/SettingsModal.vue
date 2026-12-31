@@ -155,7 +155,7 @@ function focusable(): HTMLElement[] {
             ref="tablist"
             role="tablist"
             aria-label="Settings sections"
-            class="flex shrink-0 gap-[6px] px-[24px] pt-[12px]"
+            class="btn-gap flex shrink-0 px-[24px] pt-[12px]"
             @keydown.left.exact.prevent="step(-1)"
             @keydown.right.exact.prevent="step(1)"
           >

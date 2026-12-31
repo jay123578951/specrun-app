@@ -38,7 +38,7 @@ function close(): void {
   >
     <!-- tabindex -1：點到沒有控制項的地方時焦點留在彈窗內，keydown 才攔得到 -->
     <div class="min-h-0 min-w-0 flex flex-1 flex-col px-[20px] pb-[16px] pt-[18px] outline-none" tabindex="-1">
-      <header class="flex shrink-0 items-center gap-[10px]">
+      <header class="flex shrink-0 items-center gap-[12px]">
         <h2 :id="titleId" class="text-ui-dialog font-semibold">
           {{ title.replace(/\.$/, '') }}
         </h2>
@@ -54,12 +54,12 @@ function close(): void {
 
       <pre v-if="detail" class="kbd-focus min-h-0 overflow-auto whitespace-pre-wrap rounded-row bg-reason px-[14px] py-[12px] text-ui-sm text-text-2 leading-[1.6] font-mono [overflow-wrap:anywhere]" tabindex="0">{{ detail }}</pre>
 
-      <footer class="mt-[16px] flex shrink-0 justify-end gap-[6px]">
+      <footer class="btn-gap mt-[16px] flex shrink-0 justify-end">
         <button type="button" class="btn btn-ghost" data-test="close" @click="close">
           Close
         </button>
         <button type="button" class="btn" data-test="copy" @click="copy(copyText)">
-          <span class="h-[14px] w-[14px]" :class="copied ? 'i-lucide-check' : 'i-lucide-copy'" aria-hidden="true" />
+          <span class="h-[14px] w-[14px]" :class="copied ? 'i-lucide-check text-done' : 'i-lucide-copy'" aria-hidden="true" />
           {{ copied ? 'Copied' : 'Copy' }}
         </button>
         <span class="sr-only" role="status">{{ copied ? 'Copied' : '' }}</span>

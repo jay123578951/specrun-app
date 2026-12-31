@@ -88,7 +88,7 @@ useFocusFallback(pane, [() => ask.openId, () => ask.opened && lastTurn(ask.opene
           ref="tablist"
           role="tablist"
           aria-label="Answer and source"
-          class="min-w-0 flex gap-[6px]"
+          class="btn-gap min-w-0 flex"
           data-tauri-drag-region
           @keydown.left.exact.prevent="switchTab('answer')"
           @keydown.right.exact.prevent="switchTab('source')"

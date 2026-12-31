@@ -104,7 +104,7 @@ useFocusFallback(list, [confirming, () => ask.records.length, () => ask.history.
             <p class="mt-[2px] text-pretty text-ui-sm text-text-2">
               Delete this question and all its answers? This cannot be undone.
             </p>
-            <div class="mt-[8px] flex gap-[6px]">
+            <div class="btn-gap mt-[8px] flex">
               <button type="button" class="btn-sm btn-danger flex-1" data-test="confirm-delete" @click="confirmDelete(row.id)">
                 Delete
               </button>

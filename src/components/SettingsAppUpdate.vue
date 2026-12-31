@@ -107,24 +107,24 @@ async function openReleasePage(path: string): Promise<void> {
               {{ downloadedSize }}
             </p>
           </div>
-          <div v-if="appUpdate.state.kind === 'failed'" class="mt-[8px] flex flex-wrap gap-[8px]">
-            <button type="button" class="btn text-text" @click="appUpdate.retry()">
+          <div v-if="appUpdate.state.kind === 'failed'" class="btn-gap mt-[8px] flex flex-wrap">
+            <button type="button" class="btn" @click="appUpdate.retry()">
               Retry
             </button>
-            <button type="button" class="btn text-text" @click="openReleasePage('latest')">
+            <button type="button" class="btn" @click="openReleasePage('latest')">
               Download manually
             </button>
           </div>
         </div>
-        <template v-if="appUpdate.state.kind === 'available'">
-          <button type="button" class="btn shrink-0 text-text" @click="openReleasePage(`tag/v${appUpdate.state.version}`)">
+        <div v-if="appUpdate.state.kind === 'available'" class="btn-gap ml-[4px] flex shrink-0">
+          <button type="button" class="btn shrink-0" @click="openReleasePage(`tag/v${appUpdate.state.version}`)">
             What's new
           </button>
-          <button type="button" class="btn shrink-0 text-text" @click="appUpdate.update()">
+          <button type="button" class="btn shrink-0" @click="appUpdate.update()">
             Update
           </button>
-        </template>
-        <button v-else-if="appUpdate.state.kind === 'ready'" type="button" class="btn shrink-0 text-text" @click="appUpdate.restart()">
+        </div>
+        <button v-else-if="appUpdate.state.kind === 'ready'" type="button" class="ml-[4px] btn shrink-0" @click="appUpdate.restart()">
           Restart
         </button>
       </div>

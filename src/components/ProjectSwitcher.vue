@@ -332,7 +332,7 @@ async function confirmRemove(path: string): Promise<void> {
               <p class="text-ui-sm text-text-2 text-pretty">
                 Remove <span class="text-text font-medium">{{ project.name }}</span> from this list? Nothing on disk is deleted.
               </p>
-              <div class="mt-2 flex gap-1.5">
+              <div class="btn-gap mt-2 flex">
                 <button type="button" class="btn-sm btn-danger flex-1" @click="confirmRemove(project.path)">
                   Remove
                 </button>
@@ -432,7 +432,7 @@ async function confirmRemove(path: string): Promise<void> {
 
     <div class="mt-auto shrink-0 px-[12px] pb-[14px] pt-[12px]">
       <slot name="above-add" />
-      <div class="flex items-center gap-[8px]">
+      <div class="btn-gap flex items-center">
         <button
           type="button"
           class="side-foot min-w-0 flex-1 gap-[8px] pl-[4px]"

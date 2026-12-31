@@ -517,7 +517,6 @@ describe('git 區的動作', () => {
     expect(buttons(wrapper)).toEqual(['Merge', 'Pushing…'])
     expect(mergeButton(wrapper).attributes('aria-disabled')).toBe('true')
     expect(pushButton(wrapper).attributes('aria-disabled')).toBe('true')
-    expect(mergeButton(wrapper).classes()).toContain('opacity-55')
     expect(gateway.pushBranch).toHaveBeenCalledTimes(1)
     expect(gateway.getGitState).toHaveBeenCalledTimes(reads + 1)
     expect(document.querySelector('dialog')).toBeNull()

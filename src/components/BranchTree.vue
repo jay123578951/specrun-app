@@ -209,7 +209,7 @@ defineExpose({ has, scrollTo })
     <button
       v-if="showsRevealed"
       type="button"
-      class="btn sticky bottom-[-28px] z-popover ml-[12px] mt-[12px] !bg-commit-fold hover:!bg-control-hover"
+      class="btn sticky bottom-[-28px] z-popover ml-[12px] mt-[12px] [--sr-control:var(--sr-commit-fold)] [--sr-control-hover:var(--sr-control-solid-hover)] [--sr-control-active:var(--sr-control-solid-active)]"
       data-test="fold"
       @click="emit('fold')"
     >

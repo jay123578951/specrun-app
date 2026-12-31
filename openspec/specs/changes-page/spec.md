@@ -477,22 +477,22 @@ Changes 頁直接顯示一筆 change 的內容，不必先從清單點開。規�
 - **THEN** 分段維持展開
 
 ### Requirement: 收起右欄
-標題列最右邊的按鈕 SHALL 收起或展開右欄。收起後內容區 SHALL 用滿寬度。這個選擇 SHALL 對所有 change 與專案生效，重開 App 後仍保留；無法保留時 SHALL 為展開。展開時按鈕 SHALL 為箭頭朝右的面板圖示；收起時 SHALL 改為箭頭朝左的圖示並加上 `Details` 文字，MUST NOT 以狀態顏色或強調色標示，唯一例外是 Git 失敗的紅點（見 `git-panel`）。
+標題列最右邊的按鈕 SHALL 收起或展開右欄。收起後內容區 SHALL 用滿寬度。這個選擇 SHALL 對所有 change 與專案生效，重開 App 後仍保留；無法保留時 SHALL 為展開。展開時按鈕 SHALL 為箭頭朝右的面板圖示；收起時 SHALL 改為箭頭朝左的圖示。兩種狀態 SHALL 只差圖示，MUST NOT 顯示文字，大小與底色 SHALL 跟旁邊的按鈕相同。MUST NOT 以狀態顏色或強調色標示，唯一例外是 Git 失敗的紅點（見 `git-panel`）。
 
 #### Scenario: 收起
 - **WHEN** 使用者按下右欄的開關
-- **THEN** 右欄消失，按鈕變成箭頭朝左的圖示加 `Details`，底色與旁邊的按鈕相同
+- **THEN** 右欄消失，按鈕只換成箭頭朝左的圖示，大小與底色仍與旁邊的按鈕相同
 
 #### Scenario: 重開 App
 - **WHEN** 使用者收起右欄後關閉 App，再重新打開
-- **THEN** 右欄仍是收起的，按鈕上看得到 `Details`
+- **THEN** 右欄仍是收起的，按鈕為箭頭朝左的圖示
 
 #### Scenario: 第一次使用
 - **WHEN** 使用者第一次開啟 App
 - **THEN** 右欄是展開的
 
 ### Requirement: 標題列放不下時
-標題列放不下時，SHALL 依序：名稱省略中間並保留最後一段、滑鼠停留時顯示全名；分頁在自己的範圍內橫向捲動。視窗寬 960px 以下時，`Check all` 與收起時的 `Details` SHALL 只留圖示，仍提供說明文字。右邊的按鈕 MUST NOT 被擠出畫面。視窗寬 1180px 以下時右欄 SHALL 變窄。
+標題列放不下時，SHALL 依序：名稱省略中間並保留最後一段、滑鼠停留時顯示全名；分頁在自己的範圍內橫向捲動。視窗寬 960px 以下時，`Check all` SHALL 只留圖示，仍提供說明文字。右邊的按鈕 MUST NOT 被擠出畫面。視窗寬 1180px 以下時右欄 SHALL 變窄。
 
 #### Scenario: 名稱很長
 - **WHEN** 使用者在 1280px 寬的視窗打開 `quarterly-summary-reports-stay-hidden-til-published`

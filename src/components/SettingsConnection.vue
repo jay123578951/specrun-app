@@ -147,7 +147,7 @@ function revealHint(target: string | null, kind: 'file' | 'folder'): string {
       </p>
       <button
         type="button"
-        class="btn shrink-0 text-text disabled:hover:text-text"
+        class="btn shrink-0"
         :disabled="settings.busy"
         :aria-busy="settings.detecting"
         @click="settings.useAuto()"
@@ -177,7 +177,7 @@ function revealHint(target: string | null, kind: 'file' | 'folder'): string {
         >
         <button
           type="button"
-          class="btn shrink-0 text-text disabled:hover:text-text"
+          class="btn shrink-0"
           :disabled="settings.busy"
           :aria-busy="settings.applying"
           @click="settings.apply()"
@@ -264,7 +264,7 @@ function revealHint(target: string | null, kind: 'file' | 'folder'): string {
           <template v-if="row.revealable">
             <button
               type="button"
-              class="icon-btn h-[26px] w-[26px] aria-disabled:cursor-not-allowed before:-inset-[8px] aria-disabled:active:bg-control aria-disabled:hover:bg-control aria-disabled:hover:text-icon aria-disabled:opacity-55"
+              class="icon-btn h-[26px] w-[26px] before:-inset-[8px]"
               :aria-disabled="revealDisabled(row.target)"
               :aria-describedby="revealDisabled(row.target) ? `${row.key}-reveal-hint` : undefined"
               :title="revealHint(row.target, row.kind)"

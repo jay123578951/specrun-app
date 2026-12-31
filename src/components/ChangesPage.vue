@@ -197,29 +197,27 @@ defineExpose({ handleKey })
         <div class="flex-1 self-stretch" data-tauri-drag-region />
 
         <RefreshNotice v-if="notice" :label="notice.label" :reason="notice.reason" :busy="refreshingFor !== null" @refresh="refresh()" />
-        <CheckAllButton v-if="detail.tasksEditable" />
-        <CopyNameButton :key="detail.openCount" :name="detail.changeName ?? ''" :class="ICON" />
-        <ParkButton v-if="detail.currentChange" :change="detail.currentChange" :class="ICON" />
-        <button
-          type="button"
-          class="icon-btn"
-          :class="view.detailsCollapsed
-            ? 'w-auto gap-[7px] px-[14px] text-ui-sm font-medium max-[960px]:w-[32px] max-[960px]:px-0'
-            : 'bg-control-hover text-bright'"
-          aria-label="Details"
-          data-details-button
-          :aria-expanded="!view.detailsCollapsed"
-          :title="detailsTitle"
-          @click="view.toggleDetails()"
-        >
-          <span
-            class="h-[16px] w-[16px]"
-            :class="view.detailsCollapsed ? 'i-lucide-panel-right-open' : 'i-lucide-panel-right-close'"
-            aria-hidden="true"
-          />
-          <span v-if="view.detailsCollapsed" class="max-[960px]:hidden">Details</span>
-          <span v-if="hiddenFailure" class="absolute right-[4px] top-[4px] h-[7px] w-[7px] rounded-full bg-error" aria-hidden="true" data-test="git-dot" />
-        </button>
+        <CheckAllButton v-if="detail.tasksEditable" class="mr-[8px]" />
+        <div class="btn-gap flex shrink-0 items-center" data-tauri-drag-region>
+          <CopyNameButton :key="detail.openCount" :name="detail.changeName ?? ''" :class="ICON" />
+          <ParkButton v-if="detail.currentChange" :change="detail.currentChange" :class="ICON" />
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Details"
+            data-details-button
+            :aria-expanded="!view.detailsCollapsed"
+            :title="detailsTitle"
+            @click="view.toggleDetails()"
+          >
+            <span
+              class="h-[16px] w-[16px]"
+              :class="view.detailsCollapsed ? 'i-lucide-panel-right-open' : 'i-lucide-panel-right-close'"
+              aria-hidden="true"
+            />
+            <span v-if="hiddenFailure" class="absolute right-[4px] top-[4px] h-[7px] w-[7px] rounded-full bg-error" aria-hidden="true" data-test="git-dot" />
+          </button>
+        </div>
       </header>
 
       <div

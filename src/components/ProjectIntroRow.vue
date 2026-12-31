@@ -187,7 +187,7 @@ useFocusFallback(row, [status, confirming])
           v-if="!status"
           ref="rewriteButton"
           type="button"
-          class="btn cursor-default !h-[26px] !gap-[6px] !px-[10px] !text-ui-menu aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:active:scale-100"
+          class="btn cursor-default !h-[26px] !gap-[6px] !px-[10px] !text-ui-menu"
           :aria-label="finding ? `Checking your AI tools for ${project.name}` : `Rewrite the intro for ${project.name}`"
           :aria-disabled="finding"
           :aria-busy="finding"
@@ -212,7 +212,7 @@ useFocusFallback(row, [status, confirming])
       <p class="text-pretty text-ui-sm text-text-2">
         Replace the intro you wrote with a new one from AI? This cannot be undone.
       </p>
-      <div class="mt-[8px] flex justify-end gap-[6px]">
+      <div class="btn-gap mt-[8px] flex justify-end">
         <button type="button" class="btn-sm btn-danger" data-test="confirm-rewrite" @click="confirm">
           Rewrite
         </button>

@@ -106,7 +106,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onPointerDown))
   <span v-if="handoff.terminals?.length !== 0" ref="split" class="relative inline-flex" @keydown.esc="onEscape">
     <button
       type="button"
-      class="btn relative focus-visible:z-1 active:!scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:hover:!bg-control aria-disabled:active:!bg-control"
+      class="btn relative focus-visible:z-1 active:!scale-100"
       :class="hasMenu && '!rounded-r-0'"
       :aria-disabled="!canOpen"
       :aria-busy="isOpening"
@@ -121,7 +121,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onPointerDown))
       v-if="hasMenu"
       ref="arrow"
       type="button"
-      class="btn relative !rounded-l-0 !px-[8px] -ml-px focus-visible:z-1 active:!scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:hover:!bg-control aria-disabled:active:!bg-control"
+      class="btn relative !rounded-l-0 !px-[8px] -ml-px focus-visible:z-1 active:!scale-100"
       :aria-disabled="handoff.opening !== null"
       aria-haspopup="menu"
       :aria-expanded="menuOpen"

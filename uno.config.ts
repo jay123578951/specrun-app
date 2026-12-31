@@ -38,10 +38,19 @@ const radius = {
   composer: '18px',
 }
 
+/** 停用時的樣子，原生 disabled 與 aria-disabled 各產一份 */
+const off = (classes: string) => classes.split(' ').flatMap(name => [`disabled:${name}`, `aria-disabled:${name}`]).join(' ')
+
+/** lucide 沒有 git stash 的圖示，照它的 24 格與 2px 圓頭線條畫 */
+const stash = (arrow: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 13h-6l-2 3h-4l-2-3H2v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2zM12 3v7${arrow}"/></svg>`
+
 export default defineConfig<Theme>({
   presets: [
     presetWind4(),
     presetIcons({
+      collections: {
+        specrun: { park: stash('m-3-3 3 3 3-3'), restore: stash('M9 6l3-3 3 3') },
+      },
       extraProperties: { 'display': 'inline-block', 'vertical-align': 'middle' },
     }),
   ],
@@ -63,12 +72,16 @@ export default defineConfig<Theme>({
      * 無障礙下限不該隨排版基準漂移（見 design.md - D4）。
      */
 
-    // 主階按鈕：default／hover／focus／active／disabled 齊備；loading 由呼叫端接 aria-busy＋轉圈圖示
-    'btn': '[--sr-control:var(--sr-control-text)] [--sr-control-hover:var(--sr-control-text-hover)] [--sr-control-active:var(--sr-control-text-active)] [--sr-shadow-control:var(--sr-shadow-button)] inline-flex items-center gap-[7px] h-[32px] px-[14px] rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-sm font-medium text-text-2 transition-[background-color,color,transform] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover active:bg-control-active active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-text-2 disabled:active:bg-control disabled:active:scale-100 kbd-focus',
+    // 主階按鈕：default／hover／focus／active／disabled 齊備；loading 由呼叫端接 aria-busy＋轉圈圖示。
+    // 停用的樣子也在這裡，呼叫端只給 disabled 或 aria-disabled；圓形按鈕轉圈時不變淡
+    'btn': `[--sr-control:var(--sr-control-text)] [--sr-control-hover:var(--sr-control-text-hover)] [--sr-control-active:var(--sr-control-text-active)] [--sr-shadow-control:var(--sr-shadow-button)] inline-flex items-center gap-[7px] h-[32px] px-[14px] rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-sm font-medium text-text-2 transition-[background-color,color,transform] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover hover:text-text active:bg-control-active active:scale-[0.96] kbd-focus ${off('cursor-not-allowed opacity-55 hover:bg-control hover:text-text-2 active:bg-control active:scale-100')}`,
 
-    'btn-primary': '!bg-primary !text-primary-ink !shadow-none hover:!bg-primary-hover active:!bg-primary-active disabled:hover:!bg-primary disabled:active:!bg-primary',
+    'btn-primary': `!bg-primary !text-primary-ink !shadow-none hover:!bg-primary-hover active:!bg-primary-active ${off('hover:!bg-primary active:!bg-primary')}`,
 
-    'btn-ghost': '!bg-transparent !shadow-none hover:!bg-control-hover active:!bg-control-active disabled:hover:!bg-transparent disabled:active:!bg-transparent',
+    'btn-ghost': `!bg-transparent !shadow-none hover:!bg-control-hover active:!bg-control-active ${off('hover:!bg-transparent active:!bg-transparent')}`,
+
+    // 同一組按鈕（含分頁）彼此的距離。再小，icon-btn 往外多 6px 的點擊範圍會蓋到隔壁那顆
+    'btn-gap': 'gap-[6px]',
 
     'side-action': 'w-full h-[36px] flex items-center gap-[12px] px-[10px] rounded text-left text-ui-side leading-[1.5] text-text-2 transition-colors duration-150 ease-[var(--sr-ease-out)] hover:bg-side-hover hover:text-text active:bg-panel disabled:cursor-not-allowed disabled:opacity-55 kbd-focus [&>[data-side-icon]]:text-side-icon [&>[data-side-icon]]:transition-colors [&>[data-side-icon]]:duration-150 [&>[data-side-icon]]:ease-[var(--sr-ease-out)] [&:hover>[data-side-icon]]:text-inherit [&[aria-current]>[data-side-icon]]:text-inherit',
 
@@ -77,13 +90,13 @@ export default defineConfig<Theme>({
     'side-foot': 'h-[32px] flex items-center rounded-full text-left text-ui-sm font-medium text-text-3 transition-[background-color,color,transform] duration-150 ease-[var(--sr-ease-out)] hover:bg-side-foot-hover hover:text-text active:bg-side-foot-active active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-transparent disabled:hover:text-text-3 disabled:active:scale-100 kbd-focus',
 
     // 窄脈絡用：側欄 224px 的就地確認列要並排兩顆，左右內距比主階小、字不加粗
-    'btn-sm': '[--sr-control:var(--sr-control-text)] [--sr-control-hover:var(--sr-control-text-hover)] [--sr-control-active:var(--sr-control-text-active)] [--sr-shadow-control:var(--sr-shadow-button)] inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-sm text-text-2 transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover hover:text-text active:bg-control-active disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-text-2 disabled:active:bg-control kbd-focus',
+    'btn-sm': `[--sr-control:var(--sr-control-text)] [--sr-control-hover:var(--sr-control-text-hover)] [--sr-control-active:var(--sr-control-text-active)] [--sr-shadow-control:var(--sr-shadow-button)] inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-full bg-control shadow-[var(--sr-shadow-control)] text-ui-sm text-text-2 transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] hover:bg-control-hover hover:text-text active:bg-control-active kbd-focus ${off('cursor-not-allowed opacity-55 hover:bg-control hover:text-text-2 active:bg-control')}`,
 
     // 破壞性動作（移除確認）的色調變體，用法 class="btn-sm btn-danger"：
     // 淡紅底＋紅字，hover／press 遞深。
     // important 不可省：要壓過的 bg-control／text-text-2 與這裡來自同一條規則，
     // 勝負只由 CSS 產生順序決定（不是 class 屬性的書寫順序），漏了會靜默變灰。
-    'btn-danger': '!bg-error/10 !text-error hover:!bg-error/14 active:!bg-error/18 disabled:hover:!bg-error/10 disabled:active:!bg-error/10',
+    'btn-danger': `!bg-error/10 !text-error hover:!bg-error/14 active:!bg-error/18 ${off('hover:!bg-error/10 active:!bg-error/10')}`,
 
     // 文字輸入：邊框恆為 1px、focus ring 走預留的 outline 槽，任何狀態都不動 layout
     'input-quiet': 'h-8 w-full min-w-0 px-2 rounded border border-line bg-bg text-ui-sm text-text outline-solid outline-2 outline-transparent outline-offset-1 transition-[background-color,border-color] duration-150 ease-[var(--sr-ease-out)] placeholder:text-text-3 hover:bg-surface-hover focus-visible:outline-accent-bright disabled:cursor-not-allowed disabled:opacity-55',
@@ -96,7 +109,7 @@ export default defineConfig<Theme>({
     'tab-missing': 'text-text-3 shadow-[inset_0_0_0_1px_var(--sr-line)] hover:bg-tab-hover hover:text-text active:bg-tab-active',
 
     // 圖示按鈕：視覺 32px、實際點擊面積外擴到 44px（32 ＋ 6×2；::before 撐開，不動版面）
-    'icon-btn': 'relative h-[32px] w-[32px] flex shrink-0 items-center justify-center rounded-full bg-control shadow-[var(--sr-shadow-control)] text-icon transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] before:absolute before:-inset-[6px] before:content-[\'\'] hover:bg-control-hover hover:text-bright active:bg-control-active disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-control disabled:hover:text-icon disabled:active:bg-control kbd-focus',
+    'icon-btn': `relative h-[32px] w-[32px] flex shrink-0 items-center justify-center rounded-full bg-control shadow-[var(--sr-shadow-control)] text-icon transition-[background-color,color] duration-150 ease-[var(--sr-ease-out)] before:absolute before:-inset-[6px] before:content-[''] hover:bg-control-hover hover:text-bright active:bg-control-active kbd-focus aria-busy:!opacity-100 ${off('cursor-not-allowed opacity-55 hover:bg-control hover:text-icon active:bg-control')}`,
 
     'icon-btn-row': '[--sr-control:var(--sr-control-row)] [--sr-control-hover:var(--sr-control-row-hover)] [--sr-control-active:var(--sr-control-row-active)] h-[26px] w-[26px] before:-inset-x-[2px] before:-inset-y-[9px]',
 

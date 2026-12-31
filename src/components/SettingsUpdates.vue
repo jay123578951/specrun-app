@@ -49,7 +49,7 @@ onUnmounted(() => clearTimeout(timer))
             Not working
           </p>
         </div>
-        <button type="button" class="btn shrink-0 text-text" @click="emit('fixConnection')">
+        <button type="button" class="btn shrink-0" @click="emit('fixConnection')">
           Fix connection
         </button>
       </template>
@@ -88,10 +88,10 @@ onUnmounted(() => clearTimeout(timer))
           </p>
         </div>
 
-        <div v-if="upgradeCommand" class="group relative shrink-0">
+        <div v-if="upgradeCommand" class="group relative ml-[4px] shrink-0">
           <button
             type="button"
-            class="btn text-text"
+            class="btn"
             aria-describedby="openspec-upgrade-command"
             @click="copyCommand(upgradeCommand)"
           >

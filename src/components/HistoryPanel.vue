@@ -189,7 +189,6 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="btn"
-                :class="fetchBlocked ? '!cursor-not-allowed opacity-55 active:!scale-100' : ''"
                 :aria-disabled="fetchBlocked ? true : undefined"
                 title="Get the latest from the remote"
                 data-test="fetch"

@@ -214,7 +214,7 @@ describe('listRow', () => {
 
     const tag = wrapper.findAll('span').find(el => el.text() === 'part of parent')!.element
     expect([size(tag), of(tag)['padding-block'], of(tag)['padding-inline']]).toEqual(['12px', '1px', '9px'])
-    expect(of(wrapper.get('#action').element.parentElement!).gap).toBe('5px')
+    expect(of(wrapper.get('#action').element.parentElement!).gap).toBe('6px')
   })
 
   it('鍵盤聚焦到動作按鈕時也浮現', async () => {

@@ -112,7 +112,7 @@ function openSource(event: MouseEvent, source: Source, note: SourceNote | undefi
       </ul>
     </section>
 
-    <div class="mb-[18px] mt-[14px] flex flex-wrap items-center gap-[8px]">
+    <div class="mb-[18px] btn-gap mt-[14px] flex flex-wrap items-center">
       <button type="button" class="btn" title="Copy the answer to share with people" data-test="copy-answer" @click="copyAnswer">
         <span class="i-lucide-copy h-[14px] w-[14px]" aria-hidden="true" />
         Copy answer

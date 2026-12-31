@@ -73,10 +73,10 @@ useFocusFallback(list, [() => aiTools.statuses, () => aiTools.login, () => Objec
           <span class="sr-only">{{ row.name }}: </span>{{ row.label }}<span v-if="row.login" class="sr-only">, waiting for the login to finish</span>
         </p>
 
-        <div v-if="row.login || row.state === 'logged-out'" class="ml-auto flex shrink-0 gap-[8px]">
+        <div v-if="row.login || row.state === 'logged-out'" class="btn-gap ml-auto flex shrink-0">
           <button
             type="button"
-            class="btn text-text aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:active:scale-100 aria-disabled:active:bg-control aria-disabled:hover:bg-control"
+            class="btn"
             :aria-label="`${loginLabel(row.login)} (${row.name})`"
             :aria-disabled="aiTools.login !== null"
             :aria-busy="row.login !== null"
@@ -88,7 +88,7 @@ useFocusFallback(list, [() => aiTools.statuses, () => aiTools.login, () => Objec
           <button
             v-if="row.login"
             type="button"
-            class="btn text-text aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:active:scale-100 aria-disabled:active:bg-control aria-disabled:hover:bg-control"
+            class="btn"
             :aria-label="`Cancel (${row.name})`"
             :aria-disabled="row.login.cancelling"
             @click="aiTools.cancelLogin()"

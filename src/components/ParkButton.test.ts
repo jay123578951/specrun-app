@@ -43,13 +43,13 @@ describe('按下與停用', () => {
 
     const parkButton = button(active('a'))
     expect(parkButton.attributes('title')).toBe('Park this change')
-    expect(parkButton.find('.i-lucide-pause').exists()).toBe(true)
+    expect(parkButton.find('.i-specrun-park').exists()).toBe(true)
     await parkButton.trigger('click')
     expect(park).toHaveBeenCalledExactlyOnceWith('a')
 
     const restoreButton = button(parked('p'))
     expect(restoreButton.attributes('title')).toBe('Restore to openspec/changes')
-    expect(restoreButton.find('.i-lucide-play').exists()).toBe(true)
+    expect(restoreButton.find('.i-specrun-restore').exists()).toBe(true)
     await restoreButton.trigger('click')
     expect(unpark).toHaveBeenCalledExactlyOnceWith('p')
   })
@@ -103,7 +103,6 @@ describe('搬移進行中不能再搬另一筆', () => {
     for (const other of others) {
       expect(other.attributes('aria-disabled')).toBe('true')
       expect(other.attributes('title')).toBe('Wait until a has finished moving')
-      expect(other.classes()).toContain('cursor-not-allowed')
       await other.trigger('click')
     }
     expect(gateway.parkChange).toHaveBeenCalledTimes(1)
