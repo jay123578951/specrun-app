@@ -60,23 +60,23 @@
 
 .ask-ai-name {
   transform: translateY(8px);
-  transition: transform 120ms var(--sr-ease-out);
+  transition: transform 180ms var(--sr-ease-out);
 }
 
 .ask-ai-about {
   opacity: 0;
-  transition: opacity 100ms var(--sr-ease-out);
+  transition: opacity 150ms var(--sr-ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .ask-ai:hover .ask-ai-name {
     transform: none;
-    transition: transform 180ms var(--sr-ease-out) 100ms;
+    transition: transform 280ms var(--sr-ease-out) 150ms;
   }
 
   .ask-ai:hover .ask-ai-about {
     opacity: 1;
-    transition: opacity 150ms var(--sr-ease-out) 140ms;
+    transition: opacity 240ms var(--sr-ease-out) 190ms;
   }
 }
 

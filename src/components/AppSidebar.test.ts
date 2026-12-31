@@ -320,10 +320,10 @@ describe('側欄：Ask AI', () => {
 
     it('滑鼠停留等一下才動（滑鼠只是經過就不出現），離開不等', async () => {
       const { name, about, look } = await parts()
-      expect(look(name, ['hover'])).toMatchObject({ transform: 'none', ...motion('transform', '180ms', '100ms') })
-      expect(look(about, ['hover'])).toMatchObject({ opacity: '1', ...motion('opacity', '150ms', '140ms') })
-      expect(look(name)).toMatchObject(motion('transform', '120ms', '0s'))
-      expect(look(about)).toMatchObject(motion('opacity', '100ms', '0s'))
+      expect(look(name, ['hover'])).toMatchObject({ transform: 'none', ...motion('transform', '280ms', '150ms') })
+      expect(look(about, ['hover'])).toMatchObject({ opacity: '1', ...motion('opacity', '240ms', '190ms') })
+      expect(look(name)).toMatchObject(motion('transform', '180ms', '0s'))
+      expect(look(about)).toMatchObject(motion('opacity', '150ms', '0s'))
     })
 
     it('沒有滑鼠停留能力的裝置，停留樣式不套用', async () => {
@@ -348,7 +348,7 @@ describe('側欄：Ask AI', () => {
       const env = { reducedMotion: true }
       expect(look(name, [], env)['transition-duration']).toBe('0s')
       expect(look(name, ['hover'], env)).toMatchObject({ 'transform': 'none', 'transition-duration': '0s' })
-      expect(look(about, ['hover'], env)).toMatchObject({ opacity: '1', ...motion('opacity', '150ms', '140ms') })
+      expect(look(about, ['hover'], env)).toMatchObject({ opacity: '1', ...motion('opacity', '240ms', '190ms') })
     })
 
     it('出現前後這一項的高度與 Projects 標題的版面不變：只有透明度、位移、顏色在變', async () => {
